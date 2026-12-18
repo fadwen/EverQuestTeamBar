@@ -21,7 +21,7 @@ public partial class SpellOverlayManagerWindow
             Replace(fixture); LoadEditor();
             SelectRule(0); UpdateLayout();
             check(ClickModifierChoice.TranslatePoint(new(), SelectedSpellSettings).X < ClickKeyChoice.TranslatePoint(new(), SelectedSpellSettings).X,
-                "spell editor matches the button editor with Hold Key(s) on the left and Click Key on the right");
+                "spell editor shows Hold Key(s) on the left and Click Key on the right");
             check(WatchList.Items.OfType<SpellWatchChoice>().Select(c => (c.Section, c.Rule.SpellId)).SequenceEqual(
                 new[] { ("NPC", 100), ("NPC", 300), ("Player", 200), ("Player", 400) }), "watch list groups interleaved saved rules into NPC and Player sections");
             SpellTabs.SelectedItem = AddTab; WatchList.SelectedItem = Choice(200, "Player");

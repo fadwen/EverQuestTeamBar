@@ -8,11 +8,35 @@ namespace TeamBar;
 public partial class SetupWindow
 {
     private readonly HashSet<int> shortcutRecordedKeys = [];
-    private (ShortcutChoice Choice, C.Button Button, Action? Restore)? shortcutRecording;
+    private sealed record KeyRecording(C.Button Button, object? Original, Action<string> Save, Action? Restore, ShortcutChoice? Choice);
+    private KeyRecording? shortcutRecording;
     internal bool IsRecordingKeyboardShortcut => shortcutRecording is not null || shortcutRecordedKeys.Count > 0;
 
     private void InitializeKeyboardShortcuts()
     {
+        FollowPanel.Configure(GroupCommand.Follow, RefreshBindings_Click);
+        FollowPanel.Restore.Visibility = W.Visibility.Visible;
+        FollowPanel.Restore.IsChecked = settings.RestoreAfterFollow;
+        FollowPanel.Restore.IsEnabled = !review;
+        FollowPanel.Restore.Click += (_, _) =>
+        {
+            bool enabled = FollowPanel.Restore.IsChecked == true;
+            try
+            {
+                if (review) return;
+                settingsStore.SaveRestoreAfterFollow(enabled);
+                settings = settings with { RestoreAfterFollow = enabled };
+                if (TeamBarApplication.Current is { } host) host.RestoreAfterFollow = enabled;
+                ShowGroupRows();
+            }
+            catch (Exception error) when (GroupCommandRunner.ReadFailure(error))
+            {
+                FollowPanel.Restore.IsChecked = settings.RestoreAfterFollow;
+                FollowPanel.ShowStatus(error.Message);
+            }
+        };
+        if (!review && TeamBarApplication.Current is { } app) app.RestoreAfterFollow = settings.RestoreAfterFollow;
+        AssistPanel.Configure(GroupCommand.Assist, RefreshBindings_Click);
         Interop.ComponentDispatcher.ThreadFilterMessage += FilterShortcutRecording;
         Deactivated += (_, _) => { StopShortcutRecording(); shortcutRecordedKeys.Clear(); };
         Closed += (_, _) => Interop.ComponentDispatcher.ThreadFilterMessage -= FilterShortcutRecording;
@@ -28,7 +52,8 @@ public partial class SetupWindow
         {
             settings = settingsStore.Load();
             ShowKeyboardShortcutStatus(TeamBarApplication.Current?.KeyboardShortcutStatus ?? "Configure keyboard shortcuts");
-            ShowFollowShortcutStatus(TeamBarApplication.Current?.FollowStatus ?? "");
+            FollowPanel.ShowStatus(TeamBarApplication.Current?.GroupStatus(GroupCommand.Follow) ?? "");
+            AssistPanel.ShowStatus(TeamBarApplication.Current?.GroupStatus(GroupCommand.Assist) ?? "");
             ShowShortcutRows();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -37,32 +62,31 @@ public partial class SetupWindow
 
     internal void ShowKeyboardShortcutStatus(string status) => ShortcutStatus.Text = status;
 
-    internal void ShowFollowShortcutStatus(string status)
-    {
-        FollowShortcutStatus.Text = status;
-        FollowShortcutStatus.Visibility = status.Length == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
-    }
+    private GroupShortcutPanel PanelFor(GroupCommand command) => command == GroupCommand.Assist ? AssistPanel : FollowPanel;
 
-    private async void RefreshFollow_Click(object sender, W.RoutedEventArgs e)
+    internal void ShowGroupShortcutStatus(GroupCommand command, string status) => PanelFor(command).ShowStatus(status);
+
+    private async void RefreshBindings_Click(object sender, W.RoutedEventArgs e)
     {
         await RefreshClients(background: true);
-        if (!closed && ShortcutPreferencePanel.IsVisible) ShowFollowRows();
+        if (!closed && ShortcutPreferencePanel.IsVisible) ShowGroupRows();
     }
 
     private void ShowShortcutRows()
     {
         StopShortcutRecording();
         ShortcutRows.Children.Clear();
-        FollowTrigger.Children.Clear();
+        FollowPanel.TriggerRows.Children.Clear();
+        AssistPanel.TriggerRows.Children.Clear();
         foreach (var choice in KeyboardShortcuts.PageChoices)
-            AddKeyRow(choice.Id == KeyboardShortcuts.FollowSender ? FollowTrigger : ShortcutRows, choice);
-        ShowFollowRows();
+            AddKeyRow(GroupCommand.FromTrigger(choice.Id) is { } command ? PanelFor(command).TriggerRows : ShortcutRows, choice);
+        ShowGroupRows();
     }
 
-    private sealed record FollowDisplay(string Character, string Class, string Name, string Caption,
-        string Bar, string Position, string? Key, string Source, string? Issue)
+    private sealed record GroupDisplay(string Character, string Class, string Name, string Caption,
+        string Bar, string Position, string? Key, string Source, string? Issue, string RestoreKey = "")
     {
-        internal static FollowDisplay For(CharacterIdentity character, FollowHotbutton detected, string? manual)
+        internal static GroupDisplay For(CharacterIdentity character, GroupHotbutton detected, string? manual)
         {
             var slot = detected.Slot;
             string caption = slot is { Lines: > 1 } ? $"Runs all {slot.Lines} lines" : "";
@@ -77,39 +101,50 @@ public partial class SetupWindow
         }
     }
 
-    private void ShowFollowRows()
+    private void ShowGroupRows()
     {
-        if (shortcutRecording is { } recording && KeyboardShortcuts.IsFollowKey(recording.Choice.Id))
+        if (shortcutRecording?.Choice is { } choice && GroupCommand.IsOverride(choice.Id))
             StopShortcutRecording();
-        var expanded = FollowKeyRows.Children.OfType<PersonaKeyAccordion>().Where(row => row.IsExpanded)
-            .Select(row => row.Character).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        FollowKeyRows.Children.Clear();
         var connected = clients.Select(c => c.Client).Concat(AppInputSession.Current?.ShortcutClients ?? [])
-            .Where(c => !c.UserAssigned).DistinctBy(c => c.ProcessId).ToArray();
-        FollowDetections.ItemsSource = connected.OrderBy(c => c.Character.Name)
-            .Select(c => FollowDisplay.For(c.Character, FollowHotbutton.Find(c),
-                KeyboardShortcuts.FollowKey(settings.KeyboardBindings, c.Character))).ToArray();
+            .Where(c => !c.UserAssigned).DistinctBy(c => c.ProcessId).OrderBy(c => c.Character.Name)
+            .Select(c => (c.Character, Bindings: GroupHotbutton.Read(c))).ToArray();
+        ShowGroupRows(GroupCommand.Follow, FollowPanel, connected);
+        ShowGroupRows(GroupCommand.Assist, AssistPanel, connected);
+    }
+
+    private void ShowGroupRows(GroupCommand command, GroupShortcutPanel panel,
+        (CharacterIdentity Character, GroupHotbutton.SavedBindings Bindings)[] connected)
+    {
+        var expanded = panel.KeyRows.Children.OfType<PersonaKeyAccordion>().Where(row => row.IsExpanded)
+            .Select(row => row.Character).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        panel.KeyRows.Children.Clear();
+        panel.Detections.ItemsSource = connected.Select(c => GroupDisplay.For(c.Character, c.Bindings.Find(command),
+            command.Key(settings.KeyboardBindings, c.Character)) with
+            {
+                RestoreKey = command == GroupCommand.Follow && settings.RestoreAfterFollow
+                    ? "Last target · " + (c.Bindings.LastTargetKey() ?? "No usable key") : ""
+            }).ToArray();
         var known = connected.Select(c => (c.Character.Name, Class: (string?)c.Character.Class));
         var profiles = team.Characters.SelectMany(character =>
             team.Personas.Where(p => p.CharacterId == character.Id).Select(p => p.Class).Append(null)
                 .Select(persona => (character.Name, Class: persona)));
-        var saved = settings.KeyboardBindings.Where(b => KeyboardShortcuts.IsFollowKey(b.Action))
+        var saved = settings.KeyboardBindings.Where(b => command.OwnsKey(b.Action))
             .Select(b => b.Action.Split(':')).Where(parts => parts.Length == 3)
             .Select(parts => (Name: parts[1], Class: parts[2] == "*" ? null : parts[2]));
         foreach (var character in known.Concat(profiles).Concat(saved).GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
                      .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase))
         {
             string name = character.Key;
-            ShortcutChoice Choice(string? persona) => new(KeyboardShortcuts.FollowKeyId(name, persona),
+            ShortcutChoice Choice(string? persona) => new(command.KeyId(name, persona),
                 name + " · " + (persona ?? "Any class"));
-            FollowKeyRows.Children.Add(new PersonaKeyAccordion(name, character.Select(c => c.Class).OfType<string>(),
+            panel.KeyRows.Children.Add(new PersonaKeyAccordion(name, character.Select(c => c.Class).OfType<string>(),
                 persona => settings.KeyboardBindings.FirstOrDefault(b => b.Action == Choice(persona).Id)?.Chord,
                 (persona, button, restore) => RecordShortcut(Choice(persona), button, restore),
                 persona => SaveKeyboardShortcut(Choice(persona), ""), "Automatic")
                 { IsExpanded = expanded.Contains(name) });
         }
-        if (FollowKeyRows.Children.Count == 0)
-            FollowKeyRows.Children.Add(new C.TextBlock { Text = "Connect characters in Hot Keys to assign their Follow keys." });
+        if (panel.KeyRows.Children.Count == 0)
+            panel.KeyRows.Children.Add(new C.TextBlock { Text = $"Connect characters in Hot Keys to assign their {command.Name} keys." });
     }
 
     private void AddKeyRow(C.StackPanel panel, ShortcutChoice choice)
@@ -129,7 +164,7 @@ public partial class SetupWindow
         row.Children.Add(key);
         var description = new C.StackPanel { VerticalAlignment = W.VerticalAlignment.Center, Margin = new(0, 0, 12, 0) };
         var label = new C.TextBlock { Text = choice.Label, TextWrapping = W.TextWrapping.Wrap };
-        if (choice.Id == KeyboardShortcuts.FollowSender)
+        if (GroupCommand.FromTrigger(choice.Id) != null)
         {
             label.FontSize = 18;
             label.FontWeight = W.FontWeights.SemiBold;
@@ -141,15 +176,21 @@ public partial class SetupWindow
     }
 
     private void RecordShortcut(ShortcutChoice choice, C.Button button, Action? restore = null)
+        => BeginKeyRecording(button, chord => SaveKeyboardShortcut(choice, chord), restore, choice);
+
+    private void BeginKeyRecording(C.Button button, Action<string> save, Action? restore = null, ShortcutChoice? choice = null)
     {
         bool cancel = shortcutRecording?.Button == button;
         StopShortcutRecording();
         if (cancel) return;
-        shortcutRecording = (choice, button, restore);
+        shortcutRecording = new(button, button.Content, save, restore, choice);
         button.IsVisibleChanged += RecordingVisibilityChanged;
-        button.Content = "Press shortcut…";
+        button.LostKeyboardFocus += RecordingFocusLost;
+        button.SetCurrentValue(C.ContentControl.ContentProperty, "Press shortcut…");
         button.Focus();
     }
+
+    private void RecordingFocusLost(object sender, I.KeyboardFocusChangedEventArgs e) => StopShortcutRecording();
 
     private void RecordingVisibilityChanged(object sender, W.DependencyPropertyChangedEventArgs e)
     {
@@ -161,7 +202,8 @@ public partial class SetupWindow
         if (shortcutRecording is not { } recording) return;
         shortcutRecording = null;
         recording.Button.IsVisibleChanged -= RecordingVisibilityChanged;
-        recording.Button.Content = settings.KeyboardBindings.SingleOrDefault(b => b.Action == recording.Choice.Id)?.Chord ?? "Record";
+        recording.Button.LostKeyboardFocus -= RecordingFocusLost;
+        recording.Button.SetCurrentValue(C.ContentControl.ContentProperty, recording.Original);
         recording.Restore?.Invoke();
     }
 
@@ -185,11 +227,20 @@ public partial class SetupWindow
         if (vk is 0x10 or 0x11 or 0x12 or >= 0xa0 and <= 0xa5 || (detail & (1L << 30)) != 0) return;
         var mods = I.Keyboard.Modifiers;
         if (!KeyboardShortcuts.KeysByScan.TryGetValue(scan, out var key) || mods.HasFlag(I.ModifierKeys.Windows))
-        { SettingsFeedback.Text = "Choose a supported key with Ctrl, Alt, or Shift as needed."; return; }
+        {
+            recording.Button.SetCurrentValue(C.ContentControl.ContentProperty, "Try another key…");
+            return;
+        }
         int mask = (mods.HasFlag(I.ModifierKeys.Shift) ? 1 : 0) | (mods.HasFlag(I.ModifierKeys.Control) ? 2 : 0)
             | (mods.HasFlag(I.ModifierKeys.Alt) ? 4 : 0);
+        CompleteKeyRecording(SpellOverlayKey.Format(key, mask));
+    }
+
+    private void CompleteKeyRecording(string chord)
+    {
+        if (shortcutRecording is not { } recording) return;
         StopShortcutRecording();
-        SaveKeyboardShortcut(recording.Choice, SpellOverlayKey.Format(key, mask));
+        recording.Save(chord);
     }
 
     private void SaveKeyboardShortcut(ShortcutChoice choice, string chord)

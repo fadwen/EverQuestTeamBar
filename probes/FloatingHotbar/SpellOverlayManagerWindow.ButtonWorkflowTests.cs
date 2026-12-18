@@ -40,7 +40,9 @@ public partial class SpellOverlayManagerWindow
             Click(Editor(), "+  Create button…");
             var editor = Editor();
             Control<C.TextBox>(editor, "Button name").Text = name;
-            Click(editor, "Record shortcut");
+            var row = OverlayTestControls(editor).OfType<InlineSequenceRow>().Single(v => v.EnabledKey.IsChecked == true);
+            row.Add.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, row.Add));
+            row.NewKey.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, row.NewKey));
             nint handle = new Interop.WindowInteropHelper(editor).Handle;
             var message = new Interop.MSG { hwnd = handle, message = 0x0100, lParam = InputKeys.Scan(key) << 16 };
             Interop.ComponentDispatcher.RaiseThreadMessage(ref message);

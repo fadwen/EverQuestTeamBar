@@ -53,6 +53,20 @@ internal partial class OverlayButtonEditor
         void Click(OverlayButtonEditor panel, string name) =>
             Find<C.Button>(panel, name).RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
 
+        InlineSequenceRow Persona(OverlayButtonEditor panel)
+        {
+            Layout(panel);
+            return Descendants(panel.PanelRoot).OfType<InlineSequenceRow>().Single(v => v.Recipient.Target.PersonaId == "oak-shaman");
+        }
+        InlineSequenceRow EditPersona(OverlayButtonEditor panel)
+        {
+            var view = Persona(panel);
+            view.Edit(view.Actions.Single());
+            Layout(panel);
+            return view;
+        }
+        void Press(C.Button button) => button.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, button));
+
         SavedButton? picked = null;
         var picker = (OverlayButtonEditor)CreatePicker(theme, saved, ["assist"], b => picked = b, () => { });
         try
@@ -80,6 +94,34 @@ internal partial class OverlayButtonEditor
                 || label.StartsWith("Auto-show for ", StringComparison.Ordinal);
         });
 
+        StandaloneButton? groupSaved = null;
+        var preset = value with { GroupAction = GroupCommand.Follow.Trigger, Rules = [], Label = "Follow me" };
+        var groupEditor = (OverlayButtonEditor)CreateEditor(theme, preset, false, 1, b => groupSaved = b);
+        try
+        {
+            Layout(groupEditor);
+            check(!Descendants(groupEditor.PanelRoot).OfType<ButtonSequenceEditor>().Any(),
+                "Preset pencil editing keeps the shared command without showing custom sequences.");
+            Find<C.TextBox>(groupEditor, "Button name").Text = "Gather up";
+            Click(groupEditor, "Done");
+            check(groupSaved is { Label: "Gather up", Rules.Length: 0 } && groupSaved.Preset == GroupCommand.Follow,
+                "A renamed pencil preset retains the follow command.");
+        }
+        finally { groupEditor.Close(); }
+        StandaloneButton? targetSaved = null;
+        var groupTargetEditor = (OverlayButtonEditor)CreateEditor(theme, value, false, 1, b => targetSaved = b);
+        try
+        {
+            var recipient = Persona(groupTargetEditor);
+            Press(recipient.Add); Press(recipient.NewTarget);
+            check(recipient.Member.Text == "Birch", "Target list excludes the character running the sequence.");
+            Press(recipient.UseMember);
+            Click(groupTargetEditor, "Done");
+            check(targetSaved?.Rules.Any(r => r.Key == "Target Birch") == true,
+                "The overlay pencil saves a named group member instead of a physical slot.");
+        }
+        finally { groupTargetEditor.Close(); }
+
         StandaloneButton? result = null;
         var editor = (OverlayButtonEditor)CreateEditor(theme, value, false, 2, b => result = b);
         editor.currentArtwork = () => new EqIconArtwork(Path.GetFullPath(output) + ".no-eq-install");
@@ -102,7 +144,7 @@ internal partial class OverlayButtonEditor
             targetChoice.SelectedIndex = (int)value.TargetRequirement;
             check(targetOptions.Visibility == W.Visibility.Visible && ReferenceEquals(targetOptions.Parent, targetChoice.Parent),
                 "Filtered targets show the stop option grouped with the target dropdown.");
-            Click(editor, "Record shortcut · Alt+3");
+            Press(EditPersona(editor).Record);
             var modifiers = I.ModifierKeys.Control | I.ModifierKeys.Shift | I.ModifierKeys.Alt;
             long scanY = InputKeys.Scan("Y") << 16;
             check(editor.ConsumeKey(0x104, 0x12, 0x38 << 16, modifiers) && editor.Recording,
@@ -124,14 +166,14 @@ internal partial class OverlayButtonEditor
                 "An icon-only edit keeps the saved button ID, other recipients, visibility, anchor, pauses, repeat range and target guards.");
             foreach (string key in InputKeys.Names)
             {
-                var row = new EditRow(new(new(Class: "Shaman"), "")) { Record = new() };
-                editor.BeginRecording(row);
+                string chord = "";
+                editor.BeginRecording(new C.Button(), key => chord = key);
                 int scan = InputKeys.Scan(key);
                 long detail = ((long)(scan & 0x7f) << 16) | ((scan & 0x80) != 0 ? 1L << 24 : 0);
                 // All physical inputs are synthetic and addressed only to the recorder.
                 editor.ConsumeKey(0x100, 0, detail, I.ModifierKeys.None);
                 editor.ConsumeKey(0x101, 0, detail, I.ModifierKeys.None);
-                if (row.Chord != key || editor.Recording) throw new InvalidDataException("Recorder lost key " + key);
+                if (chord != key || editor.Recording) throw new InvalidDataException("Recorder lost key " + key);
             }
             check(true, "All supported physical keys round-trip through the overlay recorder, including keypad Enter, Escape, Tab and extended navigation.");
         }
@@ -144,28 +186,73 @@ internal partial class OverlayButtonEditor
             check(!creating.IsShortcutEditor && creating.HeaderGrip.Visibility == W.Visibility.Collapsed
                 && creating.EditorOutline.Visibility == W.Visibility.Collapsed,
                 "The new-button editor stays anchored with its ordinary border.");
+            Layout(creating);
+            var sequences = Descendants(creating.PanelRoot).OfType<ButtonSequenceEditor>().Single();
+            check(sequences.FindName("ClassKeyDefaults") == null && sequences.choices.Count == 3 &&
+                sequences.choices.All(c => c.Target.PersonaId != null || c.Target.CharacterId != null),
+                "The pencil offers only the two characters and one persona when creating a button.");
             Click(creating, "Add to bar"); Find<C.TextBox>(creating, "Button name").Text = "Test";
             Click(creating, "Add to bar");
-            check(saves == 0 && creating.ErrorMessage.Text.Contains("shortcut"), "Incomplete in-overlay drafts stay open and never reach persistence.");
+            check(saves == 0 && creating.ErrorMessage.Text.Contains("record a key or target a group member"), "Incomplete in-overlay drafts stay open and never reach persistence.");
         }
         finally { creating.Close(); }
+
+        var defaults = value with
+        {
+            Personas = [.. personas, new("oak-ranger", "oak", "Ranger")],
+            Rules = [new(new(CharacterId: "oak"), "1") { PauseAfterMilliseconds = 5000 },
+                new(new(CharacterId: "oak"), "2"), new(new(PersonaId: "oak-ranger"), "Alt+4")]
+        };
+        StandaloneButton? savedDefaults = null;
+        var inline = (OverlayButtonEditor)CreateEditor(theme, defaults, false, 2, b => savedDefaults = b);
+        try
+        {
+            void SelectPersona(bool enabled)
+            {
+                var box = Persona(inline).EnabledKey;
+                box.IsChecked = enabled;
+                box.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, box));
+            }
+            int Inherited() => Persona(inline).Steps.Children.OfType<C.Border>().Count(b => !b.IsHitTestVisible);
+            check(Inherited() == 2 && Persona(inline).SequenceStatus.Text == "Uses default",
+                "The pencil shows muted, read-only inherited steps beside another persona's override.");
+            GroupEditorTests.Screenshot(inline.PanelRoot, output + ".pencil-defaults.png");
+            SelectPersona(true);
+            check(!inline.Recording && Inherited() == 2 && Persona(inline).Add.Visibility == W.Visibility.Visible,
+                "Checking a persona only reveals + and keeps the default active.");
+            Press(Persona(inline).Add); Press(Persona(inline).NewKey);
+            long scan = InputKeys.Scan("3") << 16;
+            check(inline.Recording && inline.ConsumeKey(0x100, '3', scan, I.ModifierKeys.Alt)
+                && inline.ConsumeKey(0x101, '3', scan, I.ModifierKeys.None)
+                && Persona(inline).Actions.Single().Chord == "Alt+3" && Inherited() == 0
+                && Persona(inline).SequenceStatus.Text == "Override" && savedDefaults is null,
+                "The first key replaces the whole inherited sequence in the draft only.");
+            SelectPersona(false);
+            check(Inherited() == 2 && savedDefaults is null, "Clearing the override immediately restores the default.");
+            Click(inline, "Done");
+            check(savedDefaults?.Rules.SequenceEqual(defaults.Rules) == true,
+                "The pencil saves only real steps without duplicating inherited keys or changing other personas.");
+        }
+        finally { inline.Close(); }
 
         StandaloneButton? sequenceResult = null;
         var sequenceEditor = (OverlayButtonEditor)CreateEditor(theme, value with { Floating = true }, false, 1, edited => sequenceResult = edited);
         try
         {
             Layout(sequenceEditor);
-            var pauses = Descendants(sequenceEditor.PanelRoot).OfType<C.TextBox>()
-                .Where(c => W.Automation.AutomationProperties.GetName(c) == "Pause after in seconds").ToArray();
-            check(pauses.Length == 2 && pauses[0].Text == "5" && pauses[1].Text == "0",
-                "The popup shows a pause for each ordered keypress, including saved pauses.");
+            var birch = Descendants(sequenceEditor.PanelRoot).OfType<InlineSequenceRow>()
+                .Single(v => v.Recipient.Target.CharacterId == "birch");
+            birch.Edit(birch.Actions.Single());
+            check(birch.Pause.Text == "5", "The first key retains its saved pause.");
+            var pause = EditPersona(sequenceEditor).Pause;
+            check(pause.Text == "0" && birch.Editing == null, "Opening another step moves the pause editor to that step.");
             foreach (string invalid in new[] { "", "-1", "NaN", "Infinity", "601", ActionSequenceSettings.FormatPauseSeconds(600001) })
             {
-                pauses[1].Text = invalid; Click(sequenceEditor, "Done");
+                pause.Text = invalid; Click(sequenceEditor, "Done");
                 check(sequenceResult is null && sequenceEditor.ErrorMessage.Text.Contains("pause", StringComparison.OrdinalIgnoreCase),
                     "The popup refuses an invalid pause before persistence: " + invalid);
             }
-            pauses[1].Text = ActionSequenceSettings.FormatPauseSeconds(4250);
+            pause.Text = ActionSequenceSettings.FormatPauseSeconds(4250);
             Find<C.ComboBox>(sequenceEditor, "Target requirement").SelectedIndex = (int)TargetRequirement.Detrimental;
             Find<C.CheckBox>(sequenceEditor, "Stop when target changes or dies").IsChecked = false;
             Click(sequenceEditor, "Done");
@@ -266,14 +353,15 @@ internal partial class OverlayButtonEditor
                 else if (halo && a >= 245 && r > 230 && g > 195 && b is > 80 and < 180) rimAfterHalo = true;
             }
             check(rimAfterHalo, "The rendered editor has visible amber pixels outside its solid gold rim.");
-            Click(shown, "Record shortcut · Alt+3");
+            var active = EditPersona(shown);
+            Press(active.Record);
             bool Raise(nint hwnd, int message, int key, int scan)
             {
                 var msg = new Interop.MSG { hwnd = hwnd, message = message, wParam = key, lParam = scan << 16 };
                 return Interop.ComponentDispatcher.RaiseThreadMessage(ref msg);
             }
             Raise(otherHandle, 0x0100, 'X', InputKeys.Scan("X"));
-            check(shown.Recording && shown.recording!.Chord == "Alt+3", "An unrelated window's message cannot update the selected overlay recipient.");
+            check(shown.Recording && active.Actions.Single().Chord == "Alt+3", "An unrelated window's message cannot update the selected overlay recipient.");
             nint editorHwnd = new Interop.WindowInteropHelper(shown).Handle;
             bool down = Raise(editorHwnd, 0x0100, 'Y', InputKeys.Scan("Y"));
             bool up = Raise(editorHwnd, 0x0101, 'Y', InputKeys.Scan("Y"));

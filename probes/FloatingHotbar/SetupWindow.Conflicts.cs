@@ -13,9 +13,7 @@ public partial class SetupWindow
             draft.SetConflicts(string.Join("\n", conflicts.Select(conflict => conflict.Message)));
             if (draft == selected) selectedConflicts = conflicts;
         }
-        for (int index = 0; index < rows.Count; index++)
-            rows[index].SetConflicts(string.Join("\n", selectedConflicts
-                .Where(conflict => conflict.RuleIndices.Contains(index)).Select(conflict => conflict.Message)));
+        Sequences.SetConflicts(selectedConflicts);
 
         ButtonConflictMessage.Visibility = IsStandalone && selectedConflicts.Length > 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
         if (ButtonConflictMessage.Visibility != W.Visibility.Visible) { ButtonConflictMessage.Text = ""; return; }

@@ -8,6 +8,7 @@ internal sealed record ButtonMapping(string Id, string Label, TargetMapping[] Ta
     [property: System.Text.Json.Serialization.JsonIgnore] string? DisabledReason = null)
 {
     [System.Text.Json.Serialization.JsonIgnore] public string? Icon { get; init; }
+    internal bool SingleClick { get; init; }
 }
 internal sealed record BarProfile(int Version, ButtonMapping[] Buttons);
 
@@ -265,7 +266,7 @@ internal static class Program
             }
             using var bar = new Hotbar(profile, journal, live, teamPath);
             if (sessionFixture) bar.ReadIdentity = expected => expected;
-            if (test) { Routing.SelfTest(); bar.SelfTest(); return 0; }
+            if (test) { Routing.SelfTest(); FloatingWorkspace.TestOverlayBandKeepsFocus(logPath + ".floating-team.json"); bar.SelfTest(); return 0; }
             if (integration) {
                 int decoderCalls = 0;
                 bar.ReadIdentity = fallbackTest ? expected => ClientSessions.Verify(expected,
@@ -376,7 +377,7 @@ internal sealed class Hotbar : Form
         AutoScaleMode = AutoScaleMode.None;
         ClientSize = new Size(barWidth, barHeight);
         BackColor = Color.FromArgb(24, 31, 38);
-        DoubleBuffered = true; TopMost = true; TabStop = false;
+        DoubleBuffered = true; TabStop = false;
         SetStyle(ControlStyles.Selectable, false);
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
         Location = new Point(area.Left + (area.Width - Width) / 2, area.Top + 100);
@@ -431,7 +432,7 @@ internal sealed class Hotbar : Form
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams
     {
-        get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; p.ExStyle &= ~0x40000; return p; }
+        get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x8; p.ExStyle &= ~0x40000; return p; } // NOACTIVATE | TOOLWINDOW | TOPMOST, never Form.TopMost
     }
     protected override void WndProc(ref Message m)
     {
@@ -592,9 +593,10 @@ internal sealed class Hotbar : Form
     internal void SelfTest()
     {
         static void Check(bool condition, string label) { if (!condition) throw new InvalidOperationException(label); }
+        using var watch = new ActiveWindowWatch();
         nint before = Native.GetForegroundWindow(); Check(before != 0, "Interactive desktop needed.");
         Show(); Application.DoEvents();
-        Check(Native.GetForegroundWindow() == before, "Showing bar changed foreground.");
+        Check(Native.GetForegroundWindow() == before && watch.Kept, "Showing bar changed foreground or activated the bar.");
         Check(Native.SendMessageW(Handle, 0x21, Handle, (nint)(0x2010001)) == 3, "Mouse activation must retain click without activation.");
         void ClickAt(Point point)
         {
@@ -605,8 +607,8 @@ internal sealed class Hotbar : Form
         ClickAt(new Point(35, 70)); Check(clicks == 1, "One click must emit one mapped preview.");
         ClickAt(new Point(35, 70)); Check(clicks == 2, "Next deliberate click must remain enabled.");
         MoveWithoutActivation(new Point(Left + 25, Top + 25)); Application.DoEvents();
-        Check(Native.GetForegroundWindow() == before && !activationFault, "Interaction or move changed foreground.");
-        Write("self_test_pass", new { tests = "nonactivating show, activation response, one click/one mapping, always-enabled clicks, nonactivating move",
+        Check(Native.GetForegroundWindow() == before && watch.Kept && !activationFault, "Interaction or move changed foreground or activated the bar.");
+        Write("self_test_pass", new { tests = "nonactivating show, activation response, floating buttons pin and unpin without activation, one click/one mapping, always-enabled clicks, nonactivating move",
             routing = "persona override, character fallback, class fan-out, conflicts, one active persona per character",
             limitation = "Own-window message test; physical mouse activation and EQ mouse-input isolation still need manual validation." });
         Close();
@@ -662,6 +664,8 @@ internal static class Native
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool PostThreadMessageW(uint tid, uint message, nint wp, nint lp);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool PeekMessageW(out Msg message, nint hwnd, uint min, uint max, uint remove);
     [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] internal static extern nint GetActiveWindow();
+    [DllImport("user32.dll")] internal static extern nint SetActiveWindow(nint hwnd);
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")] internal static extern nint SendMessageW(nint hwnd, uint message, nint wp, nint lp);
     [DllImport("user32.dll", SetLastError = true)] internal static extern nint SetWinEventHook(uint min, uint max, nint module, WinEventProc callback, uint pid, uint tid, uint flags);

@@ -45,7 +45,8 @@ internal sealed partial class SpellOverlayWindow
 
             var faded = capture with { Buffs = capture.Buffs! with { Effects = capture.Buffs.Effects.Where(e => e.SpellId != 100).ToArray() } };
             window.Render(definition, SpellOverlayRules.Evaluate(definition, faded));
-            applied = window.rows[(1, 100, false)].Border;
+            check(ReferenceEquals(applied, window.rows[(1, 100, false)].Border),
+                "A change in icon status preserves the hit target during a press.");
             check(Colored(applied.BorderBrush, MissingBorder) && Colored(applied.Background, MissingBackground),
                 "An icon-only spell turns red when its effect leaves the target.");
 
@@ -62,11 +63,53 @@ internal sealed partial class SpellOverlayWindow
         TestIconOnlyGroups(check);
     }
 
-    // A grouped (triggered) spell is green only when every required part is on the target,
-    // including parts hidden by Show missing, and its frame follows each poll.
+    private static void RenderIconOnlyPreview(string path, Action<bool,string> check)
+    {
+        var (original, _) = SpellOverlayTests.Fixture();
+        int[] icons = [56, 104, 131, 138, 42, 117, 33];
+        var spells = icons.Select((id, i) => new SpellWatch(200 + i, $"Effect {i + 1}", IconId: id, ClickKey: $"Alt+{i+1}")
+            { View = OverlayButtonView.IconOnly }).ToArray();
+        var definition = original with { Character = "Fellwort", PersonaClass = "Shaman", Width = 338, Spells = spells };
+        string[] states = ["Missing", "Active", "Caster unknown", "Missing", "Active", "Active", "Missing"];
+        var rows = spells.Select((s,i) => new WatchedSpellRow(i+1, s, states[i], states[i]=="Active" ? 94000 : null, s.IconId)).ToArray();
+        var display = new SpellOverlayWindow(FloatingThemes.Presets[1]);
+        try
+        {
+            display.Render(definition, new SpellOverlayState("a forest spider", "", rows)
+                { CharacterClass = "Shaman", CharacterHealthPercent = 96, CharacterEndurancePercent = 86,
+                    CharacterManaPercent = 77, TargetHealthPercent = 68 });
+            var content = (W.FrameworkElement)display.Content;
+            content.Measure(new(display.Width, double.PositiveInfinity));
+            content.Arrange(new W.Rect(0,0,display.Width,content.DesiredSize.Height));
+            content.UpdateLayout();
+            check(display.clickRows.Select(r => r.Border.TranslatePoint(new(), content).Y).Distinct().Count() == 1 &&
+                display.clickRows.All(r => r.Border.ActualWidth > 0), "Seven icon-only spells fit on one wide row.");
+            var bitmap = new M.Imaging.RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth),
+                (int)Math.Ceiling(content.ActualHeight), 96, 96, M.PixelFormats.Pbgra32);
+            bitmap.Render(content);
+            var encoder = new M.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(M.Imaging.BitmapFrame.Create(bitmap));
+            using var stream = File.Create(path);
+            encoder.Save(stream);
+        }
+        finally { display.Close(); }
+    }
+
     private static void TestIconOnlyGroups(Action<bool, string> check)
     {
-        var (original, capture, catalog) = SpellOverlayTests.GroupFixture();
+        // The container suite also runs on clean Windows machines without an EQ installation.
+        // Exercise the real group resolver using the two required effects in the fixture.
+        LocalSpellRecord[] spells =
+        [
+            new(70420, "Fixture group", 0, 5, 42, 0, 1, true,
+                [new(0, 470, 100, 901, 100, 0), new(1, 470, 100, 902, 100, 0)]),
+            new(67167, "Caustic Blood Rk. III", 10, 5, 42, 901, 10, true, []),
+            new(67174, "Nectar of Obscurity Rk. II", 10, 5, 42, 902, 5, true, []),
+            new(72115, "Breath of Pustim", 10, 5, 41, 0, 1, true, [])
+        ];
+        var names = new SpellNames(spells.ToDictionary(s => s.Id, s => s.Name), "icon-only-fixture", null,
+            spells.ToDictionary(s => s.Id));
+        var (original, capture, catalog) = SpellOverlayTests.GroupFixture(names);
         var definition = original with { Spells = original.Spells.Select(s => s with { View = OverlayButtonView.IconOnly }).ToArray() };
         var hidden = definition with { Spells = [definition.Spells[0] with { ShowMissing = false }, definition.Spells[1]] };
         var window = new SpellOverlayWindow(FloatingThemes.Presets[1]);
@@ -99,8 +142,6 @@ internal sealed partial class SpellOverlayWindow
         finally { window.Close(); }
     }
 
-    // Clicking, holding to repeat and pencil-mode editing behave as they do for Compact,
-    // including for an icon on the second line of a wrapped run.
     internal static async Task TestIconOnlyInteraction(Action<bool, string> check)
     {
         var (original, capture) = SpellOverlayTests.Fixture();
@@ -145,6 +186,7 @@ internal sealed partial class SpellOverlayWindow
                 "A click on an icon on the wrapped line casts that spell with its own key.");
 
             var spell = display.clickRows.Single(r => r.Parent.SpellId == 100);
+            var before = spell.Border.RenderSize;
             replyKey = RepeatActionKeys.Spell(definition.Id, spell.Parent.SpellId, spell.Parent.Target);
             display.RoutedSpellMouse(0x201, Point(spell.Border)); now += RepeatHoldMilliseconds;
             display.StartHeldSpellRepeat(); await Settle();
@@ -152,6 +194,8 @@ internal sealed partial class SpellOverlayWindow
             check(requests.Count == 2 && requests[^1].Repeat && spell.Border.BorderThickness.Left == IconOnlyFrame + 1
                 && ((M.SolidColorBrush)spell.Border.BorderBrush).Color == accent,
                 "Holding an icon-only spell starts repeat and shows an accent frame thicker than its status frame.");
+            display.UpdateLayout();
+            check(spell.Border.RenderSize == before, "Repeat preserves the outer icon size and wrap positions.");
             display.RoutedSpellMouse(0x202, Point(spell.Border)); await Settle();
             display.Render(definition, SpellOverlayRules.Evaluate(definition, capture));
             check(spell.Border.BorderThickness.Left == IconOnlyFrame + 1,

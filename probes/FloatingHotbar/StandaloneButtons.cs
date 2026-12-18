@@ -5,6 +5,10 @@ internal sealed record StandaloneButton(int Version, string Id, string Label, Ch
     PersonaProfile[] Personas, ButtonRule[] Rules, TargetSelector[] ShowFor, string? FollowCharacterId = null, bool Floating = true
     )
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupAction { get; init; }
+    internal TeamBar.GroupCommand? Preset => GroupAction is null ? null : TeamBar.GroupCommand.FromTrigger(GroupAction)
+        ?? throw new InvalidDataException("Unknown group action.");
     public TeamBar.OverlayButtonView View { get; init; } = TeamBar.OverlayButtonView.Compact;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public TargetRequirement TargetRequirement { get; init; }
@@ -16,7 +20,7 @@ internal sealed record StandaloneButton(int Version, string Id, string Label, Ch
     public string? Icon { get; init; }
     internal string ManagementName => TeamBar.OverlayButtonIcons.ManagementName(Label, Icon, Rules.FirstOrDefault()?.Key);
     [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
-    internal TeamDefinition AsTeam() => new(1, Characters, Personas, [new(Id, Label, Rules)
+    internal TeamDefinition AsTeam() => new(1, Characters, Personas, Preset is not null ? [] : [new(Id, Label, Rules)
         { TargetRequirement = TargetRequirement, StopOnTargetChange = StopOnTargetChange, RepeatInterval = RepeatInterval }]);
 }
 internal sealed record SavedButton(string Path, StandaloneButton Value, byte[] Bytes);
@@ -54,8 +58,11 @@ internal static class StandaloneButtons
     }
     internal static void Validate(StandaloneButton value)
     {
-        if (!Enum.IsDefined(value.View) || value.View == TeamBar.OverlayButtonView.IconOnly) throw new InvalidDataException("Choose compact or spell list button view.");
+        if (value.View is not (TeamBar.OverlayButtonView.Compact or TeamBar.OverlayButtonView.SpellList)) throw new InvalidDataException("Choose compact or spell list button view.");
         if (value.Version != 1 || value.ShowFor is null || value.ShowFor.Length > 32) throw new InvalidDataException("Invalid standalone button visibility.");
+        if (value.Preset is not null && (value.Rules is not { Length: 0 } || value.RepeatInterval is not null ||
+            value.TargetRequirement != TargetRequirement.Any || value.StopOnTargetChange))
+            throw new InvalidDataException("Group buttons run once using the shared command settings.");
         Routing.Validate(value.AsTeam(), [], requireClients: false);
         AnchorPositions.ValidateCharacter(value.FollowCharacterId, value.Characters);
         var selectors = new HashSet<string>();
@@ -92,6 +99,11 @@ internal static class StandaloneButtons
     internal static RoutedTap[] Resolve(StandaloneButton value, DetectedClient[] clients)
     {
         var team = TeamEditing.MergeDetected(value.AsTeam(), clients);
+        // A preset describes the connected roster for display and click validation.
+        // Only the group runner can turn this intent into physical input.
+        if (value.Preset is { } command)
+            return clients.Select(c => new RoutedTap(c.ProcessId, c.Character.Class, c.Character.Name, command.Title, 0)
+                { GroupAction = command.Trigger }).ToArray();
         return Routing.Resolve(team, value.Id, TeamEditing.Bind(team, clients));
     }
     internal static RoutingConflict[] Conflicts(StandaloneButton value, DetectedClient[] clients)
@@ -102,6 +114,8 @@ internal static class StandaloneButtons
     internal static ButtonMapping Display(StandaloneButton value, DetectedClient[] clients)
     {
         var team = TeamEditing.MergeDetected(value.AsTeam(), clients);
+        if (value.Preset is { } command)
+            return new(value.Id, value.Label, [new(command.Title, "Active EQ window")]) { Icon = value.Icon, SingleClick = true };
         return Routing.DisplayButton(team, value.Id, TeamEditing.Bind(team, clients)) with { Icon = value.Icon };
     }
     internal static void CheckUnchanged(string path, byte[]? expected)

@@ -92,7 +92,7 @@ internal static class FloatingPainter
     {
         string detail = action.DisabledReason ?? string.Join("\n", action.Targets.Select(t => t.Character + " · " + t.Key));
         if (repeating) detail = "Repeating · click to stop\n" + detail;
-        else if (action.DisabledReason is null) detail = "Click once · hold to repeat\n" + detail;
+        else if (!action.SingleClick && action.DisabledReason is null) detail = "Click once · hold to repeat\n" + detail;
         return string.IsNullOrWhiteSpace(action.Label) ? detail : action.Label + "\n" + detail;
     }
     internal static Color ConflictColor(FloatingTheme theme) => FloatingThemes.Color(theme.Button).GetBrightness() > .5f

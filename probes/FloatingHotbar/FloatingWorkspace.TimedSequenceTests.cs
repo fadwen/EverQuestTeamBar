@@ -1,5 +1,37 @@
 internal sealed partial class FloatingWorkspace
 {
+    internal void MemberSequenceTest(string scenario)
+    {
+        using var permissions = TeamBar.GameDataAccess.FixtureScope(true);
+        Start(); EditionWait(() => Ready);
+        long now = 20000; TapClock = () => now;
+        var key = surfaces[0].Taps[0][0];
+        var select = key with { TargetMember = "Oak", Key = "Target Oak", Scan = 0, PauseAfterMilliseconds = 500 };
+        var target = new ObservedTarget(2, "Oak", 130, 0, "Player");
+        TeamBar.GroupSnapshot group = new(new(5,"forest","Forest"),new("Runa",1),[new("Other",3),new("Oak",2)],null);
+        if (scenario == "missing") group = group with { Members = [] };
+        if (scenario == "targeted") group = group with { Target = target };
+        ReadActionGroup = _ => group;
+        ReadPartyKey = (_,slot) => slot == 2 ? "F3" : throw new InvalidDataException("Wrong slot");
+        busy = true;
+        BeginTapSequence([select, key]);
+        void Wait() => EditionWait(() => !sequenceReadPending && !tapInFlight);
+        Wait();
+        int initial = scenario is "targeted" or "missing" ? 0 : 1;
+        StandaloneTests.Check(sequence == initial && !Failed, "Only one selection key may be sent.");
+        if (scenario != "timeout") group = group with { Target = target };
+        now += 100; CheckDelivery(); Wait();
+        now += 490; CheckDelivery(); Wait();
+        if (scenario == "changed") group = group with { Target = null };
+        if (scenario == "select") StandaloneTests.Check(sequence == 1, "Named target pause starts on confirmation.");
+        now += 1000; CheckDelivery(); Wait();
+        now += 250; CheckDelivery(); EditionWait(() => !busy);
+        int expected = initial + (scenario is "select" or "targeted" ? 1 : 0);
+        StandaloneTests.Check(!Failed && sequence == expected, "Unexpected follow-up after member targeting: " + scenario);
+        Write("member_step_test_pass", new { scenario, gameInput = false });
+        Close();
+    }
+
     internal void TimedSequenceSelfTest(string scenario)
     {
         static void Check(bool ok, string message) => StandaloneTests.Check(ok, message);

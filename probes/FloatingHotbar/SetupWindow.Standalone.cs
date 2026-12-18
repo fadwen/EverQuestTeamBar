@@ -75,7 +75,7 @@ public partial class SetupWindow
     }
     private StandaloneButton DocumentFor(ButtonDraft draft) => new(1, draft.Id, draft.Label, team.Characters, team.Personas, draft.Build().Rules, draft.ShowFor, draft.FollowCharacterId, draft.Floating)
     {
-        Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
+        GroupAction = draft.Document?.GroupAction, Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
         TargetRequirement = draft.TargetRequirement, StopOnTargetChange = draft.StopOnTargetChange, RepeatInterval = draft.RepeatInterval
     };
     private void Library_Changed(object sender, W.RoutedEventArgs e)
@@ -107,7 +107,7 @@ public partial class SetupWindow
         EmptyButtonState.Visibility = (IsStandalone ? selected is null : selectedGroup is null) ? W.Visibility.Visible : W.Visibility.Collapsed;
         EmptyHeading.Text = searching ? "No matches" : IsStandalone ? "Create your first button" : "Create a button group";
         EmptyHint.Text = searching ? "Try a button name, character, class, or key combination. Your library is still here."
-            : !HasButtonDrafts ? "Create a button, add a keypress, then choose whether it floats on its own or belongs to a group."
+            : !HasButtonDrafts ? "Choose a group command or make a custom button, then choose where it appears."
             : IsStandalone ? "Configure a button, then float it on its own or place it in a group." : "Choose saved buttons, columns and an independent size.";
         EmptyAddControl.Content = IsStandalone ? "＋  Add button" : "＋  Add group";
         EmptyAddControl.Visibility = searching ? W.Visibility.Collapsed : W.Visibility.Visible;
@@ -136,7 +136,7 @@ public partial class SetupWindow
     }
     private StandaloneButton ValidateStandaloneDraft(ButtonDraft draft)
     {
-        if (draft.Rules.Length == 0) throw new InvalidDataException("Add a keypress to choose a character and the key this button sends.");
+        if (draft.Document?.GroupAction is null && draft.Rules.Length == 0) throw new InvalidDataException("Add a keypress or a group member target for at least one character.");
         if (draft.PersonaSpecific && draft.ShowFor.Length == 0)
             throw new InvalidDataException("This button has incomplete saved visibility rules. Reopen its saved configuration.");
         var doc = DocumentFor(draft);
@@ -170,7 +170,7 @@ public partial class SetupWindow
         StandaloneTests.Check(clients.Count == 2, "Standalone editor discovery failed.");
         StandaloneLibraryMode.IsChecked = true;
         StandaloneTests.Check(EmptyButtonState.Visibility == W.Visibility.Visible, "Empty standalone library needs an add state.");
-        AddButton_Click(this, new()); NameField.Text = "Persona action"; AddRecipient_Click(this, new());
+        AddButton_Click(this, new()); NameField.Text = "Persona action"; AddSequenceKey("5");
         StandaloneTests.Check(SaveControl.IsEnabled && selected?.Document is not null, "Standalone creation failed.");
         KeyPickerSelfTest(StandaloneTests.Check);
         SequenceEditorSelfTest(StandaloneTests.Check);
@@ -199,6 +199,19 @@ public partial class SetupWindow
         SaveStandalone(); RemoveSelectedLibraryItem();
         StandaloneTests.Check(StandaloneButtons.Load(profilePath).Length == 0 && !File.Exists(StandaloneButtons.PathFor(profilePath, id)),
             "Deleting the last standalone must leave an empty library without restoring archived buttons.");
+        foreach (var command in new[] { GroupCommand.Follow, GroupCommand.Assist })
+        {
+            AddLibraryButton(command); Settle();
+            StandaloneTests.Check(Sequences.Visibility == W.Visibility.Collapsed && SequenceControls.Visibility == W.Visibility.Collapsed &&
+                GroupButtonHint.Text.Contains(command.Title) && SaveControl.IsEnabled,
+                "Preset buttons share command settings and hide custom actions.");
+            NameField.Text = "Group " + command.Name;
+            SaveStandalone();
+            var preset = StandaloneButtons.Load(profilePath).Single().Value;
+            StandaloneTests.Check(preset.Preset == command && preset.Label == NameField.Text && preset.Icon == command.ButtonIcon,
+                "Preset, icon and edited label survive the standalone library round trip.");
+            RemoveSelectedLibraryItem();
+        }
         EmptyApplySelfTest(StandaloneTests.Check); Close();
     }
 #endif

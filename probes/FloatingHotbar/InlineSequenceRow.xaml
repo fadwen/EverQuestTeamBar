@@ -1,0 +1,61 @@
+<UserControl x:Class="TeamBar.InlineSequenceRow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Foreground="{DynamicResource Text}" HorizontalContentAlignment="Stretch">
+ <StackPanel>
+  <Grid>
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <CheckBox x:Name="EnabledKey" Style="{DynamicResource FloatingToggle}" VerticalAlignment="Top" Margin="0,8,10,6"/>
+   <WrapPanel x:Name="Steps" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+    <TextBlock x:Name="SequenceStatus" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+    <Button x:Name="Add" Content="+" MinHeight="30" MinWidth="32" Padding="7,3" Margin="0,2,0,2" Foreground="{DynamicResource Accent}"
+            ToolTip="Record a key or target a group member" AutomationProperties.Name="Add action"/>
+   </WrapPanel>
+  </Grid>
+  <Border x:Name="NewStep" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3" Visibility="Collapsed">
+   <WrapPanel>
+    <Button x:Name="NewKey" Style="{DynamicResource StepAction}" Content="Record key" AutomationProperties.Name="Record new key"/>
+    <Button x:Name="NewTarget" Style="{DynamicResource StepAction}" Content="Target group member" Margin="6,0,0,0"/>
+   </WrapPanel>
+  </Border>
+  <Border x:Name="MemberPicker" Visibility="Collapsed" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3">
+   <StackPanel>
+    <TextBlock Text="Target group member" Foreground="{DynamicResource Text}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+    <DockPanel>
+     <Button x:Name="UseMember" Content="Done" DockPanel.Dock="Right" Style="{DynamicResource Primary}" Margin="6,0,0,0" MinWidth="55"/>
+     <ComboBox x:Name="Member" MinHeight="30" IsEditable="True" AutomationProperties.Name="Group member name" ToolTip="Select a character or type the exact name of another group member."/>
+    </DockPanel>
+    <TextBlock Text="Team Bar verifies the member before continuing. If unavailable, this recipient stops." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,5,0,0"/>
+   </StackPanel>
+  </Border>
+  <Border x:Name="Details" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3" Visibility="Collapsed">
+   <StackPanel>
+    <WrapPanel x:Name="StepTools">
+     <Button x:Name="Retarget" Style="{DynamicResource StepAction}" Content="Change target" Visibility="Collapsed"/>
+     <Button x:Name="Record" Style="{DynamicResource StepAction}" Content="Record again" AutomationProperties.Name="Record keypress"/>
+     <StackPanel Orientation="Horizontal" Margin="4,2,10,2">
+      <TextBlock Text="Pause after" VerticalAlignment="Center"/>
+      <TextBox x:Name="Pause" Width="65" MaxLength="12" Margin="7,0,5,0" MinHeight="30" Padding="5,4"
+               AutomationProperties.Name="Pause after in seconds" ToolTip="Wait 0–600 seconds after this keypress. Use 0 for no pause."/>
+      <TextBlock Text="s" VerticalAlignment="Center"/>
+     </StackPanel>
+     <Button x:Name="Earlier" Style="{DynamicResource StepAction}" Content="←" ToolTip="Move earlier" AutomationProperties.Name="Move earlier"/>
+     <Button x:Name="Later" Style="{DynamicResource StepAction}" Content="→" ToolTip="Move later" AutomationProperties.Name="Move later"/>
+     <Button x:Name="Remove" Style="{DynamicResource StepAction}" Foreground="{DynamicResource Error}" Content="Remove key"/>
+    </WrapPanel>
+    <WrapPanel x:Name="StepOptions">
+     <Button x:Name="MoveTo" Style="{DynamicResource Quiet}" FontSize="12" MinHeight="30" Padding="5,3" Content="Move key to…"/>
+     <Button x:Name="Done" Content="Close step" MinHeight="30" Padding="12,4" Margin="6,2,0,2" Style="{DynamicResource Primary}"/>
+    </WrapPanel>
+    <StackPanel x:Name="Picker" Visibility="Collapsed">
+     <TextBlock x:Name="Prompt" TextWrapping="Wrap" Margin="0,0,0,6"/>
+     <ComboBox x:Name="Options" AutomationProperties.Name="Move key to" Margin="0,0,0,6" DisplayMemberPath="Label" IsSynchronizedWithCurrentItem="False" MaxDropDownHeight="245"/>
+     <WrapPanel>
+      <Button x:Name="Confirm" Content="Move key" MinHeight="30" Padding="12,4" Style="{DynamicResource Primary}"/>
+      <Button x:Name="Cancel" Content="Cancel" MinHeight="30" Padding="10,4" Style="{DynamicResource Quiet}"/>
+     </WrapPanel>
+    </StackPanel>
+   </StackPanel>
+  </Border>
+ </StackPanel>
+</UserControl>

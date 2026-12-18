@@ -102,6 +102,15 @@ internal sealed partial class TeamBarApplication : IDisposable
             updates.PromptRequested += host.ShowUpdatePrompt;
             try
             {
+                // A tray or overlay-only launch can use group buttons before Setup is opened.
+                try
+                {
+                    var preferences = new LocalUserSettingsStore(LocalUserSettingsStore.DefaultPath).Load();
+                    host.RestoreAfterFollow = preferences.RestoreAfterFollow;
+                    host.groupKeys = preferences.KeyboardBindings.Where(b => GroupCommand.IsOverride(b.Action)).ToArray();
+                }
+                catch (Exception e) when (GroupCommandRunner.ReadFailure(e) || e is System.Text.Json.JsonException)
+                { host.GameViewStatus = "Could not load group button settings."; }
                 host.MonitorLaunchSettings();
                 host.Open(args);
                 if (layoutRecoveryMessage is not null)
@@ -284,7 +293,7 @@ internal sealed partial class TeamBarApplication : IDisposable
     {
         if (exiting) return;
         exiting = true;
-        followCancellation?.Cancel();
+        groupCancellation?.Cancel();
         ReleaseUpdateCoordinator.Shared.CancelDownload();
         bool shutdownCommitted = false;
         try
@@ -293,7 +302,7 @@ internal sealed partial class TeamBarApplication : IDisposable
             if (SpellOverlayManagerWindow.CurrentManager is { } manager)
             { await manager.ExitOverlays(preserveLoadedState: true); if (SpellOverlayManagerWindow.CurrentManager is not null) return; }
             layoutUiLoad?.Cancel();
-            if (followTask is { IsCompleted: false } sendingFollow) await sendingFollow;
+            if (groupTask is { IsCompleted: false } sendingGroupCommand) await sendingGroupCommand;
             await EqUiProfileCoordinator.CancelAndWait();
             EndGameView();
             collector?.Close(); AppInputSession.Stop();
@@ -315,7 +324,7 @@ internal sealed partial class TeamBarApplication : IDisposable
     public void Dispose()
     {
         if (disposed) return; disposed = true;
-        followCancellation?.Cancel();
+        groupCancellation?.Cancel();
         shortcutListener?.Dispose();
         overlayForegroundTimer?.Stop();
         installerExit?.Dispose();

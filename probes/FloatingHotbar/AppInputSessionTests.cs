@@ -147,12 +147,15 @@ internal static partial class AppInputSessionTests
                     "Clearing hotkeys preserves the spell endpoint session.");
                 await Responsive("cleared host");
                 var followTap = new RoutedTap(client.ProcessId, "fixture-cleric", "Fixture", "F2", InputKeys.Scan("F2"));
-                Check(await first.SendFollowStep([followTap], () => true).WaitAsync(TimeSpan.FromSeconds(4)),
+                Check(await first.SendGroupStep(GroupCommand.Follow, [followTap], () => true).WaitAsync(TimeSpan.FromSeconds(4)),
                     "The hidden spell-only sender acknowledges a group targeting key through the fixture controller.");
-                Check(await first.SendFollowStep([followTap with { Key = "Ctrl+Shift+T", Scan = InputKeys.Scan("T"), Modifiers = 3 }],
+                Check(await first.SendGroupStep(GroupCommand.Follow, [followTap with { Key = "Ctrl+Shift+T", Scan = InputKeys.Scan("T"), Modifiers = 3 }],
                     () => true).WaitAsync(TimeSpan.FromSeconds(4)),
                     "The same sender accepts the generic Follow chord after target selection.");
-                Check(!await first.SendFollowStep([followTap], () => false),
+                Check(await first.SendGroupStep(GroupCommand.Assist, [followTap with { Key = "Alt+H", Scan = InputKeys.Scan("H"), Modifiers = 4 }],
+                    () => true).WaitAsync(TimeSpan.FromSeconds(4)),
+                    "The shared sender acknowledges the Assist chord through the fixture controller.");
+                Check(!await first.SendGroupStep(GroupCommand.Follow, [followTap], () => false),
                     "A stale Follow step is rejected before delivery.");
 
                 AppInputSession.Stop();
@@ -210,7 +213,7 @@ internal static partial class AppInputSessionTests
                         Check(entry.RootElement.GetProperty("kind").GetString() is not ("tap_requested" or "spell_click_requested"),
                             "Runtime lifecycle fixture dispatches no gameplay requests.");
                     }
-                TeamBarApplication.TestSettingsLifetime(app, profile, controller, manual, preferences, manualSession, manualWorkspace, Check);
+                await TeamBarApplication.TestSettingsLifetime(app, profile, controller, manual, preferences, manualSession, manualWorkspace, Check);
             }
             catch (Exception error) { failure = error; }
             finally

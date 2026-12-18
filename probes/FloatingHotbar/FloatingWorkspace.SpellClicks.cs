@@ -135,6 +135,11 @@ internal sealed partial class FloatingWorkspace
             return new(false, error.Message, RefreshCharactersRequired: true);
         }
         if (Native.GetForegroundWindow().ToInt64() != request.Foreground) return new(false, "Click cancelled · focus changed.");
+        if (taps.FirstOrDefault()?.GroupAction is { } trigger)
+        {
+            bool dispatched = DispatchGroupButton(trigger, (nint)request.Foreground, SourceUnchanged);
+            return new(dispatched, dispatched ? "Group action requested" : "Select a connected EQ window.", false, RepeatingActionKey: repeatingActionKey);
+        }
         // A watched row is tied to the clicked target even if it must wait for
         // another key's release. Saved buttons retain their configured guards.
         if (request.Kind == "tap" && (request.Repeat || busy)) taps = taps.Select(t => t with { StopOnTargetChange = true }).ToArray();

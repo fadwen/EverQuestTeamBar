@@ -84,7 +84,7 @@ internal static class SpellOverlayTests
         SpellOverlayManagerWindow.TestEditor(checks, output + ".button-editing.png");
         CollectorFormat.WriteNew(output, new { passed = true, tests = checks, gameInputSent = false, processMemoryRead = false, processMemoryWritten = false });
     }
-    internal static (SpellOverlayDefinition Definition, TargetCapture Capture, SpellOverlayCatalog Catalog) GroupFixture()
+    internal static (SpellOverlayDefinition Definition, TargetCapture Capture, SpellOverlayCatalog Catalog) GroupFixture(SpellNames? names = null)
     {
         var (_, capture) = Fixture();
         var definition = new SpellOverlayDefinition("groups", "Debuff priorities", capture.CharacterName,
@@ -93,7 +93,7 @@ internal static class SpellOverlayTests
         capture = capture with { Buffs = capture.Buffs! with { Effects =
             [new(0, 67174, "Nectar of Obscurity Rk. II", capture.CharacterName, 94000, 42),
              new(1, 72115, "Breath of Pustim", capture.CharacterName, 132000, 41)] } };
-        return (definition, capture, new(InstalledNames()));
+        return (definition, capture, new(names ?? InstalledNames()));
     }
     private static void TestTriggeredAndPersonas(Action<bool, string> check)
     {
@@ -231,7 +231,8 @@ public partial class SpellOverlayManagerWindow
                         "spell selector restores the expanded key and modifier after changing selection: " + key);
                 }
                 window.ClickKeyChoice.SelectedIndex = 0;
-                Check(window.selected.Spells[0].ClickKey is null, "editor can restore display-only mode");
+                Check(window.selected.Spells[0].ClickKey is null && window.SpellRepeatPanel.Visibility == W.Visibility.Collapsed,
+                    "Display-only spells hide the repeat controls.");
                 Check(window.FindName("SpellPauseButton") is null && window.FindName("ConnectClicksButton") is null,
                     "spell mappings need no pause, resume, or manual connection controls");
                 foreach (var theme in new[] { AppearanceTheme.Light, AppearanceTheme.Dark })

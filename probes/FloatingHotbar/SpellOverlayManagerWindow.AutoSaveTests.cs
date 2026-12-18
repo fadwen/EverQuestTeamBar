@@ -10,6 +10,7 @@ public partial class SpellOverlayManagerWindow
         public void Save(UserSettings value) => inner.Save(value);
         public void SaveFloating(FloatingAppearance value, FloatingAppearance expected) => inner.SaveFloating(value, expected);
         public void SaveSpellOverlaysLoaded(bool value) => inner.SaveSpellOverlaysLoaded(value);
+        public void SaveRestoreAfterFollow(bool value) => inner.SaveRestoreAfterFollow(value);
         public void SaveUnpinOverlaysWhenInactive(bool value) => inner.SaveUnpinOverlaysWhenInactive(value);
         public ShortcutBinding[] UpdateKeyboardBindings(Func<ShortcutBinding[], ShortcutBinding[]> update) => inner.UpdateKeyboardBindings(update);
         public void SaveScreenDetection(bool value) => inner.SaveScreenDetection(value);

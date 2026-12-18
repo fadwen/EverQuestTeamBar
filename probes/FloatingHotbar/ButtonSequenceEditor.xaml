@@ -1,0 +1,14 @@
+<UserControl x:Class="TeamBar.ButtonSequenceEditor"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Foreground="{DynamicResource Text}" HorizontalContentAlignment="Stretch">
+ <StackPanel>
+  <TextBlock Text="Send to" FontWeight="SemiBold" Margin="0,0,0,5"/>
+  <TextBlock Text="Check a recipient, then click + to record a key or target a group member. A persona override replaces the entire default sequence." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,0,0,10"/>
+  <StackPanel x:Name="RuleList" PreviewMouseMove="Rule_MouseMove" PreviewMouseLeftButtonUp="Rule_MouseUp">
+   <StackPanel x:Name="CharacterKeyRows"/>
+   <TextBlock x:Name="EmptyRoster" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+              Text="Detect or assign a character in Hot Keys to start recording."/>
+  </StackPanel>
+ </StackPanel>
+</UserControl>

@@ -73,6 +73,34 @@ public partial class SpellOverlayManagerWindow
             check(manager.floating["shared1"].VisibleInlineGroupCount==1,"Character-specific inline actions remain inside their own column.");
             var firstBounds=manager.floating.Values.Select(w=>w.ColumnBounds).ToArray();Draw();
             check(firstBounds.SequenceEqual(manager.floating.Values.Select(w=>w.ColumnBounds)),"Repeated unchanged polls keep the unified shell and character hit areas stable.");
+            // ReadFrame returns null while a client is minimized. Cycle through every
+            // combination, including a new host, all hidden, and reversed restore order.
+            void FlushPaint()
+            {
+                manager.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() => { }));
+            }
+            FlushPaint();
+            Draw();
+            check(manager.floating.Values.All(w => !w.SurfaceRepaintPending),
+                "Unchanged polling never requests another full surface repaint.");
+            var restored = manager.floating.ToDictionary(p => p.Key, p => p.Value.ColumnBounds);
+            foreach (int mask in new[] { 1, 3, 7, 5, 4, 0, 2, 6, 7, 3, 1, 0, 4, 5, 7, 6, 2, 0 })
+            {
+                hidden.Clear();
+                for (int i = 0; i < bars.Length; i++) if ((mask & (1 << i)) != 0) hidden.Add(bars[i].Id);
+                Draw();
+                var visible = manager.floating.Values.Where(w => w.IsVisible).ToArray();
+                check(visible.All(w => w.SurfaceRepaintPending), "A membership change queues paint for each exposed column.");
+                FlushPaint();
+                check(manager.floating.Values.All(w => !w.SurfaceRepaintPending), "Deferred repaints finish after placement.");
+                check(manager.floating.All(p => p.Value.IsVisible == !hidden.Contains(p.Key)) &&
+                    visible.Sum(w => w.VisibleOuterGroupCount) == (mask == 7 ? 0 : 2) &&
+                    visible.Count(w => w.LayoutLock?.IsVisible == true) == (mask == 7 ? 0 : 1),
+                    $"Minimize mask {mask} keeps exactly the visible characters and one set of shared buttons.");
+                if (mask == 0) check(manager.floating.All(p => p.Value.ColumnBounds == restored[p.Key]) &&
+                    manager.floating["shared1"].VisibleInlineGroupCount == 1,
+                    "Restoring all three characters recovers every column and inline button on the first draw.");
+            }
             host.ToggleLayoutLock(false);Draw();
             var beforeDrag=manager.floating.ToDictionary(p=>p.Key,p=>p.Value.ColumnBounds);
             var beforeDragBytes=File.ReadAllBytes(path);

@@ -70,7 +70,7 @@ internal sealed class ButtonDraft(TeamButton value) : Observable
 
     public ButtonRule[] Rules { get => rules; set { rules = value; Notify(nameof(Description)); Notify(nameof(ManagementName)); } }
     public string Description =>
-        Rules.Length == 0 ? "Add a recipient to get started" : Document is null ? $"{Rules.Length} mapping{(Rules.Length == 1 ? "" : "s")} · click once or hold to repeat"
+        Document?.Preset is { } preset ? preset.Title + " · single click" : Rules.Length == 0 ? "Add a recipient to get started" : Document is null ? $"{Rules.Length} mapping{(Rules.Length == 1 ? "" : "s")} · click once or hold to repeat"
             : (Floating ? "Floating" : "Groups only") + (!PersonaSpecific ? " · always visible" : ShowFor.Length == 0 ? " · choose visibility" : $" · {ShowFor.Length} visibility condition{(ShowFor.Length == 1 ? "" : "s")}");
     internal void VisibilityChanged() => Notify(nameof(Description));
     public TeamButton Build() => new(Id, Label, Rules)
@@ -95,13 +95,11 @@ internal sealed class RuleRow(RecipientChoice choice, string key, int pauseAfter
 {
     private RecipientChoice target = choice;
     public RecipientChoice Target { get => target; set { if (value is null || value == target) return; target = value; Notify(); } }
-    private string keyValue = key.Length == 0 ? "" : SpellOverlayKey.Parse(key).Key;
-    public string Key { get => keyValue; set { if (value is null || value == keyValue) return; keyValue = value; Notify(); } }
-    private int modifiers = key.Length == 0 ? 0 : SpellOverlayKey.Parse(key).Modifiers;
-    public int Modifiers { get => modifiers; set { if (value < 0 || value == modifiers) return; modifiers = value; Notify(); } }
-    internal string Chord => Key.Length == 0 ? "" : SpellOverlayKey.Format(Key, Modifiers);
+    private string chord = key;
+    public string Chord { get => chord; set { if (value == chord) return; chord = value; Notify(); } }
     private string pauseSeconds = ActionSequenceSettings.FormatPauseSeconds(pauseAfterMilliseconds);
-    public string PauseSeconds { get => pauseSeconds; set { if (value == pauseSeconds) return; pauseSeconds = value; Notify(); } }
+    public string PauseSeconds { get => pauseSeconds; set { if (value == pauseSeconds) return; pauseSeconds = value; Notify(); Notify(nameof(PauseLabel)); } }
+    public string PauseLabel => PauseAfterMilliseconds switch { 0 => "", < 0 => " · Check pause", _ => " · " + PauseSeconds + " s" };
     internal int PauseAfterMilliseconds
     {
         get

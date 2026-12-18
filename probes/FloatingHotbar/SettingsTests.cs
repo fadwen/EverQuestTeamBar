@@ -55,19 +55,56 @@ public partial class SetupWindow
         NameField.Text = "Assist target";
         Wait(() => !selected!.Dirty);
         check(StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == "assist").Value.Label == "Assist target", "A text edit saves after the debounce without clicking Save.");
-        var picker = SettingsDescendants(RuleList).OfType<C.ComboBox>().Single(c => W.Automation.AutomationProperties.GetName(c) == "Key to send");
-        picker.SelectedItem = "E"; rows[0].Modifiers = 4; Settle();
-        AddRow(rows[0].Target, "E"); CaptureRules(); MarkChanged();
+        PersonaKeyAccordion Character() => Sequences.CharacterKeyRows.Children.OfType<PersonaKeyAccordion>().Single();
+        void Click(C.Primitives.ButtonBase button)
+        {
+            button.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, button));
+            Settle();
+        }
+        void ToggleKey(string label)
+        {
+            var box = SettingsDescendants(Character()).OfType<C.CheckBox>().Single(c => c.Content as string == label);
+            box.IsChecked = !box.IsChecked;
+            Click(box);
+        }
+        Settle();
+        check(Character().Character == "Fellwort" && Character().IsVisible && !Character().IsExpanded, "Simple buttons open by character.");
+        Character().IsExpanded = true; Settle();
+        InlineSequenceRow Shaman() => SettingsDescendants(Character()).OfType<InlineSequenceRow>()
+            .Single(v => v.Recipient.Target.PersonaId == "shaman");
+        ToggleKey("Shaman");
+        check(!IsRecordingKeyboardShortcut && Shaman().Add.IsVisible && Sequences.rows.Count == 1 && !selected!.Dirty,
+            "Checking a persona only reveals + and does not save a placeholder or intercept keys.");
+        Click(Shaman().Add); Click(Shaman().NewKey);
+        check(IsRecordingKeyboardShortcut && Sequences.rows.Count == 1, "Record key starts capturing the first shortcut.");
+        Character().IsExpanded = false; Settle();
+        check(!IsRecordingKeyboardShortcut && Sequences.rows.Count == 1, "Collapsing the character cancels pending recording.");
+        Character().IsExpanded = true; Settle();
+        check(Shaman().Add.IsVisible && Shaman().EnabledKey.IsChecked == true, "Cancelling leaves + ready for another attempt.");
+        ToggleKey("Shaman");
+        check(!Shaman().Add.IsVisible && !selected!.Dirty, "Unchecking an empty row discards only the pending selection.");
+        ToggleKey("Shaman"); Click(Shaman().Add); Click(Shaman().NewKey); CompleteKeyRecording("Shift+F"); Settle();
+        check(Character().IsExpanded && selected!.Rules[1] == new ButtonRule(new(PersonaId: "shaman"), "Shift+F")
+            && selected.Rules[0].Key == "E", "Persona keys preserve the default and expanded state.");
+        RenderSettings(Path.Combine(directory, "button-persona-keys.png"));
+        ToggleKey("Shaman");
+        check(Sequences.rows.Count == 1 && Sequences.rows[0].Chord == "E", "Clearing a persona restores the default.");
+        InlineSequenceRow DefaultRow() => (InlineSequenceRow)Character().DefaultEditor.Content;
+        DefaultRow().Edit(Sequences.rows[0]); Settle();
+        Click(DefaultRow().Record);
+        CompleteKeyRecording("Alt+E"); Settle();
+        Click(DefaultRow().Add); Click(DefaultRow().NewKey);
+        check(IsRecordingKeyboardShortcut && Sequences.rows.Count == 1, "Add keypress waits for a key.");
+        CompleteKeyRecording("E"); Settle();
         check(FlushAutoSave(), "A button can reuse a key with different modifiers.");
         var doc = StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == "assist").Value;
         check(doc.Rules.Select(r => r.Key).SequenceEqual(["Alt+E", "E"]), "E and Alt+E save as distinct ordered chords for the same character.");
         check(StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == "alternate").Value.Rules.Single().Key == "Alt+E", "A key already used by another button remains available.");
         Settle();
-        var keys = SettingsDescendants(RuleList).OfType<C.ComboBox>().Where(c => W.Automation.AutomationProperties.GetName(c) == "Key to send").ToArray();
-        check(keys.Length == 2 && keys.All(c => (string)c.SelectedItem == "E"), "Two rendered key pickers can select E simultaneously.");
-        var mods = SettingsDescendants(RuleList).OfType<ModifierPicker>().First();
-        mods.Value = 3; keys[0].SelectedItem = "H"; Settle(); FlushAutoSave();
-        check(selected!.Rules[0].Key == "Ctrl+Shift+H" && rows[1].Chord == "E", "Two modifier toggles update only their own mapping.");
+        check(DefaultRow().Actions.Length == 2 && Character().IsVisible, "Ordered mappings stay in the character row.");
+        DefaultRow().Edit(Sequences.rows[0]); Settle();
+        Click(DefaultRow().Record); CompleteKeyRecording("Ctrl+Shift+H"); Settle(); FlushAutoSave();
+        check(selected!.Rules[0].Key == "Ctrl+Shift+H" && Sequences.rows[1].Chord == "E", "Recording edits only the selected step.");
         byte[] good = File.ReadAllBytes(StandaloneButtons.PathFor(profilePath, selected.Id));
         NameField.Text = "  ";
         check(FlushAutoSave() && StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == selected.Id).Value.Label == ""
@@ -90,18 +127,33 @@ public partial class SetupWindow
         ShowHotKeys(); Settle();
         check(ReviewRoot.IsVisible && !SpellSettingsHost.IsVisible && selected is not null, "Switching back to Hot Keys preserves the current editor.");
         ShowGeneralSettings(true); ShortcutPreferences_Click(this, new());
-        var shortcut = KeyboardShortcuts.PageChoices.Single(c => c.Id == KeyboardShortcuts.FollowSender);
+        var shortcut = KeyboardShortcuts.PageChoices.Single(c => c.Id == GroupCommand.Follow.Trigger);
         SaveKeyboardShortcut(shortcut, "Ctrl+Alt+F9");
         Settle();
-        check(ShortcutPreferencePanel.IsVisible && ShortcutRows.Children.Count == 3 && FollowTrigger.Children.Count == 1
-            && settingsStore.Load().KeyboardBindings.Single() is { Action: KeyboardShortcuts.FollowSender, Chord: "Ctrl+Alt+F9" },
+        check(ShortcutPreferencePanel.IsVisible && ShortcutRows.Children.Count == 3 && FollowPanel.TriggerRows.Children.Count == 1
+            && settingsStore.Load().KeyboardBindings.Single() is { Action: "follow-sender", Chord: "Ctrl+Alt+F9" },
             "Keyboard Shortcuts has three general controls and saves the separate Follow trigger.");
         // Collapsed expander content is attached to the logical tree before it has a visual parent.
-        check(new[] { "FollowTrigger", "FollowDetections", "FollowKeyRows", "FollowShortcutStatus" }
+        check(new[] { "TriggerRows", "Detections", "KeyRows", "CommandStatus" }
                 .All(name => W.LogicalTreeHelper.FindLogicalNode(FollowPanel, name) != null),
             "All follow sender groups its trigger, detected grid, status and overrides apart from the other three controls.");
+        check(!settingsStore.Load().RestoreAfterFollow && FollowPanel.Restore.IsVisible && !AssistPanel.Restore.IsVisible,
+            "Restore is opt-in and only offered for Follow.");
+        FollowPanel.Restore.IsChecked = true;
+        FollowPanel.Restore.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        check(settingsStore.Load().RestoreAfterFollow && settingsStore.Load().KeyboardBindings.Single().Action == "follow-sender",
+            "Toggling previous target restoration preserves shortcut bindings.");
+        var assist = KeyboardShortcuts.PageChoices.Single(c => c.Id == GroupCommand.Assist.Trigger);
+        SaveKeyboardShortcut(assist, "Ctrl+Alt+F9"); Settle();
+        check(settingsStore.Load().KeyboardBindings.Length == 1 && SettingsFeedback.Text.Contains("All follow sender"),
+            "A duplicate Assist trigger cannot steal the Follow shortcut.");
+        SaveKeyboardShortcut(assist, "Alt+A"); Settle();
+        check(AssistPanel.TriggerRows.Children.Count == 1 && ShortcutRows.Children.Count == 3 &&
+            settingsStore.Load().KeyboardBindings.Any(b => b.Action == "assist-sender" && b.Chord == "Alt+A"),
+            "Assist has an independent trigger beside Follow.");
         TestFollowGrid(directory, check);
         TestPersonaOverrides(directory, check);
+        SaveKeyboardShortcut(assist, "");
         SaveKeyboardShortcut(shortcut, "");
         ShowGeneralSettings(true); ShowFloatingPreferences(true);
         FloatingSize.Value = 115; FloatingOpacity.Value = 85;
@@ -129,35 +181,49 @@ public partial class SetupWindow
         string[] social = ["[Socials]", "Page2Button6Name=Follow Target", "Page2Button6Line1=/follow",
             "[HotButtons4]", "Page1Button1=E17,@-1,0000000000000000,0,Follow Target,"];
         string[] map = ["[KeyMaps]", "KEYMAPPING_HOT4_1_1=1610612756"];
-        var simple = FollowHotbutton.Resolve(social, map);
-        var multi = FollowHotbutton.Resolve(["[Socials]", "Page1Button2Name=Move", "Page1Button2Line1=/stand",
+        var simple = GroupHotbutton.Resolve(GroupCommand.Follow, social, map);
+        var multi = GroupHotbutton.Resolve(GroupCommand.Follow, ["[Socials]", "Page1Button2Name=Move", "Page1Button2Line1=/stand",
             "Page1Button2Line2=/follow", "[HotButtons11]", "Page3Button12=E1,@-1,0000000000000000,0,Follow Leader,"],
             ["[KeyMaps]", "KEYMAPPING_HOT11_12_1=268435491"]);
-        var unbound = FollowDisplay.For(new("Oak", 5, 130), FollowHotbutton.Resolve(social, []), null);
+        var unbound = GroupDisplay.For(new("Oak", 5, 130), GroupHotbutton.Resolve(GroupCommand.Follow, social, []), null);
         check(unbound is { Name: "Follow Target", Key: null, Bar: "Hotbar 4", Issue: not null },
             "The grid preserves the name and location when a slot has no binding.");
-        FollowDisplay[] rows = [
-            FollowDisplay.For(new("Ash", 5, 130), simple, null),
-            FollowDisplay.For(new("Elm", 16, 130), FollowHotbutton.Resolve([], []), null),
-            FollowDisplay.For(new("Fellwort", 10, 130), multi, null)
+        GroupDisplay[] rows = [
+            GroupDisplay.For(new("Ash", 5, 130), simple, null),
+            GroupDisplay.For(new("Elm", 16, 130), GroupHotbutton.Resolve(GroupCommand.Follow, [], []), null),
+            GroupDisplay.For(new("Fellwort", 10, 130), multi, null)
         ];
-        FollowDetections.ItemsSource = rows;
+        FollowPanel.Detections.ItemsSource = rows;
         Settle();
-        var labels = SettingsDescendants(FollowDetections).OfType<C.TextBlock>().Where(t => t.IsVisible)
+        var labels = SettingsDescendants(FollowPanel.Detections).OfType<C.TextBlock>().Where(t => t.IsVisible)
             .Select(t => t.Text).ToArray();
         check(new[] { "Ash", "Shadowknight", "Follow Target", "Hotbar 4", "Page 1 · Button 1",
             "Ctrl+Shift+T", "Unavailable", "Hotbar 11", "Follow Leader", "Move · Runs all 2 lines", "Alt+H" }
             .All(labels.Contains), "Detected characters render aligned hotbutton names, locations, effective keys and setup issues.");
         RenderSettings(Path.Combine(directory, "follow-grid.png"));
+        var detected = GroupHotbutton.Resolve(GroupCommand.Assist,
+            ["[Socials]", "Page2Button6Name=Assist", "Page2Button6Line1=/assist", "[HotButtons4]",
+                "Page1Button1=E17,@-1,0000000000000000,0,Assist Target,"], map);
+        AssistPanel.Detections.ItemsSource = new[] { GroupDisplay.For(new("Ash", 5, 130), detected, null),
+            GroupDisplay.For(new("Fellwort", 10, 130), GroupHotbutton.Resolve(GroupCommand.Assist, social, map), null) };
+        ShowGroupShortcutStatus(GroupCommand.Assist, "Assist Oak · 1 of 1 hotkeys sent.");
+        AssistPanel.BringIntoView(); Settle();
+        check(AssistPanel.CommandStatus.IsVisible && !FollowPanel.CommandStatus.IsVisible &&
+            SettingsDescendants(AssistPanel.Detections).OfType<C.TextBlock>().Any(t => t.Text == "Assist Target") &&
+            AssistPanel.InstructionsText.Text.Contains("/assist") && !AssistPanel.InstructionsText.Text.Contains("/follow"),
+            "The Assist card shows its own command, results and hotbuttons.");
+        RenderSettings(Path.Combine(directory, "assist-grid.png"));
+        ShowGroupShortcutStatus(GroupCommand.Assist, "");
+        ((C.ScrollViewer)ShortcutPreferencePanel.Child).ScrollToTop();
         double previousWidth = Width;
         Width = MinWidth;
-        FollowDetections.ItemsSource = new[] { unbound, FollowDisplay.For(new("Longcharacter", 5, 130), multi, "Ctrl+Shift+Alt+F10") };
+        FollowPanel.Detections.ItemsSource = new[] { unbound, GroupDisplay.For(new("Longcharacter", 5, 130), multi, "Ctrl+Shift+Alt+F10") };
         Settle();
-        check(SettingsDescendants(FollowDetections).OfType<C.TextBlock>().Any(t => t.Text == "Manual override\nEQ · Alt+H"),
+        check(SettingsDescendants(FollowPanel.Detections).OfType<C.TextBlock>().Any(t => t.Text == "Manual override\nEQ · Alt+H"),
             "A differing override distinguishes the saved EQ binding from the key sent.");
         RenderSettings(Path.Combine(directory, "follow-grid-compact.png"));
         Width = previousWidth;
-        ShowFollowRows();
+        ShowGroupRows();
     }
 
     private void TestPersonaOverrides(string directory, Action<bool, string> check)
@@ -169,12 +235,12 @@ public partial class SetupWindow
             Personas = [.. team.Personas, new("cleric", "fellwort", "Cleric"), new("bard", "fellwort", "Bard"),
                 new("mage", "ash", "Magician"), new("knight", "oak", "Shadowknight")]
         };
-        FollowOverrides.IsExpanded = true;
-        ShowFollowRows();
+        FollowPanel.Overrides.IsExpanded = true;
+        ShowGroupRows();
         Settle();
-        PersonaKeyAccordion Row() => FollowKeyRows.Children.OfType<PersonaKeyAccordion>().Single(c => c.Character == "Fellwort");
+        PersonaKeyAccordion Row() => FollowPanel.KeyRows.Children.OfType<PersonaKeyAccordion>().Single(c => c.Character == "Fellwort");
         C.CheckBox Box(string persona) => SettingsDescendants(Row()).OfType<C.CheckBox>().Single(c => (string)c.Content == persona);
-        string? Key(int id) => KeyboardShortcuts.FollowKey(settingsStore.Load().KeyboardBindings, new("Fellwort", id, 130));
+        string? Key(int id) => GroupCommand.Follow.Key(settingsStore.Load().KeyboardBindings, new("Fellwort", id, 130));
         void Toggle(string persona)
         {
             var box = Box(persona);
@@ -186,13 +252,12 @@ public partial class SetupWindow
         {
             Toggle(persona);
             var recording = shortcutRecording ?? throw new InvalidOperationException("Checking a key did not start recording.");
-            check(recording.Choice.Id == KeyboardShortcuts.FollowKeyId("Fellwort", persona == "Any class" ? null : persona)
+            check(recording.Choice?.Id == GroupCommand.Follow.KeyId("Fellwort", persona == "Any class" ? null : persona)
                 && recording.Button.IsVisible, "Checking " + persona + " starts recording for that selection.");
-            StopShortcutRecording();
-            SaveKeyboardShortcut(recording.Choice, chord);
+            CompleteKeyRecording(chord);
             Settle();
         }
-        check(FollowKeyRows.Children.Count == 3 && !Row().IsExpanded && Box("Any class").IsVisible,
+        check(FollowPanel.KeyRows.Children.Count == 3 && !Row().IsExpanded && Box("Any class").IsVisible,
             "Each character has a collapsed accordion with a visible Any class checkbox.");
         Assign("Any class", "Ctrl+Shift+T");
         check(!Row().IsExpanded && Key(10) == "Ctrl+Shift+T", "Recording the header default leaves the accordion closed.");
@@ -210,13 +275,28 @@ public partial class SetupWindow
             Box("Cleric").IsChecked == true && Box("Any class").IsChecked == true &&
             Key(10) == "Alt+1" && Key(2) == "Alt+2" && Key(8) == "Ctrl+Shift+T",
             "Several persona keys coexist with the character default after saves.");
-        check(FollowDetections.Items.OfType<FollowDisplay>().Any(r => r.Character == "Fellwort" &&
+        check(FollowPanel.Detections.Items.OfType<GroupDisplay>().Any(r => r.Character == "Fellwort" &&
             r.Key == "Alt+1" && r.Source == "Manual override"), "Saving a persona override updates its grid row.");
+        AssistPanel.Overrides.IsExpanded = true;
+        Settle();
+        var assistBox = SettingsDescendants(AssistPanel.KeyRows).OfType<PersonaKeyAccordion>()
+            .Single(c => c.Character == "Fellwort");
+        assistBox.IsExpanded = true; Settle();
+        var shaman = SettingsDescendants(assistBox).OfType<C.CheckBox>().Single(c => (string)c.Content == "Shaman");
+        shaman.IsChecked = true;
+        shaman.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, shaman));
+        CompleteKeyRecording("Alt+9"); Settle();
+        check(Key(10) == "Alt+1" && GroupCommand.Assist.Key(settingsStore.Load().KeyboardBindings,
+            new("Fellwort", 10, 130)) == "Alt+9" && AssistPanel.Detections.Items.OfType<GroupDisplay>()
+            .Any(r => r.Character == "Fellwort" && r.Key == "Alt+9" && r.Source == "Manual override"),
+            "Recording an Assist persona key leaves the same persona's Follow key intact.");
+        SaveKeyboardShortcut(new(GroupCommand.Assist.KeyId("Fellwort", "Shaman"), "Fellwort"), "");
+        AssistPanel.Overrides.IsExpanded = false;
         var scroll = (C.ScrollViewer)ShortcutPreferencePanel.Child;
-        scroll.ScrollToBottom(); Settle();
+        FollowPanel.BringIntoView(); Settle();
         RenderSettings(Path.Combine(directory, "persona-overrides.png"));
         double previousWidth = Width;
-        Width = MinWidth; Settle(); scroll.ScrollToBottom(); Settle();
+        Width = MinWidth; Settle(); FollowPanel.BringIntoView(); Settle();
         RenderSettings(Path.Combine(directory, "persona-overrides-compact.png"));
         Width = previousWidth;
         Toggle("Shaman");
@@ -225,10 +305,10 @@ public partial class SetupWindow
         check(Key(10) is null && Key(2) == "Alt+2" && Row().IsExpanded, "Removing the default keeps independent persona keys.");
         Toggle("Cleric");
         check(Key(2) is null, "Clearing all overrides restores automatic detection.");
-        FollowOverrides.IsExpanded = false;
+        FollowPanel.Overrides.IsExpanded = false;
         scroll.ScrollToTop();
         team = original;
-        ShowFollowRows();
+        ShowGroupRows();
     }
 
     private void RenderSettings(string path)
@@ -256,6 +336,15 @@ public partial class SpellOverlayManagerWindow
     {
         WatchList.SelectedIndex = 0;
         ClickKeyChoice.SelectedItem = "H"; ClickModifierChoice.Value = 3;
+        check(SpellRepeatPanel.Visibility == W.Visibility.Visible && SpellRepeatMinimum.Text == "1" && SpellRepeatMaximum.Text == "2",
+            "A mapped spell starts with the button repeat defaults.");
+        spellViewChoice.SelectedIndex = (int)OverlayButtonView.IconOnly;
+        SpellRepeatMinimum.Text = "4";
+        check(SpellRepeatError.Visibility == W.Visibility.Visible && selected!.Spells[0].RepeatInterval is null,
+            "An incomplete range keeps the previous spell timing while editing.");
+        SpellRepeatMaximum.Text = ActionSequenceSettings.FormatPauseSeconds(5500);
+        check(SpellRepeatError.Visibility == W.Visibility.Collapsed && selected!.Spells[0].RepeatInterval == new RepeatInterval(4000,5500),
+            "Raising the maximum completes a valid range without resetting the minimum.");
         SpellAlias.Text = "Priority spell";
         long deadline = Environment.TickCount64 + 5000;
         while (dirty && Environment.TickCount64 < deadline)
@@ -263,6 +352,20 @@ public partial class SpellOverlayManagerWindow
         check(!dirty, "Spell edits save after the debounce without Save & show.");
         var saved = SpellOverlayStore.Load(path).Library.Overlays.Single();
         check(saved.Spells[0].ClickKey == "Ctrl+Shift+H" && saved.Spells[0].Alias == "Priority spell", "Spell overlays support two held modifiers and autosaved aliases.");
+        check(saved.Spells[0].View == OverlayButtonView.IconOnly && saved.Spells[1].View != OverlayButtonView.IconOnly,
+            "Only the selected spell changes to Icon only and the view survives reload.");
+        check(saved.Spells[0].RepeatInterval == new RepeatInterval(4000,5500) && saved.Spells[1].RepeatInterval is null,
+            "Autosave persists a custom repeat interval only for the edited spell.");
+        SpellRepeatMinimum.Text = "0";
+        check(FlushAutoSave() && SpellRepeatError.Visibility == W.Visibility.Visible &&
+            SpellOverlayStore.Load(path).Library.Overlays.Single().Spells[0].RepeatInterval == new RepeatInterval(4000,5500),
+            "Invalid edits cannot overwrite saved spell timing.");
+        WatchList.SelectedIndex = 1;
+        check(SpellRepeatMinimum.Text == "1" && SpellRepeatMaximum.Text == "2" && SpellRepeatError.Visibility == W.Visibility.Collapsed,
+            "Selecting another spell loads independent timing without carrying over a validation error.");
+        WatchList.SelectedIndex = 0;
+        check(SpellRepeatMinimum.Text == "4" && SpellRepeatMaximum.Text == ActionSequenceSettings.FormatPauseSeconds(5500),
+            "Reselecting the first spell restores its saved range.");
         PlacementChoice.SelectedIndex = 1; FlushAutoSave();
         var free = SpellOverlayStore.Load(path).Library.Overlays.Single();
         check(!free.FollowCharacterWindow && free.FreePosition is not null && free.Locked == saved.Locked,

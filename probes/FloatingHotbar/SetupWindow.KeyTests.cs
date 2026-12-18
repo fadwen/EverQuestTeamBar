@@ -13,37 +13,29 @@ public partial class SetupWindow
             for (int i = 0; i < M.VisualTreeHelper.GetChildrenCount(root); i++)
                 foreach (var child in Children(M.VisualTreeHelper.GetChild(root, i))) yield return child;
         }
-        Settle();
-        var picker = Children(RuleList).OfType<C.ComboBox>()
-            .First(c => W.Automation.AutomationProperties.GetName(c) == "Key to send");
-        var row = (RuleRow)picker.DataContext; string original = row.Key;
-        foreach (string key in new[] { "[", "]", "A", "F12", "NumpadAdd", "Up", "Down", "Left", "Right", "Home", "End",
-            "PageUp", "PageDown", "Insert", "Delete", "NumpadEnter", "NumpadDivide" })
+        Sequences.ShowButtonKeys(); Settle();
+        var row = Sequences.rows[0]; string original = row.Chord;
+        var view = Children(Sequences.RuleList).OfType<InlineSequenceRow>().First(c => c.Actions.Contains(row));
+        view.Edit(row); Settle();
+        var picker = view.Record;
+        void Record(string chord)
         {
-            picker.SelectedItem = key; Settle();
-            check(picker.SelectedItem as string == key && row.Key == key && selected!.Rules.Any(r => r.Key == key),
-                "The compiled key picker must update its mapping for " + key);
+            picker.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, picker));
+            check(shortcutRecording?.Button == picker, "Sequence key starts recording.");
+            CompleteKeyRecording(chord); Settle();
+            check(row.Chord == chord && Children(view.Steps).OfType<C.TextBlock>().Any(t => t.Text == chord) && selected!.Rules[0].Key == chord,
+                "Recording updates the displayed and saved sequence key for " + chord);
         }
-        var modifierPicker = Children(RuleList).OfType<ModifierPicker>()
-            .First(c => W.Automation.AutomationProperties.GetName(c) == "Modifiers to hold");
-        check(modifierPicker.TranslatePoint(new(), RuleList).X < picker.TranslatePoint(new(), RuleList).X
-            && Children(RuleList).OfType<C.TextBlock>().Any(t => t.Text == "Hold Key(s)")
-            && Children(RuleList).OfType<C.TextBlock>().Any(t => t.Text == "Click Key"),
-            "Button key editor places Hold Key(s) on the left and Click Key on the right.");
-        foreach (int modifiers in Enumerable.Range(0, 8))
-        {
-            modifierPicker.Value = modifiers; picker.SelectedItem = "6"; Settle();
-            check(row.Modifiers == modifiers && selected!.Rules.Any(r => r.Key == SpellOverlayKey.Format("6", modifiers)),
-                "The compiled modifier picker must update saved key combinations.");
-        }
-        modifierPicker.Value = 0; picker.SelectedItem = original; Settle();
+        foreach (string key in KeyboardShortcuts.KeysByScan.Values) Record(key);
+        foreach (int modifiers in Enumerable.Range(0, 8)) Record(SpellOverlayKey.Format("6", modifiers));
+        Record(original);
         var originalRules = selected!.Rules.ToArray();
-        AddRow(row.Target, "Alt+7"); CaptureRules(); MarkChanged();
+        Sequences.AddRow(row.Target, "Alt+7"); CaptureRules(); MarkChanged();
         check(SaveControl.IsEnabled, "Multiple keypresses for one recipient must be saveable.");
-        var added = rows.Last(); MoveRule(added, 0);
+        var added = Sequences.rows.Last(); Sequences.MoveRule(added, 0);
         check(selected.Rules[0].Key == "Alt+7", "Reordering a keypress lost its modifier or position.");
-        LoadButton();
-        check(rows[0].Key == "7" && rows[0].Modifiers == 4, "Reloading the editor lost a modifier chord.");
+        LoadButton(); Settle();
+        check(Sequences.rows[0].Chord == "Alt+7" && Children(Sequences.RuleList).OfType<InlineSequenceRow>().Any(v => v.Actions.Length > 1), "Reloading the editor lost a modifier chord.");
         selected.Rules = originalRules; LoadButton();
     }
 }

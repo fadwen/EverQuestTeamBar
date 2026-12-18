@@ -39,6 +39,15 @@ internal sealed partial class TeamBarApplication
             host.profile = profile;
             host.controller = live.Controller;
             var setup = host.EnsureSetup(profile, live.Controller);
+            const string follow = "Follow Oak · 1 of 1 hotkeys sent.";
+            const string assist = "Assist stopped. Check the connected characters.";
+            host.ReportGroup(GroupCommand.Follow, follow);
+            host.ReportGroup(GroupCommand.Assist, assist);
+            check(notifications.Count == 0 && !setup.IsVisible && setup.StatusText.Text == assist &&
+                host.GroupStatus(GroupCommand.Follow) == follow && setup.FollowPanel.CommandStatus.Text == follow &&
+                host.GroupStatus(GroupCommand.Assist) == assist && setup.AssistPanel.CommandStatus.Text == assist,
+                "Follow and Assist keep separate in-app results without opening Settings or requesting a notification.");
+
             await disconnectAndReconnect();
             check(notifications.Count == 0 && !setup.IsVisible,
                 "Losing and reconnecting characters keeps Settings hidden and sends no Windows notifications.");
@@ -70,9 +79,45 @@ internal sealed partial class TeamBarApplication
         }
     }
 
+    private async Task TestTrayMenuPinning(string fixtureProfile, nint setupWindow, FloatingWorkspace workspace,
+        Action<bool, string> check)
+    {
+        profile = fixtureProfile;
+        nint foreground = 0;
+        overlayForegroundWindow = () => foreground;
+        foreach (bool pinned in new[] { false, true })
+        {
+            foreground = pinned ? setupWindow : 0;
+            RefreshOverlayTopmost();
+            check(GameViewStacking.IsTopmost(workspace.Handle) == pinned, "Tray fixture starts in the expected overlay band.");
+            try
+            {
+                // Use the actual tray menu without clicking the desktop or touching EQ.
+                menu.Show(new System.Drawing.Point(32, 32));
+                foreground = pinned ? 0 : menu.Handle;
+                RefreshOverlayTopmost();
+                await Task.Delay(300);
+                check(menu.Visible && OverlayTopmost == pinned && GameViewStacking.IsTopmost(workspace.Handle) == pinned,
+                    $"The tray menu survives focus changes without changing overlay pinning (initially pinned: {pinned}).");
+                layoutMenu.ShowDropDown();
+                foreground = pinned ? 0 : layoutMenu.DropDown.Handle;
+                await Task.Delay(300);
+                check(menu.Visible && layoutMenu.DropDown.Visible && OverlayTopmost == pinned &&
+                    GameViewStacking.IsTopmost(workspace.Handle) == pinned,
+                    "The Window layouts submenu stays open across focus checks with the same overlay order.");
+            }
+            finally { menu.Close(); }
+            foreground = pinned ? 0 : setupWindow;
+            await Task.Delay(300);
+            check(!menu.Visible && !layoutMenu.DropDown.Visible && OverlayTopmost != pinned &&
+                GameViewStacking.IsTopmost(workspace.Handle) != pinned,
+                "Closing the menu resumes automatic pinning for the current foreground window.");
+        }
+    }
+
     // Shares the existing runtime suite's isolated controller and synthetic clients.
     // Exercise the actual host, close handler, reopen path, and Exit button together.
-    internal static void TestSettingsLifetime(W.Application app, string profile, string controller,
+    internal static async Task TestSettingsLifetime(W.Application app, string profile, string controller,
         DetectedClient client, IUserSettingsStore preferences, AppInputSession session, FloatingWorkspace workspace,
         Action<bool, string> check)
     {
@@ -98,6 +143,7 @@ internal sealed partial class TeamBarApplication
                 host.overlayForegroundWindow = () => visible ? teamBarWindow : 0;
                 host.RefreshOverlayTopmost();
             }, check);
+            await host.TestTrayMenuPinning(profile, teamBarWindow, workspace, check);
             host.SetOverlayFocusPinning(false);
             bool closed = false;
             setup.Closed += (_, _) => closed = true;

@@ -16,8 +16,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
     private FloatingTheme theme;
     private readonly Dictionary<(int, int, bool), (C.TextBlock Time, C.Image Icon, C.TextBlock Present, C.TextBlock Detail, C.Border Border)> rows = [];
     private readonly Dictionary<int, int> seenIcons = [];
-    // The frame each spell button returns to when it isn't hovered or repeating.
-    private readonly Dictionary<C.Border, (M.Brush Brush, W.Thickness Thickness)> normalSpellRepeatBorders = [];
+    private readonly Dictionary<C.Border, (M.Brush Brush, W.Thickness Thickness, string? StatusColor)> normalSpellRepeatBorders = [];
     private readonly Dictionary<C.Border, string> normalSpellRepeatHints = [];
     private string layoutKey = "";
     private W.Size naturalSize;
@@ -120,7 +119,10 @@ internal sealed partial class SpellOverlayWindow : W.Window
         if (Opacity != definition.Opacity) Opacity = definition.Opacity;
         double shellWidth=UnifiedShellWidth(definition);
         if (shell.Width != shellWidth) { shell.Width = shellWidth; measureNeeded = true; }
-        string key = definition.Width + ":" + editingButtons + ":" + string.Join("|", allRows.Select(r => $"{r.Row.Priority}:{r.Row.DisplayPriority}:{r.Row.Rule.SpellId}:{r.Row.State}:{r.Row.Name}:{r.Child}:{r.Row.Missing}:{r.Row.Rule.ClickKey}:{r.Row.Rule.View}"));
+        // Icon status changes only repaint the frame. Keep the same hit target under a held mouse.
+        static string LayoutStatus(WatchedSpellRow row) =>
+            row.Rule.View == OverlayButtonView.IconOnly ? "" : $"{row.State}:{row.Missing}";
+        string key = definition.Width + ":" + editingButtons + ":" + string.Join("|", allRows.Select(r => $"{r.Row.Priority}:{r.Row.DisplayPriority}:{r.Row.Rule.SpellId}:{LayoutStatus(r.Row)}:{r.Row.Name}:{r.Child}:{r.Row.Rule.ClickKey}:{r.Row.Rule.View}"));
         if (key != layoutKey || rows.Count != allRows.Length)
         {
             CancelSpellClick(); layoutKey = key; body.Children.Clear(); rows.Clear(); clickRows.Clear(); normalSpellRepeatBorders.Clear(); normalSpellRepeatHints.Clear(); measureNeeded = true;
@@ -128,7 +130,6 @@ internal sealed partial class SpellOverlayWindow : W.Window
             for (int i = 0; i < 3; i++) packed.ColumnDefinitions.Add(new());
             if (allRows.Length > 0) body.Children.Add(packed);
             int packedRow = 0, packedColumn = 0;
-            // Consecutive icon-only spells share one wrapping row, as many as the column width allows.
             C.WrapPanel? iconRun = null;
             foreach (var (row, child) in allRows)
             {
@@ -158,7 +159,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
                     CornerRadius = new(5), Padding = new(7, 4, 7, 4), Margin = new(child ? 18 : 0, 0, 0, row.Children is null ? 5 : 3), Child = grid,
                     ToolTip = SpellHoverText(parent, row.Name) };
                 W.Automation.AutomationProperties.SetName(rowBorder, rowBorder.ToolTip.ToString());
-                normalSpellRepeatBorders[rowBorder] = (rowBorder.BorderBrush, rowBorder.BorderThickness);
+                normalSpellRepeatBorders[rowBorder] = (rowBorder.BorderBrush, rowBorder.BorderThickness, null);
                 rowBorder.MouseEnter += (_, _) => { if (ClickSurface && parent.ClickKey is not null) rowBorder.BorderBrush = Brush(theme.Accent); };
                 rowBorder.MouseLeave += (_, _) => rowBorder.BorderBrush = IsRepeatingSpell(parent) ? Brush(theme.Accent)
                     : normalSpellRepeatBorders.TryGetValue(rowBorder, out var normal) ? normal.Brush : rowBorder.BorderBrush;
@@ -173,10 +174,9 @@ internal sealed partial class SpellOverlayWindow : W.Window
                 }
                 else if (iconOnly)
                 {
-                    // Only the icon remains; the frame color carries the status, set on every poll below.
                     grid.ColumnDefinitions.Clear(); grid.Margin = new(0);
                     labels.Visibility = W.Visibility.Collapsed; time.Visibility = W.Visibility.Collapsed;
-                    rowBorder.BorderThickness = new(IconOnlyFrame); rowBorder.Padding = new(3); rowBorder.Margin = new(0, 0, 4, 5);
+                    rowBorder.BorderThickness = new(IconOnlyFrame); rowBorder.Padding = new(IconOnlyPadding); rowBorder.Margin = new(0, 0, 4, 5);
                 }
                 else if (packedColumn > 0) { packedRow++; packedColumn = 0; }
                 if (iconOnly)
@@ -229,7 +229,6 @@ internal sealed partial class SpellOverlayWindow : W.Window
             bool compact = !child && parent.View is OverlayButtonView.Compact or OverlayButtonView.IconOnly;
             SetDetail(controls.Present, compact ? "" : present); SetDetail(controls.Detail, compact ? "" : detail);
             string description = SpellHoverText(parent, row.Name);
-            // Icon only hides the status text, so its hover text carries the status or time left instead.
             string hover = iconOnly ? description + "\n" + row.Time : description;
             if (iconOnly) ShowIconOnlyStatus(controls.Border, row);
             controls.Border.ToolTip = hover;
@@ -255,16 +254,15 @@ internal sealed partial class SpellOverlayWindow : W.Window
         }
     }
     private const string AppliedBackground = "#1E4A2E", AppliedBorder = "#4FB36D", MissingBackground = "#531F29", MissingBorder = "#BB5862";
-    // Icon-only frames are thicker than other spell buttons, so status color reads at icon size.
-    private const double IconOnlyFrame = 2;
-    // Green only when every part of the watched spell is on the target and red while something is missing.
-    // Other states (caster unknown, spell data unavailable, a part not confirmed) keep the plain frame.
+    private const double IconOnlyFrame = 2, IconOnlyPadding = 3;
+    // Red means missing. Unknown casters, unavailable data and unconfirmed parts keep the plain frame.
     private void ShowIconOnlyStatus(C.Border border, WatchedSpellRow row)
     {
         var (background, frame) = row.Applied ? (AppliedBackground, AppliedBorder)
             : row.Missing ? (MissingBackground, MissingBorder) : (theme.Button, theme.ButtonBorder);
+        if (normalSpellRepeatBorders[border].StatusColor == frame) return;
         border.Background = Brush(background);
-        normalSpellRepeatBorders[border] = (Brush(frame), new(IconOnlyFrame));
+        normalSpellRepeatBorders[border] = (Brush(frame), new(IconOnlyFrame), frame);
     }
     private static string SpellHoverText(SpellWatch spell, string? name = null) => (name ?? spell.DisplayName)
         + (spell.ClickKey is { } key ? "  [" + key.Replace("+", " + ", StringComparison.Ordinal) + "]" : "");
@@ -277,6 +275,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
         if (!IsVisible)
         {
             Show();
+            QueueSurfaceRepaint();
             if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(this, false);
         }
         nint handle = new WindowInteropHelper(this).Handle;
@@ -331,6 +330,28 @@ internal sealed partial class SpellOverlayWindow : W.Window
         }
         else layoutLock?.Hide();
     }
+    // Layered windows can have the correct bounds and unchanged WPF content after
+    // a restore while their desktop surface is stale. Request a full paint once
+    // the new owner, bounds and layout have settled, without erasing or activating.
+    internal bool SurfaceRepaintPending { get; private set; }
+    internal void QueueSurfaceRepaint()
+    {
+        if (SurfaceRepaintPending || Dispatcher.HasShutdownStarted) return;
+        SurfaceRepaintPending = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            SurfaceRepaintPending = false;
+            if (!IsVisible || W.PresentationSource.FromVisual(this) is not HwndSource source ||
+                source.IsDisposed || source.Handle == 0) return;
+            shell.InvalidateVisual();
+            dockRoot.InvalidateVisual();
+            InvalidateRect(source.Handle, 0, false);
+        }));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool InvalidateRect(nint window, nint rectangle, bool erase);
+
     private static void SetBounds(nint handle, System.Drawing.Rectangle bounds, bool preserveZOrder = false)
     {
         if (!GetWindowRect(handle, out var current) || current.Left != bounds.X || current.Top != bounds.Y

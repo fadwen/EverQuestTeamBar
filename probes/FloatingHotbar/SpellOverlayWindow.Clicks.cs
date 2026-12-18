@@ -156,7 +156,7 @@ internal sealed partial class SpellOverlayWindow
                     repeatHoldTimer = new() { Interval = TimeSpan.FromMilliseconds(25) };
                     repeatHoldTimer.Tick += (_, _) => StartHeldSpellRepeat();
                 }
-                if (!repeating) repeatHoldTimer.Start();
+                if (!repeating && (dock.Border is null || !dock.Button.SingleClick)) repeatHoldTimer.Start();
                 return;
             }
             bool consumed = heldSpellStarted;
@@ -165,7 +165,7 @@ internal sealed partial class SpellOverlayWindow
             if (pressed is null || hit != pressed.Value.Border || RowBounds(hit!) != pressed.Value.Bounds
                 || Native.GetForegroundWindow().ToInt64() != pressed.Value.Request.Foreground || sendClick is null) return;
             var requestToSend = pressed.Value.Request;
-            if (requestToSend.Kind != "stop-repeat") requestToSend = requestToSend with { Repeat = ClickGestureClock() - pressed.Value.PressedAt >= RepeatHoldMilliseconds };
+            if (requestToSend.Kind != "stop-repeat") requestToSend = requestToSend with { Repeat = (dock.Border is null || !dock.Button.SingleClick) && ClickGestureClock() - pressed.Value.PressedAt >= RepeatHoldMilliseconds };
             await SendSpellGesture(requestToSend);
         }
         catch (Exception error) { StopRepeatFromUi(); clickMessage = error.Message; clickConnected = false; SetRepeatingAction(null); CancelSpellClick(); UpdateInputMode(); UpdateClickHint(); }

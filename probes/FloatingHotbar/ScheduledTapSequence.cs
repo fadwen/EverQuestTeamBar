@@ -30,16 +30,41 @@ internal sealed class ScheduledTapSequence
         .Select(r => r.ReadyAt).DefaultIfEmpty(long.MaxValue).Min();
     internal IEnumerable<RoutedTap> ActiveRecipients => recipients.Where(r => !r.Stopped &&
         (repeat is not null || r.Next < r.Steps.Length || pending.Contains(r))).Select(r => r.Steps[0]);
-    internal RoutedTap[] TakeReady(long now)
+    internal IEnumerable<RoutedTap> Due(long now) => recipients
+        .Where(r => !r.Stopped && r.Next < r.Steps.Length && r.ReadyAt <= now).Select(r => r.Steps[r.Next]);
+
+    internal bool StartingCycle(int pid) => recipients.Any(r => r.Steps[0].ProcessId == pid && r.Next == 0);
+    internal bool Selecting(int pid) => recipients.Any(r => r.Steps[0].ProcessId == pid &&
+        r.Next < r.Steps.Length && r.Steps[r.Next].TargetMember is not null);
+
+    // A slot key is provisional. Only a fresh read confirming the named player
+    // completes the action and starts its pause.
+    internal void ObserveSelection(int pid, long now, bool confirmed)
+    {
+        var recipient = recipients.Single(r => r.Steps[0].ProcessId == pid);
+        recipient.ReadyAt = now + (confirmed ? Math.Max(1, recipient.Steps[recipient.Next++].PauseAfterMilliseconds) : 60);
+        ScheduleNextCycle(now);
+    }
+
+    internal RoutedTap[] TakeReady(long now, Dictionary<int,RoutedTap>? selections = null)
     {
         if (InFlight) throw new InvalidOperationException("Wait for release acknowledgement before the next action.");
         pending = recipients.Where(r => !r.Stopped && r.Next < r.Steps.Length && r.ReadyAt <= now).ToArray();
-        return pending.Select(r => r.Steps[r.Next++]).ToArray();
+        return pending.Select(r =>
+        {
+            var step = r.Steps[r.Next++];
+            return step.TargetMember is null ? step : selections![step.ProcessId];
+        }).ToArray();
+    }
+    private static void Released(Recipient recipient, long now)
+    {
+        var step = recipient.Steps[recipient.Next - 1];
+        if (step.TargetMember is null) recipient.ReadyAt = checked(now + step.PauseAfterMilliseconds);
+        else { recipient.Next--; recipient.ReadyAt = now + 100; }
     }
     internal void Acknowledge(long now)
     {
-        foreach (var recipient in pending)
-            recipient.ReadyAt = checked(now + recipient.Steps[recipient.Next - 1].PauseAfterMilliseconds);
+        foreach (var recipient in pending) Released(recipient, now);
         pending = [];
         ScheduleNextCycle(now);
     }
@@ -54,7 +79,7 @@ internal sealed class ScheduledTapSequence
         foreach (var recipient in pending)
         {
             if (results[recipient.Steps[0].ProcessId] == 1)
-                recipient.ReadyAt = checked(now + recipient.Steps[recipient.Next - 1].PauseAfterMilliseconds);
+                Released(recipient, now);
             else
             {
                 recipient.Next--;

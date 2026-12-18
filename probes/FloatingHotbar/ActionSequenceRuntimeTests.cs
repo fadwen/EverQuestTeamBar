@@ -73,7 +73,7 @@ internal static class ActionSequenceRuntimeTests
         Check(Failure(capture) == ActionTargetFailure.None && Failure(player, friendly) == ActionTargetFailure.None,
             "Successful target checks produce no stop reason.");
         ActionTargetReaderTests.Run(Check);
-        Task.Run(() => GroupFollowTests.Run(Check)).GetAwaiter().GetResult();
+        Task.Run(() => GroupCommandTests.Run(Check)).GetAwaiter().GetResult();
         CollectorFormat.WriteNew(output, new { passed = true, checks, gameInput = false, processMemoryRead = false });
     }
 }

@@ -158,16 +158,19 @@ internal sealed partial class SpellOverlayWindow
             row.Border.Opacity = repeating || row.Button.Available && dockError is null ? 1 : .5;
             row.Border.Cursor = repeating || row.Button.Available ? I.Cursors.Hand : I.Cursors.Arrow;
             row.Border.ToolTip = repeating ? "Repeating · click to stop" : dockError
-                ?? (row.Button.Available ? "Click once · hold to repeat\n" + row.Button.Hint : row.Button.Hint);
+                ?? (row.Button.Available && !row.Button.SingleClick ? "Click once · hold to repeat\n" + row.Button.Hint : row.Button.Hint);
             W.Automation.AutomationProperties.SetItemStatus(row.Border, repeating ? "Repeating · click to stop" : "");
         }
         foreach (var row in clickRows)
         {
             bool repeating = IsRepeatingSpell(row.Parent);
-            var normal = normalSpellRepeatBorders.TryGetValue(row.Border, out var saved) ? saved : (Brush: row.Border.BorderBrush, Thickness: new W.Thickness(1));
-            // Repeat adds one pixel to the button's own frame, so it stays distinct from icon-only status frames.
+            var normal = normalSpellRepeatBorders[row.Border];
+            // Repeat adds a pixel so it stays distinct from icon-only status frames.
             row.Border.BorderBrush = repeating ? Brush(theme.Accent) : normal.Brush;
             row.Border.BorderThickness = repeating ? new(normal.Thickness.Left + 1) : normal.Thickness;
+            // Grow the repeat frame inward so a full row never reflows mid-click.
+            if (row.Parent.View == OverlayButtonView.IconOnly)
+                row.Border.Padding = new(repeating ? IconOnlyPadding - 1 : IconOnlyPadding);
             W.Automation.AutomationProperties.SetItemStatus(row.Border, repeating ? "Repeating · click to stop" : "");
             row.Border.ToolTip = normalSpellRepeatHints.GetValueOrDefault(row.Border) ?? SpellHoverText(row.Parent);
         }

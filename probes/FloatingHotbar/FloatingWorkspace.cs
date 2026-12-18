@@ -77,7 +77,7 @@ internal sealed partial class FloatingWorkspace : Form
         Write("input_identities_bound", new { clients = current });
         Text = "Team Bar · Floating buttons"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false;
         Icon = AppBranding.ApplicationIcon;
-        AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual; TopMost = TeamBarApplication.OverlayTopmost; DoubleBuffered = true;
+        AutoScaleMode = AutoScaleMode.None; StartPosition = FormStartPosition.Manual; overlayPinned = TeamBarApplication.OverlayTopmost; DoubleBuffered = true;
         Disposed += (_, _) => { tooltipTimer.Dispose(); actionTooltip.Dispose(); };
         tooltipTimer.Tick += (_, _) =>
         {
@@ -119,7 +119,9 @@ internal sealed partial class FloatingWorkspace : Form
         return result;
     }
     protected override bool ShowWithoutActivation => true;
-    private bool surfacesReady;
+    // Never set Form.TopMost here. WinForms applies it without NOACTIVATE, which
+    // takes focus from EQ and closes an open tray menu. Keep the band ourselves.
+    private bool surfacesReady, overlayPinned;
     private void UpdateSurfaceVisibility()
     {
         if (connected && surfacesReady && surfaces.Count > 0)
@@ -127,7 +129,7 @@ internal sealed partial class FloatingWorkspace : Form
             if (!Visible)
             {
                 Show();
-                if (!TeamBarApplication.OverlayTopmost) SetOverlayTopmost(false);
+                SetOverlayTopmost(TeamBarApplication.OverlayTopmost);
             }
         }
         else if (Visible) Hide();
@@ -135,13 +137,13 @@ internal sealed partial class FloatingWorkspace : Form
 
     internal void SetOverlayTopmost(bool pinned)
     {
-        TopMost = pinned;
+        overlayPinned = pinned;
         if (Visible && (!pinned || !GameViewStacking.IsTopmost(Handle)))
             GameViewStacking.SetBand(Handle, pinned);
     }
 
     protected override CreateParams CreateParams
-    { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80; p.ExStyle &= ~0x40000; return p; } }
+    { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | (overlayPinned ? 0x8 : 0); p.ExStyle &= ~0x40000; return p; } } // NOACTIVATE | TOOLWINDOW | TOPMOST
     internal void Start()
     {
         backend = new(live, Handle);
@@ -190,7 +192,7 @@ internal sealed partial class FloatingWorkspace : Form
     {
         scale = DeviceDpi / 96f * (float)appearance.Scale; Opacity = appearance.Opacity;
         var desktop = SystemInformation.VirtualScreen;
-        if (!Native.SetWindowPos(Handle, -1, desktop.X, desktop.Y, desktop.Width, desktop.Height, TopMost ? 0x10u : 0x14u))
+        if (!Native.SetWindowPos(Handle, -1, desktop.X, desktop.Y, desktop.Width, desktop.Height, overlayPinned ? 0x10u : 0x14u))
             throw new IOException("Cannot position floating controls.");
         var areas = Screen.AllScreens.Select(s => s.WorkingArea).ToArray(); var area = Screen.PrimaryScreen!.WorkingArea;
         int singleIndex = 0;
@@ -261,7 +263,7 @@ internal sealed partial class FloatingWorkspace : Form
         var desktop = SystemInformation.VirtualScreen;
         if (Bounds != desktop)
         {
-            if (!Native.SetWindowPos(Handle, -1, desktop.X, desktop.Y, desktop.Width, desktop.Height, TopMost ? 0x10u : 0x14u)) return;
+            if (!Native.SetWindowPos(Handle, -1, desktop.X, desktop.Y, desktop.Width, desktop.Height, overlayPinned ? 0x10u : 0x14u)) return;
             changed = true;
         }
         var frames = new Dictionary<string, GameFrame?>(StringComparer.OrdinalIgnoreCase);
@@ -437,7 +439,7 @@ internal sealed partial class FloatingWorkspace : Form
                 // A stop gesture needs no fresh target data and must work while
                 // the sender is busy, including during a pause or held tap.
                 if (StopRepeating(ActionKey(released, action))) return;
-                if (!CanStartSequence(repeatGesture) || !CheckIdentities()) return;
+                if (!CanStartSequence(repeatGesture && released.Taps[action].FirstOrDefault()?.GroupAction is null) || !CheckIdentities()) return;
                 var taps = released.Taps[action];
                 if (released.Actions[action].DisabledReason is { } reason) status = reason;
                 else if (taps.Length == 0) status = "No active recipients for this button";
@@ -451,6 +453,14 @@ internal sealed partial class FloatingWorkspace : Form
     {
         if (surface.Actions[action].DisabledReason is { } reason) { status = reason; return; }
         if (surface.Taps[action].Length == 0) { status = "No active recipients for this button"; return; }
+        if (surface.Taps[action][0].GroupAction is { } trigger)
+        {
+            var saved = appliedButtons;
+            status = DispatchGroupButton(trigger, downForeground, () => ReferenceEquals(saved, appliedButtons) &&
+                !live.FloatingHotkeysCleared && surfaces.Contains(surface) && surface.Visible)
+                ? "Group action requested" : "Connect hot keys and select a character.";
+            return;
+        }
         busy = true;
         try
         {
@@ -466,7 +476,7 @@ internal sealed partial class FloatingWorkspace : Form
         if (!ok && TryDeferRepeatDelivery(data)) return;
         tapInFlight = false;
         remainingTaps.Acknowledge(TapClock());
-        activeRun.FollowCompletion?.TrySetResult(ok && userCancelledTap != sequence);
+        activeRun.GroupCompletion?.TrySetResult(ok && userCancelledTap != sequence);
         if (ok) activeRun.DeliveryRetries = 0;
         if (ok && userCancelledTap != sequence)
         {
@@ -552,7 +562,7 @@ internal sealed partial class FloatingWorkspace : Form
             || !connected || cancelInFlight || !CanStartSequence(true) || IsRepeating(surface, pressedAction)
             || !surface.Visible || surface.Bounds != downBounds || Native.GetForegroundWindow() != downForeground
             || downForeground == Handle || !CheckIdentities()) return;
-        if (surface.Actions[pressedAction].DisabledReason is not null || surface.Taps[pressedAction].Length == 0) return;
+        if (surface.Actions[pressedAction].DisabledReason is not null || surface.Taps[pressedAction].Length == 0 || surface.Taps[pressedAction][0].GroupAction is not null) return;
         heldRepeatStarted = true;
         SendTap(surface, pressedAction, repeat: true);
         Invalidate();

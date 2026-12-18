@@ -6,8 +6,10 @@ internal sealed partial class FloatingWorkspace
         internal readonly ScheduledTapSequence Plan = plan;
         internal readonly bool SpellChannel = spellChannel, SpellRequest = spellRequest;
         internal readonly Func<bool>? SourceValid = sourceValid;
-        internal TaskCompletionSource<bool>? FollowCompletion;
+        internal TaskCompletionSource<bool>? GroupCompletion;
         internal readonly Dictionary<int, TargetCapture> Targets = [];
+        internal readonly Dictionary<int, TeamBar.MemberTarget> Selecting = [];
+        internal readonly Dictionary<int, TeamBar.MemberTarget> Confirmed = [];
         internal int DeliveryRetries;
     }
     private readonly List<SequenceRun> sequenceRuns = [];
@@ -37,7 +39,7 @@ internal sealed partial class FloatingWorkspace
     {
         foreach (var run in sequenceRuns)
         {
-            run.FollowCompletion?.TrySetResult(false);
+            run.GroupCompletion?.TrySetResult(false);
             run.Plan.Clear();
         }
         activeRun.Plan.Clear(); sequenceRuns.Clear(); repeatRun = null;
@@ -50,14 +52,14 @@ internal sealed partial class FloatingWorkspace
 
     private void BeginTapSequence(RoutedTap[] taps, bool spellChannel = false, string? actionKey = null, bool repeat = false,
         long sourceWindow = 0, Func<bool>? sourceValid = null, TargetCapture? initialTarget = null,
-        TaskCompletionSource<bool>? followCompletion = null)
+        TaskCompletionSource<bool>? groupCompletion = null)
     {
         // Saving an interval never starts repetition. Only this explicit long
         // click opts in, including for old buttons with no saved interval.
         var interval = repeat ? taps[0].RepeatInterval ?? ActionSequenceSettings.DefaultRepeatInterval : null;
         if (repeat && actionKey is null) throw new InvalidOperationException("A repeating button needs an action identity.");
         var run = new SequenceRun(new(taps.Select(t => t with { RepeatInterval = interval }).ToArray(), ChooseRepeatDelay),
-            spellChannel, sourceWindow != 0, sourceValid) { FollowCompletion = followCompletion };
+            spellChannel, sourceWindow != 0, sourceValid) { GroupCompletion = groupCompletion };
         if (sequenceRuns.Count == 0)
         { activeRun = run; sequenceRecipientsSkipped = false; lastSequenceStopStatus = lastRepeatCancellationStatus = null; }
         sequenceRuns.Add(run);
@@ -112,7 +114,11 @@ internal sealed partial class FloatingWorkspace
         {
             if (repeatingActionKey is not null && repeatSourceValid is not null && !repeatSourceValid())
             { CancelPendingInput("Repeating button configuration changed", "settings_changed"); return; }
-            var guarded = runs.SelectMany(run => run.Plan.ActiveRecipients.Where(ActionSequenceTargetGuard.Required)
+            var guarded = runs.SelectMany(run => run.Plan.ActiveRecipients.Where(a => ActionSequenceTargetGuard.Required(a) &&
+                (!run.Plan.Selecting(a.ProcessId) ||
+                    // Keep monitoring during a pause or repeat wait. Suspend the old
+                    // baseline only for the actual switch to a new group member.
+                    (run.Targets.ContainsKey(a.ProcessId) && !run.Selecting.ContainsKey(a.ProcessId))))
                 .Select(action => (Run: run, Action: action))).ToArray();
             if (guarded.Length > 0)
             {
@@ -191,7 +197,7 @@ internal sealed partial class FloatingWorkspace
             if (ready is null) { status = repeatingActionKey is not null ? "Repeating · click the button to stop" : "Sequence paused…"; return; }
             if (ready.SourceValid is not null && !ready.SourceValid())
             {
-                if (ready.FollowCompletion is { } completion)
+                if (ready.GroupCompletion is { } completion)
                 {
                     sequenceRuns.Remove(ready);
                     completion.TrySetResult(false);
@@ -202,7 +208,22 @@ internal sealed partial class FloatingWorkspace
             }
             activeRun = ready; pendingSpellTap = ready.SpellRequest;
             var plan = ready.Plan;
-            var batch = plan.TakeReady(TapClock());
+            long due = TapClock();
+            if (ready.Confirmed.Count > 0)
+                foreach (var tap in plan.Due(due))
+                    if (plan.StartingCycle(tap.ProcessId)) ready.Confirmed.Remove(tap.ProcessId);
+            var targets = plan.Due(due).Where(t => t.TargetMember is not null || ready.Confirmed.ContainsKey(t.ProcessId)).ToArray();
+            Dictionary<int,RoutedTap>? selections = null;
+            if (targets.Length > 0)
+            {
+                selections = await PrepareMemberTargets(ready, targets, due);
+                if (!sequenceRuns.Contains(ready) || !busy || !connected || cancelInFlight || IsDisposed || Disposing) return;
+                if (ready.SourceValid?.Invoke() == false)
+                { CancelPendingInput("Group targeting unavailable or settings changed", "settings_changed"); return; }
+            }
+            var batch = plan.TakeReady(due, selections);
+            if (batch.Any(t => t.Scan <= 0 || t.TargetMember is not null || t.GroupAction is not null))
+                throw new InvalidOperationException("Unresolved action cannot be sent.");
             if (batch.Length == 0) { status = repeatingActionKey is not null ? "Repeating · click the button to stop" : "Sequence paused…"; return; }
             pendingSince = TapClock();
             tapInFlight = true;

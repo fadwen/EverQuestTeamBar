@@ -1,0 +1,113 @@
+<UserControl x:Class="TeamBar.GroupShortcutPanel"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Foreground="{DynamicResource Text}" HorizontalContentAlignment="Stretch">
+ <Border Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Line}"
+         BorderThickness="1" CornerRadius="10" Margin="0,10,0,4" Padding="16,12">
+  <Border.Resources>
+   <Style x:Key="Hint" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+   </Style>
+   <Style x:Key="ColumnHeading" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+    <Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
+   </Style>
+   <Style x:Key="CaptionStyle" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+    <Setter Property="FontSize" Value="12"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,0,0"/>
+    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+   </Style>
+  </Border.Resources>
+  <StackPanel>
+   <StackPanel x:Name="TriggerRows"/>
+   <CheckBox x:Name="Restore" Visibility="Collapsed" Content="Return to previous target after Follow" Style="{DynamicResource FloatingToggle}" Margin="0,3,0,10"
+     ToolTip="Uses each character’s saved Toggle Last Two Targets key in EQ. Without a usable key, Follow still runs."/>
+   <DockPanel Margin="0,0,0,8">
+    <Button DockPanel.Dock="Right" Content="Refresh" x:Name="RefreshBindings" Padding="12,4" MinHeight="28" FontSize="12"
+            ToolTip="Refresh detected characters and saved EQ bindings"/>
+    <TextBlock x:Name="Description" Margin="0,0,8,0" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+   </DockPanel>
+   <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource Surface}">
+    <StackPanel>
+     <Border Background="{DynamicResource ButtonSurface}" CornerRadius="5,5,0,0" Padding="12,8">
+      <Grid>
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="1.05*"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.1*"/>
+       </Grid.ColumnDefinitions>
+       <TextBlock Text="Character" Style="{StaticResource ColumnHeading}"/>
+       <TextBlock Grid.Column="1" Text="Hotbutton" Style="{StaticResource ColumnHeading}"/>
+       <TextBlock Grid.Column="2" Text="Location" Style="{StaticResource ColumnHeading}"/>
+       <TextBlock Grid.Column="3" Text="Keypress" Style="{StaticResource ColumnHeading}"/>
+      </Grid>
+     </Border>
+     <ItemsControl x:Name="Detections">
+      <ItemsControl.ItemTemplate>
+       <DataTemplate>
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource PanelLine}" Padding="12,7">
+         <Grid>
+          <Grid.ColumnDefinitions>
+           <ColumnDefinition Width="1.05*"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.1*"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
+           <TextBlock Text="{Binding Character}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+           <TextBlock Text="{Binding Class}" Style="{StaticResource CaptionStyle}"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
+           <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
+           <TextBlock Text="{Binding Caption}" Style="{StaticResource CaptionStyle}"/>
+          </StackPanel>
+          <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
+           <TextBlock Text="{Binding Bar}" TextWrapping="Wrap"/>
+           <TextBlock Text="{Binding Position}" Style="{StaticResource CaptionStyle}"/>
+          </StackPanel>
+          <StackPanel Grid.Column="3" VerticalAlignment="Center">
+           <Border x:Name="KeyCap" HorizontalAlignment="Left" CornerRadius="5" Padding="8,4" BorderThickness="1"
+                   Background="{DynamicResource KeySurface}" BorderBrush="{DynamicResource KeyBorder}">
+            <TextBlock Text="{Binding Key}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource KeyText}" TextWrapping="Wrap"/>
+           </Border>
+           <TextBlock x:Name="NoKey" Text="Unavailable" Foreground="{DynamicResource WarningText}" FontSize="13" Visibility="Collapsed"/>
+           <TextBlock Text="{Binding Source}" Style="{StaticResource CaptionStyle}"/>
+           <TextBlock Text="{Binding RestoreKey}" Style="{StaticResource CaptionStyle}"/>
+          </StackPanel>
+          <TextBlock x:Name="Issue" Grid.Row="1" Grid.ColumnSpan="4" Text="{Binding Issue}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource WarningText}" FontSize="12" Margin="0,6,0,0"/>
+         </Grid>
+        </Border>
+        <DataTemplate.Triggers>
+         <DataTrigger Binding="{Binding Key}" Value="{x:Null}">
+          <Setter TargetName="KeyCap" Property="Visibility" Value="Collapsed"/>
+          <Setter TargetName="NoKey" Property="Visibility" Value="Visible"/>
+         </DataTrigger>
+         <DataTrigger Binding="{Binding Issue}" Value="{x:Null}">
+          <Setter TargetName="Issue" Property="Visibility" Value="Collapsed"/>
+         </DataTrigger>
+        </DataTemplate.Triggers>
+       </DataTemplate>
+      </ItemsControl.ItemTemplate>
+     </ItemsControl>
+     <TextBlock Text="Connect a character in Hot Keys to check EQ bindings." TextWrapping="Wrap" Margin="12">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers><DataTrigger Binding="{Binding HasItems, ElementName=Detections}" Value="False">
+         <Setter Property="Visibility" Value="Visible"/>
+        </DataTrigger></Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+    </StackPanel>
+   </Border>
+   <TextBlock x:Name="CommandStatus" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+   <Expander x:Name="Instructions" Foreground="{DynamicResource Text}" Margin="0,12,0,8">
+    <TextBlock x:Name="InstructionsText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,4"/>
+   </Expander>
+   <Expander x:Name="Overrides" Header="Manual overrides" Foreground="{DynamicResource Text}">
+    <StackPanel>
+     <TextBlock Text="Check Any class to record a default key. Expand a character to assign separate keys to individual personas. Click a key to change it or uncheck it to remove it." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,10"/>
+     <StackPanel x:Name="KeyRows"/>
+    </StackPanel>
+   </Expander>
+  </StackPanel>
+ </Border>
+</UserControl>

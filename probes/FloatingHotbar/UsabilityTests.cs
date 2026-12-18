@@ -71,7 +71,14 @@ public partial class SetupWindow
             && selected.Rules.Length == 2 && selected.ShowFor.Single().Class == "Shaman" && selected.FollowCharacterId == "fellwort",
             "Duplicate creates an independent named button with mappings, visibility, and anchor retained, and floating display off.");
         string copyId = selected!.Id;
-        rows[0].Key = "2"; check(FlushAutoSave(), "The duplicate is valid and autosaves without a game connection.");
+        Settle();
+        var runa = Sequences.CharacterKeyRows.Children.OfType<PersonaKeyAccordion>().Single(c => c.Character == "Runa");
+        var editor = (InlineSequenceRow)runa.DefaultEditor.Content;
+        editor.Edit(editor.Actions.Single()); Settle();
+        var record = editor.Record;
+        record.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, record));
+        CompleteKeyRecording("Alt+2");
+        check(FlushAutoSave(), "The duplicate is valid and autosaves without a game connection.");
         var copy = StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == copyId).Value;
         check(copy.Rules[0].Key == "Alt+2" && copy.Extra!["fixtureExtension"].GetString() == "preserved"
             && original.SequenceEqual(File.ReadAllBytes(StandaloneButtons.PathFor(profilePath, "healing")))
@@ -89,7 +96,7 @@ public partial class SetupWindow
         ReviewDraft_Click(this, new());
         check(selected?.Id == unfinishedId, "Review unfinished returns directly to the unsaved button.");
         Settle(); RenderSettings(Path.Combine(folder, "unfinished-button-dark.png"));
-        AddRecipient_Click(this, new()); check(FlushAutoSave(), "Finishing the draft clears the unsaved warning.");
+        AddSequenceKey("5"); check(FlushAutoSave(), "Finishing the draft clears the unsaved warning.");
         check(SaveState.Text == "All changes saved automatically" && ReviewDraftControl.Visibility == W.Visibility.Collapsed && ApplyControl.IsEnabled,
             "Connection readiness recovers after the draft becomes valid.");
         BarLibraryMode.IsChecked = true; LibrarySearch.Text = "Support";

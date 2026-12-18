@@ -104,7 +104,7 @@ internal sealed class KeyboardShortcutListener : IDisposable
         { ClearPending(); return; }
         // The existing game sender needs physically neutral modifiers. Wait for
         // release so a trigger chord cannot alter the mapped key in the game.
-        if ((KeyboardShortcuts.IsButton(press.Binding.Action) || press.Binding.Action == KeyboardShortcuts.FollowSender)
+        if ((KeyboardShortcuts.IsButton(press.Binding.Action) || GroupCommand.FromTrigger(press.Binding.Action) != null)
             && Modifiers() != 0) return;
         ClearPending();
         execute(press.Binding);

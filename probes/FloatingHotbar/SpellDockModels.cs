@@ -94,7 +94,7 @@ internal sealed record DockButtonMove(SpellDockGroup SourceGroup, string ButtonI
         return definition with { DockGroups = updatedGroups };
     }
 }
-internal sealed record SpellDockButton(string Id, string Label, string Revision, string Recipients, bool Available, string Hint, bool Visible = true, bool HasConflict = false);
+internal sealed record SpellDockButton(string Id, string Label, string Revision, string Recipients, bool Available, string Hint, bool Visible = true, bool HasConflict = false, bool SingleClick = false);
 internal sealed class InputRosterChangedException(string message) : IOException(message);
 // Resolve/initialize the profile once, then read fresh button definitions without
 // rerunning profile migration and its exclusive lock on every input/status poll.
@@ -163,7 +163,8 @@ internal static class SpellDockRules
             var taps = StandaloneButtons.Resolve(saved.Value, clients);
             return new(id, saved.Value.Label, Revision(saved), Recipients(taps, clients), visible && taps.Length > 0,
                 !visible ? "Not available for the current personas" : taps.Length == 0 ? "No matching characters connected"
-                : string.Join(" · ", taps.Select(t => $"{t.Label}: {t.Key}")), visible);
+                : saved.Value.Preset?.ButtonHint ?? string.Join(" · ", taps.Select(t => $"{t.Label}: {t.Key}")), visible,
+                SingleClick: saved.Value.Preset is not null);
         }
         catch (Exception error) when (error is InvalidDataException or InvalidOperationException)
         { return new(id, saved.Value.Label, Revision(saved), "", false, error.Message); }

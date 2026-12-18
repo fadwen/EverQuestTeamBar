@@ -108,13 +108,15 @@ internal static class DirectInputTests
         }
         foreach (string scenario in new[] { "bar", "dock", "cancel", "persona", "failure", "timeout", "reject-key", "reject-modifiers", "reject-loading" })
             RunCase("sequence-" + scenario, workspace => workspace.SequenceSelfTest(scenario));
+        foreach (string scenario in new[] { "select", "targeted", "timeout", "changed", "missing" })
+            RunCase("member-" + scenario, workspace => workspace.MemberSequenceTest(scenario));
         foreach (string scenario in new[] { "timing", "pause-cancel", "wrong-target", "target-change", "target-death" })
             RunCase("timed-sequence-" + scenario, workspace => workspace.TimedSequenceSelfTest(scenario));
         foreach (string scenario in new[] { "ack-before-release", "release-before-ack", "missing-release", "duplicate-release-in-pause", "read-before-release" })
             RunCase("timed-cancellation-" + scenario, workspace => workspace.TimedCancellationSelfTest(scenario));
         if (sequencesOnly)
         {
-            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 19,
+            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 24,
                 tests = "ordered delivery, pause deadlines, independent target gating, target change/death, cancellation reply ordering, missing releases, stale target reads and no automatic replay" });
             return;
         }

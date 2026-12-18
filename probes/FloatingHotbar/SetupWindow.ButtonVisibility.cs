@@ -20,6 +20,7 @@ public partial class SetupWindow
         {
             var control = new C.CheckBox { Content = TeamEditing.SelectorLabel(team, option),
                 IsChecked = draft.ShowFor.Contains(option), Margin = new(0,3,0,3) };
+            control.SetResourceReference(StyleProperty, "FloatingToggle");
             W.Automation.AutomationProperties.SetName(control, "Auto-show for " + control.Content);
             void Changed()
             {

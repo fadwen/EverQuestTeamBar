@@ -15,7 +15,7 @@ internal sealed record PickerButtonInfo(string Id, string Name, string[] Mapping
             { var persona = button.Personas.FirstOrDefault(p => p.Id == id); return persona is null ? "Unknown persona" : Character(persona.CharacterId) + " · " + (persona.Class ?? "any class"); }
             return target.CharacterId is { } character ? Character(character) + " · " + (target.Class ?? "any class") : "Any " + target.Class;
         }
-        return new(button.Id, button.ManagementName, button.Rules.Select((r, i) => $"{i + 1}. {Target(r.Target)} → {r.Key}").ToArray(),
+        return new(button.Id, button.ManagementName, button.Preset is { } preset ? [preset.ButtonHint] : button.Rules.Select((r, i) => $"{i + 1}. {Target(r.Target)} → {r.Key}").ToArray(),
             button.ShowFor.Length == 0 ? "Always visible" : string.Join("\n", button.ShowFor.Select(Target)), included);
     }
 }

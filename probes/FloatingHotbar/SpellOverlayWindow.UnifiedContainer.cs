@@ -77,6 +77,7 @@ internal sealed partial class SpellOverlayWindow
     internal void SetOverlayTopmost(bool pinned)
     {
         GameViewStacking.SetOverlayBand(this, pinned);
+        if (pinned && IsVisible) QueueSurfaceRepaint();
         if (layoutLock is { } corner) GameViewStacking.SetOverlayBand(corner, pinned);
         if (characterFocusWindow is { } badge) GameViewStacking.SetOverlayBand(badge, pinned);
         if (buttonEditor is { } editor) GameViewStacking.SetOverlayBand(editor, pinned);

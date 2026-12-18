@@ -45,7 +45,7 @@ public partial class SpellOverlayManagerWindow
                 Column: column, PlacementId: buttonId, NewColumn: newColumn, Row: row));
         }
         void Show(W.Window panel) => owner.ShowButtonEditor(panel, anchor, side);
-        void ShowEditor(SavedButton? source)
+        void ShowEditor(SavedButton? source, GroupCommand? preset = null)
         {
             var recipientTeam = team;
             foreach (var saved in buttons)
@@ -56,6 +56,8 @@ public partial class SpellOverlayManagerWindow
                 ? new StandaloneButton(1, "new-button", "", recipientTeam.Characters, recipientTeam.Personas,
                     defaultTarget is null ? [] : [new(new(CharacterId: defaultTarget.Id), "")], [], Floating: false)
                 : source.Value with { Characters = recipientTeam.Characters, Personas = recipientTeam.Personas };
+            if (preset is not null)
+                draft = draft with { Label = preset.ButtonLabel, Icon = preset.ButtonIcon, Rules = [], GroupAction = preset.Trigger };
             int uses = source is null ? 0 : ButtonPlacementCount(source.Value, savedLibrary, team);
             Show(OverlayButtonEditor.CreateEditor(theme, draft, source is null, uses,
                 edited => Save(source is null ? OverlayButtonAction.Create : OverlayButtonAction.EditSynced, source, edited),
@@ -67,7 +69,7 @@ public partial class SpellOverlayManagerWindow
             string title = groupId is null ? "Add a button" : newColumn ? $"Start column {column + 1}" : $"Add to column {column + 1}";
             if (row is { } selectedRow) title += $", row {selectedRow + 1}";
             Show(OverlayButtonEditor.CreatePicker(theme, buttons, group?.ButtonIds ?? [],
-                source => Save(OverlayButtonAction.Link, source), () => ShowEditor(null), title));
+                source => Save(OverlayButtonAction.Link, source), () => ShowEditor(null), title, preset => ShowEditor(null, preset)));
             return;
         }
         if (group?.ButtonIds.Contains(buttonId) != true) throw new InvalidDataException("This placement has changed. Open it again.");

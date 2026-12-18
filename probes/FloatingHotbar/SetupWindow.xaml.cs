@@ -17,11 +17,6 @@ public partial class SetupWindow : W.Window
     private readonly ObservableCollection<ButtonDraft> drafts = [];
     private readonly ObservableCollection<ClientOption> clients = [];
     private readonly Dictionary<string, bool> clientSelections = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ObservableCollection<RuleRow> rows = [];
-    public System.Collections.IEnumerable RecipientChoices => choices;
-    public string[] SupportedKeys { get; } = InputKeys.Names;
-    public string[] SupportedModifiers { get; } = SpellOverlayKey.ModifierNames;
-    private readonly ObservableCollection<RecipientChoice> choices = [];
     private bool loading, changed, applying, initialized, refreshing, closed;
     private readonly bool review;
     private ButtonDraft? selected;
@@ -47,13 +42,17 @@ public partial class SetupWindow : W.Window
         foreach (var group in team.Groups ?? []) groupDrafts.Add(group);
         LoadStandaloneLibrary();
         InitializeComponent();
+        Sequences.Changed += () => { if (!loading) { CaptureRules(); MarkChanged(); } };
+        Sequences.RecordKey += (button, save) => BeginKeyRecording(button, save);
+        Sequences.CancelRecording += () => { if (shortcutRecording is { Choice: null }) StopShortcutRecording(); };
+        Sequences.ReportError += message => Status(message, true);
         InitializeInlineEditor();
         Icon = AppBranding.WindowIcon;
         ApplicationLifetimeFooter.Visibility = TeamBarApplication.Current is null ? W.Visibility.Collapsed : W.Visibility.Visible;
         InitializePreferences(userSettings);
         Title = $"{BuildEdition.Label} · {(review ? "Design review" : "Configuration")}";
         EditionTitle.Text = BuildEdition.Label;
-        ButtonList.ItemsSource = standaloneDrafts; TeamCards.ItemsSource = clients; RuleList.ItemsSource = rows;
+        ButtonList.ItemsSource = standaloneDrafts; TeamCards.ItemsSource = clients;
         PlacementCharacter.ItemsSource = anchorChoices; SavedScreenList.ItemsSource = screenPlacements;
         initialized = true; ButtonList.SelectedIndex = 0; LoadButton();
         SourceInitialized += (_, _) => UpdateTitleBarTheme();
@@ -95,11 +94,12 @@ public partial class SetupWindow : W.Window
     private void CaptureRules()
     {
         if (loading || selected is null) return;
-        selected.Rules = rows.Select(r => new ButtonRule(r.Target.Target, r.Chord) { PauseAfterMilliseconds = r.PauseAfterMilliseconds }).ToArray();
+        selected.Rules = Sequences.Capture();
     }
     private void LoadButton()
     {
         if (!initialized) return;
+        if (shortcutRecording is { Choice: null }) StopShortcutRecording();
         UpdateLibraryControls();
         if (!IsStandalone) { LoadGroupEditor(); UpdatePreview(); return; }
         if (selected is null) { UpdatePreview(); return; }
@@ -107,18 +107,11 @@ public partial class SetupWindow : W.Window
         try
         {
             NameField.Text = selected.Label;
-            var selectors = team.Characters.Select(c => new TargetSelector(CharacterId: c.Id))
-                .Concat(team.Personas.Where(p => p.Class is not null).Select(p => new TargetSelector(PersonaId: p.Id))).ToList();
-            selectors.AddRange(Identity.Classes.Select(c => new TargetSelector(Class: c)));
-            selectors.AddRange(selected.Rules.Select(r => r.Target));
-            rows.Clear(); choices.Clear();
-            foreach (var target in selectors.DistinctBy(TeamEditing.SelectorKey))
-            {
-                string label = TeamEditing.SelectorLabel(team, target);
-                string detail = target.PersonaId is not null ? "Only while this persona is active" : target.CharacterId is not null ? target.Class is null ? "Any active persona" : "Only while this class is active" : "Class default · all matching characters";
-                choices.Add(new(TeamEditing.SelectorKey(target), label, detail, target));
-            }
-            foreach (var rule in selected.Rules) AddRow(choices.Single(c => c.Id == TeamEditing.SelectorKey(rule.Target)), rule.Key, rule.PauseAfterMilliseconds);
+            var preset = selected.Document?.Preset;
+            GroupButtonHint.Text = preset?.ButtonHint ?? "";
+            GroupButtonHint.Visibility = preset is null ? W.Visibility.Collapsed : W.Visibility.Visible;
+            SequenceControls.Visibility = Sequences.Visibility = preset is null ? W.Visibility.Visible : W.Visibility.Collapsed;
+            Sequences.LoadButton(team, selected.Id, selected.Rules);
             SequenceTargetRequirement.SelectedIndex = (int)selected.TargetRequirement;
             StopSequenceOnTargetChange.IsChecked = selected.StopOnTargetChange;
             RepeatMinimumSeconds.Text = selected.RepeatMinimumSeconds;
@@ -127,16 +120,6 @@ public partial class SetupWindow : W.Window
         }
         finally { loading = false; }
         UpdatePreview();
-    }
-    private void AddRow(RecipientChoice target, string key, int pauseAfterMilliseconds = 0)
-    {
-        var row = new RuleRow(target, key, pauseAfterMilliseconds);
-        row.PropertyChanged += (_, change) =>
-        {
-            if (loading || change.PropertyName is not (nameof(RuleRow.Target) or nameof(RuleRow.Key) or nameof(RuleRow.Modifiers) or nameof(RuleRow.PauseSeconds))) return;
-            CaptureRules(); MarkChanged();
-        };
-        rows.Add(row);
     }
     private async Task RefreshClients(bool background = false)
     {
@@ -164,7 +147,7 @@ public partial class SetupWindow : W.Window
                 option.PropertyChanged += (_, _) => UpdatePreview(); clients.Add(option);
             }
             if (ScreensView.IsVisible) RefreshScreenWindowedWarning();
-            if (ShortcutPreferencePanel.IsVisible && !IsRecordingKeyboardShortcut) ShowFollowRows();
+            if (ShortcutPreferencePanel.IsVisible && !IsRecordingKeyboardShortcut) ShowGroupRows();
             NoClients.Visibility = clients.Count == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
             Status(scan.Errors.Length > 0 ? string.Join(" ", scan.Errors.Distinct())
                 : scan.Clients.Any(c => c.UserAssigned) ? "Using your assignments. Assign again before clicking after character or persona switches."
@@ -294,9 +277,25 @@ public partial class SetupWindow : W.Window
     private void AddButton_Click(object sender, W.RoutedEventArgs e) => Act(() =>
     {
         if (!IsStandalone) { AddGroup(); return; }
+        if (sender is C.Button anchor)
+        {
+            var menu = new C.ContextMenu { PlacementTarget = anchor, Placement = C.Primitives.PlacementMode.Bottom };
+            foreach (var choice in new GroupCommand?[] { null, GroupCommand.Follow, GroupCommand.Assist })
+            {
+                var item = new C.MenuItem { Header = choice?.ButtonLabel ?? "Custom button", ToolTip = choice?.ButtonHint };
+                item.Click += (_, _) => AddLibraryButton(choice);
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        }
+        else AddLibraryButton(null);
+    });
+    private void AddLibraryButton(GroupCommand? command) => Act(() =>
+    {
         LibrarySearch.Clear();
-        var draft = new ButtonDraft(new("button-" + Guid.NewGuid().ToString("N")[..8], "", []));
-        if (IsStandalone) { draft.Document = DocumentFor(draft); draft.Dirty = true; }
+        var draft = new ButtonDraft(new("button-" + Guid.NewGuid().ToString("N")[..8], command?.ButtonLabel ?? "", []));
+        draft.Document = DocumentFor(draft) with { GroupAction = command?.Trigger, Icon = command?.ButtonIcon };
+        draft.Dirty = true;
         ActiveDrafts.Add(draft);
         ButtonList.SelectedItem = draft; MarkChanged(); NameField.Focus(); NameField.SelectAll();
     });
@@ -321,17 +320,6 @@ public partial class SetupWindow : W.Window
     }
     private void MoveUp_Click(object sender, W.RoutedEventArgs e) => Move(-1);
     private void MoveDown_Click(object sender, W.RoutedEventArgs e) => Move(1);
-    private void AddRecipient_Click(object sender, W.RoutedEventArgs e) => Act(() =>
-    {
-        if (choices.Count == 0 || rows.Count >= 24) return;
-        var used = rows.Select(r => r.Target.Id).ToHashSet();
-        var choice = choices.FirstOrDefault(c => c.Target.CharacterId is not null && c.Target.Class is null && !used.Contains(c.Id)) ?? choices[0];
-        AddRow(choice, "5"); CaptureRules(); MarkChanged();
-    });
-    private void RemoveRule_Click(object sender, W.RoutedEventArgs e)
-    {
-        if (sender is C.Button { DataContext: RuleRow row }) { rows.Remove(row); CaptureRules(); MarkChanged(); }
-    }
     private void Save_Click(object sender, W.RoutedEventArgs e) => Act(() => { if (IsStandalone) SaveStandalone(); else Save(); });
     private async void Apply_Click(object sender, W.RoutedEventArgs e)
     {
@@ -359,6 +347,10 @@ public partial class SetupWindow : W.Window
         if ((changed || standaloneDrafts.Any(d => d.Dirty)) && !review && W.MessageBox.Show(this, "Some incomplete changes could not be saved. Exit and discard those changes?", "Unsaved changes", W.MessageBoxButton.YesNo, W.MessageBoxImage.Question) != W.MessageBoxResult.Yes) e.Cancel = true;
     }
 #if !TEAMBAR_PUBLIC_RELEASE
+    private void AddSequenceKey(string chord)
+    {
+        Sequences.AddRow(Sequences.choices[0], chord); Sequences.FinishSequenceChange();
+    }
     private void Settle() { UpdateLayout(); Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle); }
     internal void SelfTest(Action<DetectedClient[]> replaceDiscovery)
     {
@@ -390,14 +382,19 @@ public partial class SetupWindow : W.Window
         Check(settings.Theme == AppearanceTheme.Dark && DarkThemeChoice.IsChecked == true && SettingsState.Text == "Could not save appearance", "A failed save must retain the last saved theme and report the failure.");
         settingsStore = workingStore;
         FloatingSettingsSelfTest();
-        Check(choices.Any(c => c.Target.Class == "Shaman" && c.Target.CharacterId is null), "Class defaults must be available without switching editor modes.");
-        AddRow(choices.Single(c => c.Target.Class == "Shaman" && c.Target.CharacterId is null), "3"); CaptureRules(); MarkChanged();
+        Check(Sequences.FindName("ClassKeyDefaults") is null && Sequences.choices.Count > 0 &&
+            Sequences.choices.All(c => c.Target.CharacterId != null || c.Target.PersonaId != null),
+            "The main editor offers only character and persona recipients.");
+        var recipient = Sequences.choices.First(c => c.Target.CharacterId != null);
+        Sequences.AddRow(recipient, "3"); CaptureRules(); MarkChanged();
         LoadButton();
-        Check(RuleList.IsEnabled && rows.Any(r => r.Target.Target.Class == "Shaman" && r.Key == "3"), "Reloading must keep class defaults editable in the unified editor.");
+        Check(Sequences.RuleList.IsEnabled && Sequences.rows.Any(r => r.Target == recipient && r.Chord == "3"),
+            "Reloading keeps the character sequence editable.");
         SaveStandalone();
-        Check(StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == id).Value.Rules.Any(r => r.Target.Class == "Shaman" && r.Key == "3"), "Modern editor lost class default.");
+        Check(StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == id).Value.Rules.Any(r => r.Target == recipient.Target && r.Key == "3"),
+            "Modern editor lost the character sequence.");
         AddButton_Click(this, new()); Check(!SaveControl.IsEnabled, "Empty recipient list must block save.");
-        AddRecipient_Click(this, new()); Check(rows.Count == 1 && SaveControl.IsEnabled, "Add recipient did not validate.");
+        AddSequenceKey("5"); Check(Sequences.rows.Count == 1 && SaveControl.IsEnabled, "Add recipient did not validate.");
         RemoveSelectedLibraryItem(); Check(standaloneDrafts.Count == 2, "Remove button failed.");
         BarLibraryMode.IsChecked = true;
         Check(selectedGroup is not null && groupColumnsEditor!.EntryCount == 2, "Groups must edit references from the common library.");
@@ -457,7 +454,7 @@ public partial class SetupWindow : W.Window
             {
                 while (window.refreshing) await Task.Delay(25);
                 window.ButtonList.SelectedItem = window.drafts.FirstOrDefault(b => b.Id == "invisibility") ?? window.drafts.FirstOrDefault();
-                if (window.rows.Count > 0) { window.rows[0].Key = "NumpadMultiply"; window.rows[0].Modifiers = 4; }
+                if (window.Sequences.rows.Count > 0) { window.Sequences.rows[0].Chord = "Alt+NumpadMultiply"; window.Sequences.ShowButtonKeys(); }
                 window.Settle(); window.Export(Path.Combine(destination, "01-button-editor.png"));
                 window.Width = 980; window.Height = 720; window.Settle(); window.Export(Path.Combine(destination, "03-compact.png"));
                 window.Width = 1200; window.Height = 920;
@@ -466,9 +463,8 @@ public partial class SetupWindow : W.Window
                 window.ShowGeneralSettings(false); window.Settle(); window.Export(Path.Combine(destination, "06-editor-light.png"));
                 window.StandaloneLibraryMode.IsChecked = true;
                 window.AddButton_Click(window, new()); window.NameField.Text = "Invisibility";
-                window.AddRecipient_Click(window, new()); window.AddRecipient_Click(window, new());
-                window.rows[0].Key = "6"; window.rows[0].Modifiers = 4;
-                window.rows[1].Target = window.rows[0].Target; window.rows[1].Key = "7"; window.rows[1].Modifiers = 3;
+                window.AddSequenceKey("Alt+6"); window.AddSequenceKey("Ctrl+Shift+7");
+                window.Sequences.rows[1].Target = window.Sequences.rows[0].Target;
                 window.Settle(); window.Export(Path.Combine(destination, "ordered-keys.png"));
                 window.DarkThemeChoice.IsChecked = true; window.Settle(); window.Export(Path.Combine(destination, "07-standalone-dark.png"));
                 window.LightThemeChoice.IsChecked = true; window.Settle(); window.Export(Path.Combine(destination, "08-standalone-light.png"));

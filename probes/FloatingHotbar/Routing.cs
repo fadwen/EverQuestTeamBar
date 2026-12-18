@@ -31,6 +31,8 @@ internal sealed record ClientBinding(string PersonaId, int ProcessId, long Start
 internal sealed record ClientFile(int Version, ClientBinding[] Clients, DetectedClient[]? Identities = null);
 internal sealed record RoutedTap(int ProcessId, string PersonaId, string Label, string Key, int Scan, int Modifiers = 0)
 {
+    internal string? GroupAction { get; init; }
+    internal string? TargetMember { get; init; }
     public int PauseAfterMilliseconds { get; init; }
     public TargetRequirement TargetRequirement { get; init; }
     public bool StopOnTargetChange { get; init; }
@@ -53,7 +55,7 @@ internal sealed record RoutingConflict(string ButtonId, string PersonaId, int[] 
 internal static class Routing
 {
     private static bool Equal(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-    private static string ClassKey(string? value) => string.Concat((value ?? "").Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+    internal static string ClassKey(string? value) => string.Concat((value ?? "").Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
     private static bool Id(string? value) => value is { Length: > 0 and <= 40 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
     private static void Check([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool value, string message) { if (!value) throw new InvalidDataException(message); }
     internal static int Scan(string key) => InputKeys.Scan(key);
@@ -85,7 +87,8 @@ internal static class Routing
                 Check(rule is not null, "A mapping needs a shortcut and recipient.");
                 Check(rule.PauseAfterMilliseconds is >= 0 and <= ActionSequenceSettings.MaxPauseAfterMilliseconds,
                     "Enter a pause from 0 to 600 seconds, with up to three decimal places.");
-                TeamBar.SpellOverlayKey.Parse(rule.Key); var selector = rule.Target;
+                if (TeamBar.MemberTarget.Name(rule.Key) is null) TeamBar.SpellOverlayKey.Parse(rule.Key);
+                var selector = rule.Target;
                 Check(selector is not null && (selector.CharacterId is not null || selector.Class is not null || selector.PersonaId is not null), "A mapping needs a target.");
                 Check(selector.CharacterId is null || characters.Contains(selector.CharacterId), "Unknown character in mapping.");
                 Check(selector.Class is null || selector.Class is { Length: > 0 and <= 24 }, "Invalid class in mapping.");
@@ -115,10 +118,12 @@ internal static class Routing
         // Equivalent selector rows are an intentional ordered key sequence.
         return matching.Select(entry =>
         {
-            var chord = TeamBar.SpellOverlayKey.Parse(entry.Rule.Key);
+            string? member = TeamBar.MemberTarget.Name(entry.Rule.Key);
+            var chord = member is null ? TeamBar.SpellOverlayKey.Parse(entry.Rule.Key) : null;
             return new RoutedTap(client.ProcessId, persona.Id, label,
-                TeamBar.SpellOverlayKey.Format(chord.Key, chord.Modifiers), chord.Scan, chord.Modifiers)
+                chord is null ? entry.Rule.Key : TeamBar.SpellOverlayKey.Format(chord.Key, chord.Modifiers), chord?.Scan ?? 0, chord?.Modifiers ?? 0)
             {
+                TargetMember = member,
                 PauseAfterMilliseconds = entry.Rule.PauseAfterMilliseconds,
                 TargetRequirement = button.TargetRequirement,
                 StopOnTargetChange = button.StopOnTargetChange,
@@ -126,7 +131,7 @@ internal static class Routing
             };
         }).ToArray();
     }
-    private static (ButtonRule Rule, int Index)[] WinningRules(TeamButton button, PersonaProfile persona)
+    internal static (ButtonRule Rule, int Index)[] WinningRules(TeamButton button, PersonaProfile persona)
     {
         var matching = button.Rules.Select((rule, index) => (Rule: rule, Index: index)).Where(entry =>
         {

@@ -25,6 +25,7 @@ internal static class SpellOverlayClickRules
             || current.Zone.Id != request.ZoneId || (rule.Target != SpellTargetKind.Either && target.RawType != (rule.Target == SpellTargetKind.Player ? 0 : 1)))
             throw new InvalidDataException("Target changed. Wait for the overlay to update, then click again.");
         var chord = SpellOverlayKey.Parse(rule.ClickKey);
-        return new(client.ProcessId, "spell-overlay", client.Character.Name, rule.ClickKey, chord.Scan, chord.Modifiers);
+        return new(client.ProcessId, "spell-overlay", client.Character.Name, rule.ClickKey, chord.Scan, chord.Modifiers)
+            { RepeatInterval = request.Repeat ? rule.RepeatInterval : null };
     }
 }

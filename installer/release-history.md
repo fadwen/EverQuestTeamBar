@@ -1,9 +1,24 @@
 # Team Bar release history
 
+## 0.1.0-beta.35
+
+- Choose Button view → Icon only on a watched spell to fit more spells in a column. Icons wrap to the available width. Green means active, red means missing, and a plain frame means unconfirmed. Hover for the time or status. Thanks to @fadwen for the design and implementation in PR #15.
+- Grouped spells count hidden effects in all views. With Show if missing off, a partial group now shows how many effects are active, such as “1 of 2 active.”
+- Each clickable spell now has its own Repeat every setting under When clicked. Set a range for a fresh random delay between repeats or enter the same value twice for a fixed delay. Existing spells keep the 1–2 second default. Hold to repeat and click again to stop.
+- Choose Follow me or Assist me from + Add button in Hot Keys or from a spell bar’s pencil picker. Each click runs the matching group command once from the active EQ character. Buttons share EQ hotbutton detection and overrides with Keyboard Shortcuts. A keyboard trigger is optional.
+- In either custom button editor, click + and choose Record key or Target group member. Select or type a name. Team Bar uses that recipient’s group order, skips the F-key if already targeted and confirms the player before continuing. If verification fails, that recipient stops. Group actions require a supported Live build, Spell Bar Data and standard F2–F6 group keys.
+- Under Settings → Keyboard Shortcuts → All follow sender, optionally turn on Return to previous target after Follow. Team Bar uses each recipient’s saved EQ Toggle Last Two Targets key only when it changed a target and the sender is still selected. Without a usable binding, Follow still runs. Restoration is off by default.
+- Floating buttons no longer take keyboard focus from EverQuest when they appear, return after being hidden, or switch in and out of always-on-top mode. Thanks to @fadwen for the fix in PR #17.
+
 ## 0.1.0-beta.34
 
-- Watched spells can use **Button view → Icon only**, which shows just the spell icon. A green frame means the spell is on the target (every part, for grouped spells), a red frame means it is missing, and a plain frame means Team Bar can’t confirm it, such as when the caster is unknown. Icon-only spells fit as many per row as the column allows, and their hover text adds the time left or the status. Clicking, holding to repeat and pencil-mode editing work as they do for Compact. Saved action buttons keep Compact and Spell list.
-- Grouped spells with Show missing off now say how many of their parts are active, such as “1 of 2 active”, in every button view, instead of counting only the parts that are shown.
+- In Settings → Keyboard Shortcuts, record All assist sender to have connected group members in the same zone assist the active EQ character. Team Bar uses each recipient’s F2–F6 group order, skips targeting if the sender is already selected and verifies the sender before pressing Assist. Requires a supported Live build and spell bar data.
+- The Assist grid shows each character’s saved hotbutton and key. Automatic detection looks for /assist on its own line and prefers a plain social. Keep its hotbar page active. EQ runs every line of a multi-line social. Assist has its own character and persona overrides, separate from Follow. Both commands show results in Keyboard Shortcuts without Windows notifications.
+- In Hot Keys → Buttons or the spell overlay’s pencil editor, check Any class to set a character default or expand a character to select individual personas. Click + to record each key. Checking a row alone leaves the current sequence active.
+- Personas show inherited keys and pauses in muted text. A persona override replaces the entire default sequence. The character header counts overrides when a default is set. Uncheck a persona to restore its default. Both editors offer only characters and personas for new keys. Existing class-wide keys keep working and can be moved or removed.
+- Click a key to record it again, adjust its pause, move it or remove it. Drag keys within a row to reorder them with their pauses. In the overlay, select Done to save edits or Add to bar to save a new button.
+- Spell overlays request a fresh redraw when a character window returns, the visible columns change, or Team Bar pins the overlay again.
+- With focus-based overlay pinning enabled, Team Bar waits until you close the system tray menu or its Window layouts submenu before changing which overlays stay on top.
 
 ## 0.1.0-beta.33
 

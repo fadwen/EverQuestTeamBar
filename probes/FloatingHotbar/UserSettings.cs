@@ -11,6 +11,7 @@ internal sealed record UserSettings
     public AppearanceTheme Theme { get; init; } = AppearanceTheme.Dark;
     public FloatingAppearance Floating { get; init; } = new();
     public bool SpellOverlaysLoaded { get; init; }
+    public bool RestoreAfterFollow { get; init; }
     public bool UnpinOverlaysWhenInactive { get; init; }
     public ShortcutBinding[] KeyboardBindings { get; init; } = [];
     public bool EnableScreenDetection { get; init; }
@@ -43,6 +44,7 @@ internal interface IUserSettingsStore
 
     void SaveFloating(FloatingAppearance appearance, FloatingAppearance expected);
     void SaveSpellOverlaysLoaded(bool loaded);
+    void SaveRestoreAfterFollow(bool enabled);
     void SaveUnpinOverlaysWhenInactive(bool enabled);
     ShortcutBinding[] UpdateKeyboardBindings(Func<ShortcutBinding[], ShortcutBinding[]> update);
     void SaveScreenDetection(bool enabled);
@@ -98,6 +100,7 @@ internal sealed class LocalUserSettingsStore(string path) : IUserSettingsStore
     }
     public void Save(UserSettings settings) => Update(latest => latest with { Theme = settings.Theme });
     public void SaveSpellOverlaysLoaded(bool loaded) => Update(latest => latest with { SpellOverlaysLoaded = loaded });
+    public void SaveRestoreAfterFollow(bool enabled) => Update(latest => latest with { RestoreAfterFollow = enabled });
     public void SaveUnpinOverlaysWhenInactive(bool enabled) => Update(latest => latest with { UnpinOverlaysWhenInactive = enabled });
     public ShortcutBinding[] UpdateKeyboardBindings(Func<ShortcutBinding[], ShortcutBinding[]> update)
     {
@@ -146,6 +149,7 @@ internal sealed class MemoryUserSettingsStore(UserSettings? initial = null) : IU
     public UserSettings Load() => value;
     public void Save(UserSettings settings) { LocalUserSettingsStore.Validate(settings); value = value with { Theme = settings.Theme }; }
     public void SaveSpellOverlaysLoaded(bool loaded) => value = value with { SpellOverlaysLoaded = loaded };
+    public void SaveRestoreAfterFollow(bool enabled) => value = value with { RestoreAfterFollow = enabled };
     public void SaveUnpinOverlaysWhenInactive(bool enabled) => value = value with { UnpinOverlaysWhenInactive = enabled };
     public ShortcutBinding[] UpdateKeyboardBindings(Func<ShortcutBinding[], ShortcutBinding[]> update)
     {

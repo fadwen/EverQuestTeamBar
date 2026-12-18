@@ -5,6 +5,10 @@
  WindowStartupLocation="CenterScreen" Background="{DynamicResource AppBackground}" Foreground="{DynamicResource Text}"
  FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True" Loaded="Updates_Loaded">
  <Window.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="/TeamBar;component/SequenceStyles.xaml"/>
+   </ResourceDictionary.MergedDictionaries>
   <local:ButtonIconPreviewConverter x:Key="LibraryIconPreview" Size="22"/>
   <local:ButtonIconPreviewConverter x:Key="EditorIconPreview" Size="28" EmptyGlyph="＋"/>
   <ControlTemplate x:Key="ScreenMapTile" TargetType="Button">
@@ -163,18 +167,6 @@
     <ControlTemplate.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="10"/><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/><Setter TargetName="Grip" Property="MinHeight" Value="0"/><Setter TargetName="Grip" Property="MinWidth" Value="24"/><Setter TargetName="Before" Property="Command" Value="ScrollBar.PageLeftCommand"/><Setter TargetName="After" Property="Command" Value="ScrollBar.PageRightCommand"/></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style x:Key="FloatingToggle" TargetType="CheckBox">
-   <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Cursor" Value="Hand"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
-    <StackPanel Orientation="Horizontal"><Border x:Name="Box" Width="19" Height="19" CornerRadius="5" Background="{DynamicResource Field}" BorderBrush="{DynamicResource CheckBorder}" BorderThickness="1" Margin="0,0,10,0">
-     <TextBlock x:Name="Tick" Text="✓" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource OnAccent}" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-    </Border><ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/></StackPanel>
-    <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
   <Style x:Key="LayoutSwitch" TargetType="CheckBox">
    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
    <Setter Property="Cursor" Value="Hand"/>
@@ -253,6 +245,10 @@
     <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/><Setter TargetName="Chevron" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="StepAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="9,4"/><Setter Property="Margin" Value="0,2,5,2"/>
+  </Style>
+  </ResourceDictionary>
  </Window.Resources>
  <DockPanel Background="{DynamicResource AppBackground}">
   <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource HeaderLine}" BorderThickness="0,0,0,1" Padding="26,16,26,12">
@@ -558,6 +554,12 @@
                Content="{Binding Icon, Converter={StaticResource EditorIconPreview}, Mode=OneWay}" ToolTip="Choose button icon" AutomationProperties.Name="Choose button icon"/>
        <TextBox x:Name="NameField" MaxLength="24" TextChanged="NameField_TextChanged" AutomationProperties.Name="Button name"/>
       </DockPanel>
+      <StackPanel Margin="0,12,0,0">
+      <TextBlock x:Name="ButtonConflictMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+      <TextBlock x:Name="GroupButtonHint" Style="{StaticResource Hint}" Visibility="Collapsed" Margin="0,0,0,10"/>
+      <local:ButtonSequenceEditor x:Name="Sequences"/>
+      <TextBlock x:Name="ButtonValidationMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+      </StackPanel>
       <CheckBox x:Name="FloatButton" Content="Show as a floating button" Foreground="{DynamicResource Text}" Checked="FloatButton_Changed" Unchecked="FloatButton_Changed" Margin="0,14,0,0">
        <CheckBox.Template><ControlTemplate TargetType="CheckBox"><StackPanel Orientation="Horizontal">
         <Border x:Name="Box" Width="20" Height="20" CornerRadius="5" BorderBrush="{DynamicResource Accent}" BorderThickness="1" Background="{DynamicResource Field}" Margin="0,0,9,0">
@@ -571,14 +573,12 @@
       <StackPanel x:Name="RecipientPanel">
       <TextBlock Text="Overlay display" Style="{StaticResource Hint}" Margin="0,12,0,5"/>
       <ComboBox x:Name="ButtonViewChoice" SelectionChanged="ButtonView_Changed" AutomationProperties.Name="Overlay display" MinHeight="32"><ComboBoxItem Content="Compact · three per row"/><ComboBoxItem Content="Spell list · full row"/></ComboBox>
-      <Expander Header="Auto-show for character or persona" Margin="0,10,0,8">
+      <Expander Foreground="{DynamicResource Text}" Header="Auto-show for character or persona" Margin="0,10,0,8">
        <StackPanel><TextBlock Text="No selections = always shown" Style="{StaticResource Hint}" Margin="0,4,0,6"/>
         <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ButtonVisibilityChoices"/></ScrollViewer>
        </StackPanel>
       </Expander>
-      <TextBlock Text="Send to" FontWeight="SemiBold" Margin="0,18,0,8"/>
-      <TextBlock Text="Each character's keypresses run in order. Add a pause after a keypress to wait before the next." ToolTip="Hold multiple modifiers for combinations such as Ctrl+Shift+H. Keys can be reused: E and Alt+E are different chords." Style="{StaticResource Hint}" Margin="0,0,0,10"/>
-      <StackPanel Margin="0,0,0,14">
+      <StackPanel x:Name="SequenceControls" Margin="0,0,0,14">
        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
         <TextBlock Text="Repeat every" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"
                    ToolTip="Hold the button to repeat every action in order. All action pauses are kept, then a fresh random wait is added within this range. Click again to stop. Loading or reconnecting never starts repeat."/>
@@ -606,36 +606,6 @@
        </StackPanel>
        </StackPanel></Border>
       </StackPanel>
-      <TextBlock x:Name="ButtonConflictMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-      <ItemsControl x:Name="RuleList" AllowDrop="True" PreviewMouseMove="Rule_MouseMove" PreviewMouseLeftButtonUp="Rule_MouseUp" DragOver="Rule_DragOver" Drop="Rule_Drop">
-       <ItemsControl.ItemTemplate><DataTemplate>
-        <Border x:Name="MappingRule" Background="{DynamicResource Field}" CornerRadius="7" Padding="8" Margin="0,0,0,9"><Border.Style><Style TargetType="Border">
-         <Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="1"/>
-         <Style.Triggers><DataTrigger Binding="{Binding HasConflict}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Error}"/><Setter Property="BorderThickness" Value="2"/></DataTrigger></Style.Triggers>
-        </Style></Border.Style>
-        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition Width="*"/><ColumnDefinition Width="34"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-         <TextBlock Text="⠿" FontSize="22" Foreground="{DynamicResource Muted}" Cursor="SizeAll" VerticalAlignment="Center" HorizontalAlignment="Center" PreviewMouseLeftButtonDown="RuleGrip_MouseDown" ToolTip="Drag to reorder this keypress"/>
-         <ComboBox IsSynchronizedWithCurrentItem="False" Grid.Column="1" ItemsSource="{Binding RecipientChoices, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding Target, Mode=TwoWay}" TextSearch.TextPath="Label" AutomationProperties.Name="Recipient">
-          <ComboBox.ItemTemplate><DataTemplate><StackPanel><TextBlock Text="{Binding Label}"/><TextBlock Text="{Binding Detail}" Foreground="{DynamicResource Muted}" FontSize="10" Margin="0,2,0,0"/></StackPanel></DataTemplate></ComboBox.ItemTemplate>
-         </ComboBox>
-         <Button Grid.Column="2" Content="×" Click="RemoveRule_Click" Style="{StaticResource Quiet}" FontSize="21" Padding="7,3" ToolTip="Remove keypress" AutomationProperties.Name="Remove recipient"/>
-         <Grid Grid.Row="1" Grid.Column="1" Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-          <StackPanel><TextBlock Text="Hold Key(s)" Style="{StaticResource Hint}" Margin="0,0,0,4"/><local:ModifierPicker Value="{Binding Modifiers, Mode=TwoWay}" AutomationProperties.Name="Modifiers to hold"/></StackPanel>
-          <StackPanel Grid.Column="2"><TextBlock Text="Click Key" Style="{StaticResource Hint}" Margin="0,0,0,4"/><ComboBox IsSynchronizedWithCurrentItem="False" ItemsSource="{Binding SupportedKeys, RelativeSource={RelativeSource AncestorType=Window}}" SelectedItem="{Binding Key, Mode=TwoWay}" FontSize="14" FontWeight="SemiBold" MaxDropDownHeight="320" IsTextSearchEnabled="True" AutomationProperties.Name="Key to send"/></StackPanel>
-         </Grid>
-         <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-          <TextBlock Text="Pause after" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-          <TextBox Text="{Binding PauseSeconds, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Width="74" MaxLength="12" AutomationProperties.Name="Pause after in seconds" ToolTip="Wait 0–600 seconds after this keypress. Use 0 for no pause."/>
-          <TextBlock Text="seconds" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="8,0,0,0"/>
-         </StackPanel>
-         <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ConflictMessage}" Foreground="{DynamicResource Error}" FontSize="11" TextWrapping="Wrap"><TextBlock.Style><Style TargetType="TextBlock">
-          <Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding HasConflict}" Value="True"><Setter Property="Visibility" Value="Visible"/><Setter Property="Margin" Value="0,8,0,0"/></DataTrigger></Style.Triggers>
-         </Style></TextBlock.Style></TextBlock>
-        </Grid></Border>
-       </DataTemplate></ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Button x:Name="AddRecipientControl" Content="＋  Add keypress" HorizontalAlignment="Left" Click="AddRecipient_Click" Style="{StaticResource Quiet}" Padding="0,6,10,6" ToolTip="Add another character or the next keypress for the same character."/>
-      <TextBlock x:Name="ButtonValidationMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
       </StackPanel>
      </StackPanel>
     </ScrollViewer>
@@ -832,106 +802,8 @@
      </DockPanel>
      <TextBlock Text="Choose Record, then press a key. You can include Ctrl, Alt, and Shift." Style="{StaticResource Hint}" Margin="0,4,0,12"/>
      <StackPanel x:Name="ShortcutRows"/>
-     <Border x:Name="FollowPanel" Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Line}"
-             BorderThickness="1" CornerRadius="10" Margin="0,10,0,4" Padding="16,12" AutomationProperties.Name="All follow sender">
-      <Border.Resources>
-       <Style x:Key="FollowHeading" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-        <Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
-       </Style>
-       <Style x:Key="FollowCaption" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-        <Setter Property="FontSize" Value="12"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,2,0,0"/>
-        <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
-       </Style>
-      </Border.Resources>
-      <StackPanel>
-       <StackPanel x:Name="FollowTrigger"/>
-       <DockPanel Margin="0,0,0,8">
-        <Button DockPanel.Dock="Right" Content="Refresh" Click="RefreshFollow_Click" Padding="12,4" MinHeight="28" FontSize="12"
-                ToolTip="Refresh detected characters and saved EQ bindings" AutomationProperties.Name="Refresh EQ bindings"/>
-        <TextBlock Text="Connected group members in the same zone follow the active character." Margin="0,0,8,0" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
-       </DockPanel>
-       <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource Surface}">
-        <StackPanel>
-         <Border Background="{DynamicResource ButtonSurface}" CornerRadius="5,5,0,0" Padding="12,8">
-          <Grid>
-           <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="1.05*"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.1*"/>
-           </Grid.ColumnDefinitions>
-           <TextBlock Text="Character" Style="{StaticResource FollowHeading}"/>
-           <TextBlock Grid.Column="1" Text="Hotbutton" Style="{StaticResource FollowHeading}"/>
-           <TextBlock Grid.Column="2" Text="Location" Style="{StaticResource FollowHeading}"/>
-           <TextBlock Grid.Column="3" Text="Keypress" Style="{StaticResource FollowHeading}"/>
-          </Grid>
-         </Border>
-         <ItemsControl x:Name="FollowDetections" AutomationProperties.Name="Follow hotbuttons by character">
-          <ItemsControl.ItemTemplate>
-           <DataTemplate>
-            <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource PanelLine}" Padding="12,7">
-             <Grid>
-              <Grid.ColumnDefinitions>
-               <ColumnDefinition Width="1.05*"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1.1*"/>
-              </Grid.ColumnDefinitions>
-              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-              <StackPanel Margin="0,0,8,0" VerticalAlignment="Center">
-               <TextBlock Text="{Binding Character}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-               <TextBlock Text="{Binding Class}" Style="{StaticResource FollowCaption}"/>
-              </StackPanel>
-              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,8,0">
-               <TextBlock Text="{Binding Name}" TextWrapping="Wrap"/>
-               <TextBlock Text="{Binding Caption}" Style="{StaticResource FollowCaption}"/>
-              </StackPanel>
-              <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
-               <TextBlock Text="{Binding Bar}" TextWrapping="Wrap"/>
-               <TextBlock Text="{Binding Position}" Style="{StaticResource FollowCaption}"/>
-              </StackPanel>
-              <StackPanel Grid.Column="3" VerticalAlignment="Center">
-               <Border x:Name="KeyCap" HorizontalAlignment="Left" CornerRadius="5" Padding="8,4" BorderThickness="1"
-                       Background="{DynamicResource KeySurface}" BorderBrush="{DynamicResource KeyBorder}">
-                <TextBlock Text="{Binding Key}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource KeyText}" TextWrapping="Wrap"/>
-               </Border>
-               <TextBlock x:Name="NoKey" Text="Unavailable" Foreground="{DynamicResource WarningText}" FontSize="13" Visibility="Collapsed"/>
-               <TextBlock Text="{Binding Source}" Style="{StaticResource FollowCaption}"/>
-              </StackPanel>
-              <TextBlock x:Name="Issue" Grid.Row="1" Grid.ColumnSpan="4" Text="{Binding Issue}" TextWrapping="Wrap"
-                         Foreground="{DynamicResource WarningText}" FontSize="12" Margin="0,6,0,0"/>
-             </Grid>
-            </Border>
-            <DataTemplate.Triggers>
-             <DataTrigger Binding="{Binding Key}" Value="{x:Null}">
-              <Setter TargetName="KeyCap" Property="Visibility" Value="Collapsed"/>
-              <Setter TargetName="NoKey" Property="Visibility" Value="Visible"/>
-             </DataTrigger>
-             <DataTrigger Binding="{Binding Issue}" Value="{x:Null}">
-              <Setter TargetName="Issue" Property="Visibility" Value="Collapsed"/>
-             </DataTrigger>
-            </DataTemplate.Triggers>
-           </DataTemplate>
-          </ItemsControl.ItemTemplate>
-         </ItemsControl>
-         <TextBlock Text="Connect a character in Hot Keys to check EQ bindings." TextWrapping="Wrap" Margin="12">
-          <TextBlock.Style>
-           <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers><DataTrigger Binding="{Binding HasItems, ElementName=FollowDetections}" Value="False">
-             <Setter Property="Visibility" Value="Visible"/>
-            </DataTrigger></Style.Triggers>
-           </Style>
-          </TextBlock.Style>
-         </TextBlock>
-        </StackPanel>
-       </Border>
-       <TextBlock x:Name="FollowShortcutStatus" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-       <Expander Header="How to set up Follow" Foreground="{DynamicResource Text}" Margin="0,12,0,8">
-        <TextBlock Text="Put /follow on its own line in an EQ social and bind a unique key to its hotbutton. Keep that hotbar page active. Team Bar prefers a plain /follow button. EQ runs every line of a multi-line social. Enable spell bar data and use F2–F6 for party targeting." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,4"/>
-       </Expander>
-       <Expander x:Name="FollowOverrides" Header="Manual overrides" Foreground="{DynamicResource Text}">
-        <StackPanel>
-         <TextBlock Text="Check Any class to record a default key. Expand a character to assign separate keys to individual personas. Click a key to change it or uncheck it to remove it." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,10"/>
-         <StackPanel x:Name="FollowKeyRows"/>
-        </StackPanel>
-       </Expander>
-      </StackPanel>
-     </Border>
+     <local:GroupShortcutPanel x:Name="FollowPanel"/>
+     <local:GroupShortcutPanel x:Name="AssistPanel"/>
     </StackPanel>
    </ScrollViewer>
   </Border>

@@ -5,7 +5,7 @@
  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
          BorderThickness="1" CornerRadius="7">
   <StackPanel>
-   <Grid Margin="7,5,12,5">
+   <Grid x:Name="Heading" Margin="7,5,12,5">
     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <ToggleButton x:Name="Expand" HorizontalContentAlignment="Stretch" Cursor="Hand"
                   Foreground="{DynamicResource Text}" MinHeight="34" Margin="0,0,10,0">
@@ -33,7 +33,7 @@
       <TextBlock x:Name="Summary" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center"/>
      </WrapPanel>
     </ToggleButton>
-    <ContentControl Grid.Column="1" x:Name="DefaultEditor" VerticalAlignment="Center"/>
+    <ContentControl Grid.Column="1" HorizontalContentAlignment="Stretch" x:Name="DefaultEditor" VerticalAlignment="Center"/>
    </Grid>
    <StackPanel x:Name="PersonaRows">
     <StackPanel.Style>

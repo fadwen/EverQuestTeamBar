@@ -74,8 +74,9 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
         var order = WindowOrder();
         var games = seats.Select(s => s.Source).ToHashSet();
         bool overlayTopmost = TeamBarApplication.OverlayTopmost;
+        // WinForms owns the stacking of temporary menus, including the tray's layout picker.
         var controls = order.Where(w => !games.Contains(w) && GameViewWindows.SameOwner(w, Environment.ProcessId) &&
-            Control.FromHandle(w) is not (GameViewTile or GameViewSwapButton or GameViewCaptionCover) && !GameViewSwapCover.IsCover(w) &&
+            Control.FromHandle(w) is not (GameViewTile or GameViewSwapButton or GameViewCaptionCover or ToolStripDropDown) && !GameViewSwapCover.IsCover(w) &&
             (overlayTopmost || !IsFloatingOverlay(w)) &&
             (controlFilter?.Invoke(w) ?? true)).ToArray();
         var foreground = foregroundWindow?.Invoke() ?? Native.GetForegroundWindow();

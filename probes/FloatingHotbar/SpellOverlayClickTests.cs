@@ -61,6 +61,32 @@ internal static class SpellOverlayClickTests
         string path = output + ".click-library.json";
         var bytes = SpellOverlayStore.Save(path, library, null);
         check(SpellOverlayStore.Load(path).Library.Overlays[0].Spells[0].ClickKey == "5", "spell click key persists with the watched spell");
+        check(!File.ReadAllText(path).Contains("repeatInterval") &&
+            SpellOverlayClickRules.Resolve(library, request with { Repeat = true }, [client], (_, _) => capture).RepeatInterval is null,
+            "Unchanged spell rows omit timing and use the scheduler default on long press.");
+        SpellOverlayLibrary Timed(RepeatInterval interval) =>
+            new(1, [definition with { Spells = [definition.Spells[0] with { RepeatInterval = interval }] }]);
+        foreach (var invalid in new RepeatInterval[] { new(999, 2000), new(5000, 3000), new(1000, 600001) })
+        {
+            bool rejected = false;
+            try { SpellOverlayStore.Validate(Timed(invalid)); }
+            catch (InvalidDataException) { rejected = true; }
+            check(rejected, "Reject invalid saved spell repeat interval " + invalid);
+        }
+        var range = new RepeatInterval(3250, 4500);
+        bytes = SpellOverlayStore.Save(path, Timed(range), bytes);
+        var saved = SpellOverlayStore.Load(path).Library;
+        var single = SpellOverlayClickRules.Resolve(saved, request, [client], (_, _) => capture);
+        var repeat = SpellOverlayClickRules.Resolve(saved, request with { Repeat = true }, [client], (_, _) => capture);
+        check(single.RepeatInterval is null && repeat == (single with { RepeatInterval = range }),
+            "Only the long press receives this spell’s saved range.");
+        int draws = 0;
+        var plan = new ScheduledTapSequence([repeat], interval => ++draws == 1 ? interval.MinimumMilliseconds : interval.MaximumMilliseconds);
+        check(plan.TakeReady(0).Length == 1, "The spell starts immediately.");
+        plan.Acknowledge(20);
+        check(plan.TakeReady(3269).Length == 0 && plan.TakeReady(3270).Length == 1, "The spell waits for its configured minimum after release.");
+        plan.Acknowledge(3300);
+        check(draws == 2 && plan.NextReadyAt == 7800, "A fresh spell delay can reach the configured maximum.");
         SpellOverlayStore.Save(path, new(1, [definition with { Spells = [definition.Spells[0] with { ClickKey = null }] }]), bytes);
         check(SpellOverlayStore.Load(path).Library.Overlays[0].Spells[0].ClickKey is null, "removing the mapping restores display-only behavior");
         FloatingWorkspace.TestSpellClicks(check, output);

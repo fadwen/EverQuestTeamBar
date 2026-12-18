@@ -12,6 +12,8 @@ internal sealed record SpellWatch(int SpellId, string Name, SpellTargetKind Targ
     SpellCasterKind Caster = SpellCasterKind.Mine, bool ShowMissing = true, int? IconId = null, bool ExpandTriggered = true,
     string[]? PersonaClasses = null, string? ClickKey = null, SpellAlternative[]? Alternatives = null, string? Alias = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RepeatInterval? RepeatInterval { get; init; }
     public OverlayButtonView View { get; init; } = OverlayButtonView.SpellList;
     [JsonIgnore] public string DisplayName => string.IsNullOrWhiteSpace(Alias) ? Name : Alias.Trim();
 }
@@ -36,11 +38,10 @@ internal sealed record WatchedSpellRow(int Priority, SpellWatch Rule, string Sta
     WatchedSpellRow[]? Children = null, string? CasterName = null, string? MatchedSpellName = null)
 {
     public int? DisplayPriority { get; init; }
-    // Required parts left out of Children because they are missing and the rule hides missing rows.
     public int HiddenParts { get; init; }
     public string Name => Rule.DisplayName;
     public bool Missing => State == "Missing" || Children?.Any(c => c.Missing) == true;
-    // Every required part is on the target, including parts hidden from Children.
+    // Parts hidden by Show missing still count, so a partly missing group is never applied.
     public bool Applied => Children is { } children ? HiddenParts == 0 && children.All(c => c.State == "Active") : State == "Active";
     public string Time => Children is { } children ? children.Any(c => c.Missing) ? $"{children.Count(c => c.Missing)} missing"
         : children.Any(c => c.State != "Active") ? "Check caster"
@@ -213,6 +214,7 @@ internal static class SpellOverlayStore
                         || classes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != classes.Length)
                     || !spells.Add((rule.SpellId, rule.Target))) throw new InvalidDataException("Choose valid spells and at least one class for persona-specific rules; avoid duplicate spell/target entries.");
                 if (rule.ClickKey is not null) SpellOverlayKey.Parse(rule.ClickKey);
+                ActionSequenceSettings.ValidateRepeatInterval(rule.RepeatInterval);
                 if (rule.Alias is { } alias && (alias.Length > 80 || alias.Any(char.IsControl)))
                     throw new InvalidDataException("Spell aliases may contain up to 80 characters on one line.");
                 if (rule.Alternatives is { } alternatives)

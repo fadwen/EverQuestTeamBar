@@ -15,6 +15,21 @@ public partial class PersonaKeyAccordion : C.UserControl
         set => Expand.IsChecked = value && Expand.IsEnabled;
     }
 
+    internal PersonaKeyAccordion(string character, int available, int assigned, bool hasDefault)
+    {
+        InitializeComponent();
+        CharacterName.Text = Character = character;
+        AutomationProperties.SetName(Expand, $"{character} personas");
+        Expand.IsEnabled = available > 0;
+        string noun = hasDefault ? "override" : "persona";
+        Summary.Text = assigned switch { 0 => "", 1 => $"1 {noun}", _ => $"{assigned} {noun}s" };
+        Heading.ColumnDefinitions[0].Width = W.GridLength.Auto;
+        Heading.ColumnDefinitions[0].MaxWidth = 185;
+        Heading.ColumnDefinitions[1].Width = new W.GridLength(1, W.GridUnitType.Star);
+        Expand.VerticalAlignment = W.VerticalAlignment.Top;
+        DefaultEditor.HorizontalAlignment = W.HorizontalAlignment.Right;
+    }
+
     internal PersonaKeyAccordion(string character, IEnumerable<string> personas,
         Func<string?, string?> assignedKey, Action<string?, C.Button, Action> record,
         Action<string?> clear, string fallback)

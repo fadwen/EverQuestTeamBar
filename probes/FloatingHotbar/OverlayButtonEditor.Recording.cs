@@ -6,50 +6,38 @@ namespace TeamBar;
 
 internal partial class OverlayButtonEditor
 {
-    private sealed class EditRow(ButtonRule rule)
-    {
-        internal TargetSelector Target = rule.Target;
-        internal string Chord = rule.Key;
-        internal string PauseSeconds = ActionSequenceSettings.FormatPauseSeconds(rule.PauseAfterMilliseconds);
-        internal C.Button Record = null!;
-    }
+    private sealed record RecordingTarget(C.Button Button, object? Original, Action<string> Save);
 
     private static readonly Dictionary<int, string> PhysicalKeys = InputKeys.Names.ToDictionary(InputKeys.Scan);
     private readonly HashSet<int> consumedKeys = [];
-    private EditRow? recording;
+    private RecordingTarget? recording;
     private nint editorHandle;
     private bool Recording => recording is not null;
 
-    private static void SetKeycaps(EditRow row)
+    private void BeginRecording(C.Button button, Action<string> save)
     {
-        row.Record.ToolTip = "Click, then press this recipient's shortcut";
-        if (row.Chord.Length == 0) { row.Record.Content = "Record shortcut"; return; }
-        var caps = new C.StackPanel { Orientation = C.Orientation.Horizontal };
-        foreach (string key in row.Chord.Split('+', StringSplitOptions.TrimEntries))
-        {
-            var cap = new C.Border { CornerRadius = new(3), Padding = new(4, 1, 4, 1), Margin = new(1, 0, 1, 0),
-                BorderThickness = new(1), Child = new C.TextBlock { Text = key, FontSize = 11 } };
-            cap.SetResourceReference(C.Border.BorderBrushProperty, "Edge");
-            caps.Children.Add(cap);
-        }
-        row.Record.Content = caps;
-        NameControl(row.Record, "Record shortcut · " + row.Chord);
-    }
-
-    private void BeginRecording(EditRow row)
-    {
-        bool cancel = recording == row;
+        bool cancel = recording?.Button == button;
         StopRecording();
         if (cancel) return;
-        recording = row; row.Record.Focus();
-        row.Record.Content = "Press shortcut…"; row.Record.ToolTip = "Click again to cancel recording";
-        row.Record.SetResourceReference(C.Control.BorderBrushProperty, "Accent");
+        Error("");
+        recording = new(button, button.Content, save);
+        button.IsVisibleChanged += RecordingVisibilityChanged;
+        button.Focus();
+        button.SetCurrentValue(C.ContentControl.ContentProperty, "Press key…");
+        button.BringIntoView();
     }
+
+    private void RecordingVisibilityChanged(object sender, System.Windows.DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is false) StopRecording();
+    }
+
     private void StopRecording()
     {
-        if (recording is not { } row) return;
-        recording = null; SetKeycaps(row);
-        row.Record.SetResourceReference(C.Control.BorderBrushProperty, "Line");
+        if (recording is not { } target) return;
+        recording = null;
+        target.Button.IsVisibleChanged -= RecordingVisibilityChanged;
+        target.Button.SetCurrentValue(C.ContentControl.ContentProperty, target.Original);
     }
 
     private void AttachRecorder(object? sender, EventArgs e)
@@ -90,8 +78,8 @@ internal partial class OverlayButtonEditor
         }
         int mask = (modifiers.HasFlag(I.ModifierKeys.Shift) ? 1 : 0) | (modifiers.HasFlag(I.ModifierKeys.Control) ? 2 : 0)
             | (modifiers.HasFlag(I.ModifierKeys.Alt) ? 4 : 0);
-        row.Chord = SpellOverlayKey.Format(name, mask);
         Error(""); StopRecording();
+        row.Save(SpellOverlayKey.Format(name, mask));
         return true;
     }
 }

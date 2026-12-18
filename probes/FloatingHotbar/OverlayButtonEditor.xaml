@@ -9,6 +9,7 @@
   <ResourceDictionary>
    <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="/TeamBar;component/SpellOverlayStyles.xaml"/>
+    <ResourceDictionary Source="/TeamBar;component/SequenceStyles.xaml"/>
    </ResourceDictionary.MergedDictionaries>
    <Style TargetType="Button">
     <Setter Property="Padding" Value="9,5"/><Setter Property="MinHeight" Value="28"/>
@@ -26,6 +27,13 @@
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
    </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Style>
+  <Style x:Key="StepAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="9,4"/><Setter Property="Margin" Value="0,2,5,2"/>
+  </Style>
    <Style TargetType="TextBox">
     <Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Background" Value="{DynamicResource Field}"/>
     <Setter Property="CaretBrush" Value="{DynamicResource Accent}"/><Setter Property="SelectionBrush" Value="{DynamicResource Accent}"/>
@@ -51,6 +59,8 @@
      <TextBlock x:Name="Heading" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
     </DockPanel>
    </DockPanel>
+   <ContentControl x:Name="Footer" DockPanel.Dock="Bottom" HorizontalContentAlignment="Stretch"
+                   Visibility="{Binding Visibility, ElementName=Body}"/>
    <TextBlock x:Name="ErrorMessage" DockPanel.Dock="Bottom" Margin="0,8,0,0" Visibility="Collapsed"
               Foreground="{DynamicResource Feedback}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
    <Grid>

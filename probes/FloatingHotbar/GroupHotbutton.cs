@@ -4,7 +4,7 @@ namespace TeamBar;
 
 // A discovery result is valid for one read only. Never persist an inferred key
 // across persona changes, hotbar edits, or different EQ installations.
-internal sealed record FollowHotbutton(string? Key, string Detail)
+internal sealed record GroupHotbutton(string? Key, string Detail)
 {
     internal sealed record Placement(int Bar, int Page, int Button, string Label, int Lines);
     internal Placement? Slot { get; private init; }
@@ -14,23 +14,46 @@ internal sealed record FollowHotbutton(string? Key, string Detail)
     // targeting the leader and pressing the hotbutton. Keep them out of status text.
     private string? SocialContent { get; init; }
 
-    internal static FollowHotbutton Find(DetectedClient client)
+    internal sealed record SavedBindings(string[] Character, string[] Settings, string? Problem = null)
+    {
+        internal string? LastTargetKey()
+        {
+            if (Problem is not null) return null;
+            var keys = EqKeyMap.Effective(Settings, EqKeyMap.Entries(Character));
+            foreach (var suffix in new[] { "1", "2" })
+            {
+                var matches = keys.Where(k => k.Name == "KEYMAPPING_TOGGLETWOTARGETS_" + suffix).ToArray();
+                if (matches is [{ Code: > 0 }] && keys.Count(k => k.Code == matches[0].Code) == 1 &&
+                    Decode(matches[0].Code) is string key) return key;
+            }
+            return null;
+        }
+
+        internal GroupHotbutton Find(GroupCommand command) => Problem is null
+            ? Resolve(command, Character, Settings) : new(null, Problem);
+    }
+
+    internal static GroupHotbutton Find(GroupCommand command, DetectedClient client) => Read(client).Find(command);
+
+    // One snapshot feeds both settings grids. Finish reading and close both files
+    // even when a particular command has no matching social.
+    internal static SavedBindings Read(DetectedClient client)
     {
         if (client.UserAssigned || client.ClientChannel != "Live" || client.Character.ClassId is < 1 or > 16 ||
-            string.IsNullOrWhiteSpace(client.ExecutablePath)) return new(null, "Connect a verified EQ character.");
+            string.IsNullOrWhiteSpace(client.ExecutablePath)) return new([], [], "Connect a verified EQ character.");
         try
         {
             string folder = Path.GetDirectoryName(client.ExecutablePath)!;
             var files = EqKeyMap.PersonaFiles(folder, client.Character).Take(2).ToArray();
-            if (files.Length != 1) return new(null, files.Length == 0
+            if (files.Length != 1) return new([], [], files.Length == 0
                 ? "No saved EQ file for this persona." : "Multiple servers match this persona. Set an override.");
-            return Resolve(File.ReadLines(files[0]), File.ReadLines(Path.Combine(folder, "eqclient.ini")));
+            return new(File.ReadAllLines(files[0]), File.ReadAllLines(Path.Combine(folder, "eqclient.ini")));
         }
-        catch (Exception e) when (GroupFollow.ReadFailure(e))
-        { return new(null, "Couldn’t read EQ’s saved hotbuttons or keys."); }
+        catch (Exception e) when (GroupCommandRunner.ReadFailure(e))
+        { return new([], [], "Couldn’t read EQ’s saved hotbuttons or keys."); }
     }
 
-    internal static FollowHotbutton Resolve(IEnumerable<string> character, IEnumerable<string> settings)
+    internal static GroupHotbutton Resolve(GroupCommand command, IEnumerable<string> character, IEnumerable<string> settings)
     {
         var socials = new Dictionary<int, List<string>>();
         var names = new Dictionary<int, string>();
@@ -58,13 +81,14 @@ internal sealed record FollowHotbutton(string? Key, string Detail)
                 if (bar is >= 1 and <= 11) slots.Add((bar, page, button, value));
             }
         }
-        var generic = socials.Where(s => s.Value.Contains("/follow", StringComparer.OrdinalIgnoreCase))
+        string slash = command.Slash;
+        var generic = socials.Where(s => s.Value.Contains(slash, StringComparer.OrdinalIgnoreCase))
             .ToDictionary(s => s.Key, s => s.Value);
-        if (generic.Count == 0) return new(null, "No saved social has /follow on a line by itself.");
+        if (generic.Count == 0) return new(null, $"No saved social has {slash} on a line by itself.");
         var keys = EqKeyMap.Effective(settings, persona);
-        var plain = new List<FollowHotbutton>();
-        var combined = new List<FollowHotbutton>();
-        var issues = new List<FollowHotbutton>();
+        var plain = new List<GroupHotbutton>();
+        var combined = new List<GroupHotbutton>();
+        var issues = new List<GroupHotbutton>();
         foreach (var slot in slots)
         {
             // EQ saves the zero-based social index in the E reference. Require a
@@ -73,14 +97,14 @@ internal sealed record FollowHotbutton(string? Key, string Detail)
             if (fields.Length < 5 || !fields[0].StartsWith('E') || !int.TryParse(fields[0].AsSpan(1), out int id) ||
                 !generic.TryGetValue(id, out var commands) || string.IsNullOrWhiteSpace(fields[4])) continue;
             string location = $"Hotbar {slot.Bar}, page {slot.Page}, button {slot.Button}";
-            FollowHotbutton Result(string? key, string detail) => new(key, detail)
+            GroupHotbutton Result(string? key, string detail) => new(key, detail)
             {
                 Slot = new(slot.Bar, slot.Page, slot.Button, fields[4].Trim(), commands.Count),
                 SocialName = names.GetValueOrDefault(id),
                 SocialContent = $"{id}\n{string.Join('\n', commands)}"
             };
             if (slots.Count(s => s.Bar == slot.Bar && s.Button == slot.Button) != 1)
-            { issues.Add(Result(null, $"Found /follow on {location}. Another page uses this slot.")); continue; }
+            { issues.Add(Result(null, $"Found {slash} on {location}. Another page uses this slot.")); continue; }
             string prefix = $"KEYMAPPING_HOT{slot.Bar}_{slot.Button}_";
             string? chord = null;
             foreach (int binding in new[] { 1, 2 })
@@ -94,22 +118,22 @@ internal sealed record FollowHotbutton(string? Key, string Detail)
             }
             if (chord is null)
             {
-                issues.Add(Result(null, $"Found /follow on {location}. Assign a unique keyboard shortcut to that slot in EQ."));
+                issues.Add(Result(null, $"Found {slash} on {location}. Assign a unique keyboard shortcut to that slot in EQ."));
                 continue;
             }
             bool single = commands.Count == 1;
-            string action = single ? "/follow" : "Runs the entire social, including /follow";
+            string action = single ? slash : $"Runs the entire social, including {slash}";
             (single ? plain : combined).Add(Result(chord, $"{chord} · {location} · {action}"));
         }
         var options = plain.Count > 0 ? plain : combined;
         return options.Count switch
         {
-            0 when issues.Count == 0 => new(null, "Found a /follow social. Place it on a hotbar in EQ.")
+            0 when issues.Count == 0 => new(null, $"Found a {slash} social. Place it on a hotbar in EQ.")
                 { SocialName = generic.Count == 1 ? names.GetValueOrDefault(generic.Keys.Single()) : null },
             0 when issues.Count == 1 => issues[0],
             0 => new(null, string.Join(" ", issues.Select(i => i.Detail))),
             1 => options[0],
-            _ => new(null, "Multiple bound /follow buttons. Set an override.")
+            _ => new(null, $"Multiple bound {slash} buttons. Set an override.")
         };
     }
 

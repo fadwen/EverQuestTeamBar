@@ -107,6 +107,10 @@ public partial class SpellOverlayManagerWindow
         foreach (var group in groups)
         {
             var members = group.Members; var visible = group.Visible;
+            // Restoring one EQ client can change the host or expose a sibling
+            // whose own state did not change. Refresh the whole affected group.
+            if (visible.Any(d => !floating[d.Id].IsVisible) || group.Hidden.Any(d => floating[d.Id].IsVisible))
+                foreach (var bar in visible) floating[bar.Id].QueueSurfaceRepaint();
             foreach (var hidden in group.Hidden) { floating[hidden.Id].ClearColumnPlacement(); floating[hidden.Id].Place(hidden, null); }
             if (visible.Length == 0) { if(members[0].ColumnGroup is {} absent) editingContainers.Remove(absent); continue; }
             if (members[0].ColumnGroup is null) { floating[members[0].Id].ClearColumnPlacement(); floating[members[0].Id].Place(members[0], frames[members[0].Id]); continue; }

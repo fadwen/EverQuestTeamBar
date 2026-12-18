@@ -71,8 +71,8 @@ public partial class SetupWindow
             && BarLibraryMode.Template.FindName("ActiveLine", BarLibraryMode) is C.Border { Visibility: W.Visibility.Collapsed }, "Only the active library tab has an accent underline.");
         Shot("buttons-seven-dark-240x455");
         check(FindName("SimpleMode") is null && FindName("AdvancedMode") is null && FindName("StandaloneVisibility") is null
-            && FindName("PreviewList") is null && choices.Any(c => c.Target.Class is not null && c.Target.CharacterId is null)
-            && RuleList.IsEnabled, "One button editor exposes class recipients without mode, visibility, or send-preview sections.");
+            && FindName("PreviewList") is null && Sequences.choices.All(c => c.Target.PersonaId is not null || c.Target.CharacterId is not null)
+            && Sequences.RuleList.IsEnabled, "One button editor offers character and persona recipients without mode, visibility, or send-preview sections.");
         RenderSettings(Path.Combine(folder, "button-editor-dark.png"));
         ThemePalette.Apply(Resources, AppearanceTheme.Light); Shot("buttons-seven-light-240x455"); ThemePalette.Apply(Resources, AppearanceTheme.Dark);
 

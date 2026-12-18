@@ -65,7 +65,7 @@ public partial class SetupWindow
         {
             selected = null; selectedGroup = null;
             team = TeamEditing.Load(profilePath); savedBytes = File.ReadAllBytes(profilePath);
-            drafts.Clear(); standaloneDrafts.Clear(); groupDrafts.Clear(); rows.Clear(); choices.Clear(); clients.Clear(); assignedClients = [];
+            drafts.Clear(); standaloneDrafts.Clear(); groupDrafts.Clear(); Sequences.ClearButton(); clients.Clear(); assignedClients = [];
             foreach (var button in team.Buttons) drafts.Add(new(button));
             foreach (var group in team.Groups ?? []) groupDrafts.Add(group);
             LoadStandaloneLibrary(); changed = libraryChanged = false;

@@ -22,8 +22,10 @@ public partial class SetupWindow
         var originalRepeat = original.RepeatInterval;
         try
         {
+            Sequences.ShowButtonKeys(); Settle();
+            Children(Sequences.RuleList).OfType<InlineSequenceRow>().Single(v => v.Actions.Contains(Sequences.rows[0])).Edit(Sequences.rows[0]);
             Settle();
-            var pause = Children(RuleList).OfType<C.TextBox>().First(c =>
+            var pause = Children(Sequences.RuleList).OfType<C.TextBox>().First(c => c.IsVisible &&
                 W.Automation.AutomationProperties.GetName(c) == "Pause after in seconds");
             pause.Text = "5"; Settle();
             SequenceTargetRequirement.SelectedIndex = (int)TargetRequirement.Detrimental;
@@ -37,7 +39,7 @@ public partial class SetupWindow
             check(RepeatMinimumSeconds.IsEnabled && RepeatMaximumSeconds.IsEnabled
                 && RepeatMinimumSeconds.Text == "1" && RepeatMaximumSeconds.Text == "2" && original.RepeatInterval is null,
                 "Existing buttons expose the editable one-to-two-second hold-to-repeat default without changing saved defaults.");
-            AddRow(rows[0].Target, "Alt+2", 4000); CaptureRules(); MarkChanged();
+            Sequences.AddRow(Sequences.rows[0].Target, "Alt+2", 4000); CaptureRules(); MarkChanged();
             check(original.Rules[0].PauseAfterMilliseconds == 5000 && original.Rules[^1].PauseAfterMilliseconds == 4000
                 && original.TargetRequirement == TargetRequirement.Detrimental && original.StopOnTargetChange
                 && original.RepeatInterval is null && RepeatMinimumSeconds.IsEnabled && SaveControl.IsEnabled,
@@ -72,13 +74,13 @@ public partial class SetupWindow
             RepeatMinimumSeconds.Text = ActionSequenceSettings.FormatPauseSeconds(1250);
             RepeatMaximumSeconds.Text = ActionSequenceSettings.FormatPauseSeconds(2250); Settle();
             SaveStandalone(); LoadButton(); Settle();
-            check(rows[0].PauseAfterMilliseconds == 5250 && rows[^1].PauseAfterMilliseconds == 4000
+            check(Sequences.rows[0].PauseAfterMilliseconds == 5250 && Sequences.rows[^1].PauseAfterMilliseconds == 4000
                 && SequenceTargetRequirement.SelectedIndex == (int)TargetRequirement.Detrimental
                 && StopSequenceOnTargetChange.IsChecked == true
                 && selected!.RepeatInterval == new RepeatInterval(1250, 2250),
                 "Reloading keeps fractional pauses, repeat bounds and both target controls without starting input.");
 
-            var last = rows[^1]; MoveRule(last, 0);
+            var last = Sequences.rows[^1]; Sequences.MoveRule(last, 0);
             check(original.Rules[0].Key == "Alt+2" && original.Rules[0].PauseAfterMilliseconds == 4000,
                 "Reordering a keypress carries its pause with it.");
             SaveStandalone();

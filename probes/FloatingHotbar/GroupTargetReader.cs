@@ -1,21 +1,21 @@
 namespace TeamBar;
 
 internal sealed record PartyMember(string Name, uint SpawnId);
-internal sealed record FollowSnapshot(ObservedZone Zone, PartyMember Self, PartyMember[] Members, ObservedTarget? Target)
+internal sealed record GroupSnapshot(ObservedZone Zone, PartyMember Self, PartyMember[] Members, ObservedTarget? Target)
 {
     internal int Slot(PartyMember leader) => Array.IndexOf(Members, leader) + 1;
     internal bool Targets(PartyMember leader) => Target is { RawType: 0 } player &&
         player.SpawnId == leader.SpawnId && player.Name == leader.Name;
 }
 
-internal static class GroupFollowReader
+internal static class GroupTargetReader
 {
     // Only this Live build has validated group/member layouts. Resolve spawn,
     // player, zone and target fields with the ordinary target reader.
     internal const string SupportedHash = "ff93933b39a37643d39c8a4f79a01c87298591456586b12fba8e30947ec1cd43";
     private const ulong GroupField = 0x2ef8, GroupTable = 0x94aa08, MemberTable = 0x94a9d0;
 
-    internal static FollowSnapshot Capture(DetectedClient expected)
+    internal static GroupSnapshot Capture(DetectedClient expected)
     {
         if (expected.UserAssigned || expected.ClientChannel != "Live" || expected.BuildSha256 != SupportedHash)
             throw new InvalidDataException("Group reading requires a verified, supported Live character.");
@@ -44,7 +44,7 @@ internal static class GroupFollowReader
         return snapshot;
     }
 
-    internal static FollowSnapshot Decode(ObservedSurfaceReader reader, TargetMemoryLayout layout,
+    internal static GroupSnapshot Decode(ObservedSurfaceReader reader, TargetMemoryLayout layout,
         ulong group, ulong player, TargetState state)
     {
         // Slot zero is self on every client. EQ compacts occupied rows in the
@@ -88,7 +88,7 @@ internal static class GroupFollowReader
     {
         string folder = Path.GetDirectoryName(client.ExecutablePath!)!;
         string[] settings = File.ReadAllLines(Path.Combine(folder, "eqclient.ini"));
-        // A manual Follow override can be used with ambiguous server names.
+        // A manual hotbutton override can be used with ambiguous server names.
         // Only allow the targeting key if every possible persona file agrees.
         string? key = null;
         foreach (string path in EqKeyMap.PersonaFiles(folder, client.Character))

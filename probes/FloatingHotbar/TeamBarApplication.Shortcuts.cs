@@ -11,8 +11,8 @@ internal sealed partial class TeamBarApplication
 
     internal void SetKeyboardBindings(ShortcutBinding[] bindings)
     {
-        followKeys = bindings.Where(b => KeyboardShortcuts.IsFollowKey(b.Action)).ToArray();
-        bindings = bindings.Where(b => !KeyboardShortcuts.IsFollowKey(b.Action)).ToArray();
+        groupKeys = bindings.Where(b => GroupCommand.IsOverride(b.Action)).ToArray();
+        bindings = bindings.Where(b => !GroupCommand.IsOverride(b.Action)).ToArray();
         if (shortcutListener is null && bindings.Length == 0) return;
         shortcutListener ??= new(application.Dispatcher, CanUseShortcut, RunShortcut);
         shortcutListener.Configure(bindings);
@@ -32,7 +32,7 @@ internal sealed partial class TeamBarApplication
         if (!keyboardShortcutsEnabled) return false;
         if (binding.Action == KeyboardShortcuts.Buttons) return true;
         if (binding.Action == KeyboardShortcuts.Overlays) return GameDataAccess.IsEnabled(MemoryFeature.SpellBarData);
-        if (binding.Action == KeyboardShortcuts.FollowSender)
+        if (GroupCommand.FromTrigger(binding.Action) != null)
             return !teamBarActive;
         return buttonShortcutsEnabled && session is { Ready: true } &&
             binding.Action.StartsWith(session.ShortcutProfilePrefix, StringComparison.Ordinal);
@@ -62,8 +62,8 @@ internal sealed partial class TeamBarApplication
                 if (SpellOverlayManagerWindow.CurrentManager is { } manager) manager.ToggleFromKeyboard();
                 else SpellOverlayManagerWindow.Open(restore: true);
             }
-            else if (binding.Action == KeyboardShortcuts.FollowSender)
-                FollowShortcut(Native.GetForegroundWindow());
+            else if (GroupCommand.FromTrigger(binding.Action) is { } command)
+                GroupShortcut(command, Native.GetForegroundWindow());
             else if (AppInputSession.Current is { } session)
                 UpdateInputStatus(session.RunButtonShortcut(binding.Action), session.Profile);
         }

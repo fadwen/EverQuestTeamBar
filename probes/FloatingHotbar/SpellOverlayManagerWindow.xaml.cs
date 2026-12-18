@@ -174,7 +174,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         ResetPickerForBar();
         if (!string.Equals(previousCharacter, selected!.Character, StringComparison.OrdinalIgnoreCase)) _ = RefreshEditorCatalog();
     }
-    private void RefreshRules(int index = 0)
+    private void RefreshRules(int index = 0, bool preserveRepeatInput = false)
     {
         string section = (WatchList.SelectedItem as SpellWatchChoice)?.Section ?? "NPC";
         refreshingRules = true;
@@ -193,15 +193,15 @@ public partial class SpellOverlayManagerWindow : W.Window
         SelectRule(selected?.Spells.Length > 0 ? Math.Clamp(index, 0, selected.Spells.Length - 1) : -1, section);
         refreshingRules = false;
         NoSpells.Visibility = selected?.Spells.Length > 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
-        LoadRule();
+        LoadRule(preserveRepeatInput);
     }
     private void Watch_Changed(object sender, C.SelectionChangedEventArgs e)
     {
-        if (!initialized) return;
+        if (!initialized || refreshingRules) return;
         LoadRule();
-        if (!refreshingRules && !loading && CurrentRuleIndex >= 0) ShowConfigure();
+        if (!loading && CurrentRuleIndex >= 0) ShowConfigure();
     }
-    private void LoadRule()
+    private void LoadRule(bool preserveRepeatInput = false)
     {
         bool previous = loading; loading = true;
         var rule = (WatchList.SelectedItem as SpellWatchChoice)?.Rule;
@@ -223,7 +223,17 @@ public partial class SpellOverlayManagerWindow : W.Window
         ClickKeyChoice.SelectedIndex = clickKey is null ? 0 : Array.IndexOf(InputKeys.Names, clickKey.Key) + 1;
         ClickModifierChoice.IsEnabled = clickKey is not null;
         ClickModifierChoice.Value = clickKey?.Modifiers ?? 0;
-        ClickKeyHint.Text = $"One tap to {selected?.Character ?? "this character"}. Match the key to your in-game hotbar. Grouped effects use the parent spell’s key. Unlocking allows dragging without casting.";
+        SpellRepeatPanel.Visibility = clickKey is null ? W.Visibility.Collapsed : W.Visibility.Visible;
+        if (!preserveRepeatInput)
+        {
+            var interval = rule?.RepeatInterval ?? ActionSequenceSettings.DefaultRepeatInterval;
+            SpellRepeatMinimum.Text = ActionSequenceSettings.FormatPauseSeconds(interval.MinimumMilliseconds);
+            SpellRepeatMaximum.Text = ActionSequenceSettings.FormatPauseSeconds(interval.MaximumMilliseconds);
+            SpellRepeatError.Visibility = W.Visibility.Collapsed;
+        }
+        ClickKeyHint.Text = clickKey is null
+            ? "Choose a key that matches your in-game hotbar to enable clicks and repeats."
+            : $"Click once to send the key to {selected?.Character ?? "this character"}. Hold to repeat with a fresh delay in this range. Click again to stop. Grouped effects use the parent spell’s key and timing.";
         var plan = rule is { ExpandTriggered: true } ? spellCatalog?.Resolve(rule.SpellId) : null;
         TriggeredHint.Text = rule?.Alternatives is { Length: > 0 } ? rule.ExpandTriggered
             ? "For cast-together spells, all required effects must be present for that option to count."
@@ -268,6 +278,28 @@ public partial class SpellOverlayManagerWindow : W.Window
             client?.Character.Name ?? selected?.Character ?? "", [], PersonaClass: persona);
         expandedBarSettings.Add(definition.Id);
         definitions.Add(definition); OverlayList.SelectedItem = definition; Dirty();
+    }
+    private void SpellRepeat_Changed(object sender, C.TextChangedEventArgs e)
+    {
+        if (!initialized || loading || selected is null || CurrentRuleIndex < 0) return;
+        int index = CurrentRuleIndex;
+        var rule = selected.Spells[index];
+        if (rule.ClickKey is null) return;
+        RepeatInterval interval;
+        try { interval = ActionSequenceSettings.ParseRepeatInterval(SpellRepeatMinimum.Text, SpellRepeatMaximum.Text); }
+        catch (InvalidDataException error)
+        {
+            SpellRepeatError.Text = "Range not saved. " + error.Message;
+            SpellRepeatError.Visibility = W.Visibility.Visible;
+            return;
+        }
+        SpellRepeatError.Visibility = W.Visibility.Collapsed;
+        if (interval == (rule.RepeatInterval ?? ActionSequenceSettings.DefaultRepeatInterval)) return;
+        var rules = selected.Spells.ToArray();
+        rules[index] = rule with { RepeatInterval = interval == ActionSequenceSettings.DefaultRepeatInterval ? null : interval };
+        Replace(selected with { Spells = rules });
+        // Update both section choices without reformatting a decimal while it is being typed.
+        RefreshRules(index, preserveRepeatInput: true);
     }
     private void ClickKey_Changed(object sender, W.RoutedEventArgs e)
     {

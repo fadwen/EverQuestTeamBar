@@ -19,6 +19,7 @@ internal sealed partial class SpellOverlayWindow
                 await TestRepeatFeedback(Check, output + ".held.png");
                 await TestRepeatFeedback((ok, why) => Check(ok, "Inline mixed view: " + why), output + ".inline-held.png", inline: true);
                 await TestIconOnlyInteraction((ok, why) => Check(ok, "Icon only: " + why));
+                RenderIconOnlyPreview(output + ".icons.png", Check);
             }
             catch (Exception error) { failure = error; }
             finally { window.Close(); app.Shutdown(); }

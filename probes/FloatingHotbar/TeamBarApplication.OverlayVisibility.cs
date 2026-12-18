@@ -29,7 +29,15 @@ internal sealed partial class TeamBarApplication
         RefreshOverlayTopmost();
     }
 
-    private bool ShouldPinOverlays() => !unpinOverlaysWhenInactive || IsOverlayForeground(overlayForegroundWindow());
+    private bool ShouldPinOverlays()
+    {
+        if (!unpinOverlaysWhenInactive) return true;
+        // The shell and the tray icon can trade foreground ownership while a
+        // popup is tracking input. Reordering windows then can dismiss the menu.
+        // Use the last applied state for both the timer and layout callers until
+        // the root menu closes, including while its submenus have focus.
+        return menu.Visible ? overlaysTopmost : IsOverlayForeground(overlayForegroundWindow());
+    }
 
     private static bool IsOverlayForeground(nint window)
     {
