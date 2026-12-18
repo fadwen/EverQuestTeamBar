@@ -9,7 +9,8 @@ public partial class SpellOverlayManagerWindow
 {
     private bool refreshingRules;
     private int CurrentRuleIndex => (WatchList.SelectedItem as SpellWatchChoice)?.Index ?? -1;
-    private static bool InSection(SpellWatch rule, SpellTargetKind section) => rule.Target == section || rule.Target == SpellTargetKind.Either;
+    private static bool InSection(SpellWatch rule, SpellTargetKind section) => section == SpellTargetKind.Cooldown
+        ? rule.TimerOnly : rule.Target == section || section != SpellTargetKind.AlternateAbility && rule.Target == SpellTargetKind.Either;
     private void SelectRule(int index, string? section = null)
     {
         var choices = WatchList.Items.OfType<SpellWatchChoice>().Where(c => c.Index == index).ToArray();
@@ -33,7 +34,7 @@ public partial class SpellOverlayManagerWindow
     private bool MoveRule(SpellWatchChoice source, SpellWatchChoice target, bool after)
     {
         if (!CurrentChoice(source) || !CurrentChoice(target) || source.Section != target.Section || source.Index == target.Index) return false;
-        var kind = source.Section == "Player" ? SpellTargetKind.Player : SpellTargetKind.Npc;
+        var kind = source.Rule.TimerOnly ? SpellTargetKind.Cooldown : source.Section == "Player" ? SpellTargetKind.Player : SpellTargetKind.Npc;
         var indices = selected!.Spells.Select((r, i) => (r, i)).Where(e => InSection(e.r, kind)).Select(e => e.i).ToArray();
         var ordered = indices.Select(i => selected.Spells[i]).ToList();
         int from = Array.IndexOf(indices, source.Index), to = Array.IndexOf(indices, target.Index) + (after ? 1 : 0);
@@ -112,11 +113,17 @@ public partial class SpellOverlayManagerWindow
             if (FindScroll(M.VisualTreeHelper.GetChild(root, i)) is { } found) return found;
         return null;
     }
-    private sealed class DropLine(W.UIElement element, bool after, M.Brush brush) : System.Windows.Documents.Adorner(element)
+    private sealed class DropLine(W.UIElement element, bool after, M.Brush brush, bool vertical = false) : System.Windows.Documents.Adorner(element)
     {
         protected override void OnRender(M.DrawingContext context)
         {
             IsHitTestVisible = false;
+            if (vertical)
+            {
+                double x = after ? AdornedElement.RenderSize.Width - 1 : 1;
+                context.DrawLine(new(brush, 3), new(x, 0), new(x, AdornedElement.RenderSize.Height));
+                return;
+            }
             double y = after ? AdornedElement.RenderSize.Height - 1 : 1;
             context.DrawLine(new(brush, 2), new(0, y), new(AdornedElement.RenderSize.Width, y));
         }

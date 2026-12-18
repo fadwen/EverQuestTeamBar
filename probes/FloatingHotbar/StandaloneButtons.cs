@@ -10,6 +10,8 @@ internal sealed record StandaloneButton(int Version, string Id, string Label, Ch
     internal TeamBar.GroupCommand? Preset => GroupAction is null ? null : TeamBar.GroupCommand.FromTrigger(GroupAction)
         ?? throw new InvalidDataException("Unknown group action.");
     public TeamBar.OverlayButtonView View { get; init; } = TeamBar.OverlayButtonView.Compact;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TeamBar.SpellAlternative? TrackedEffect { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public TargetRequirement TargetRequirement { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -58,6 +60,8 @@ internal static class StandaloneButtons
     }
     internal static void Validate(StandaloneButton value)
     {
+        if (value.TrackedEffect is { } effect && (effect.SpellId is <1 or >1000000 || string.IsNullOrWhiteSpace(effect.Name) || effect.Name.Length>255))
+            throw new InvalidDataException("Choose a valid effect to track.");
         if (value.View is not (TeamBar.OverlayButtonView.Compact or TeamBar.OverlayButtonView.SpellList)) throw new InvalidDataException("Choose compact or spell list button view.");
         if (value.Version != 1 || value.ShowFor is null || value.ShowFor.Length > 32) throw new InvalidDataException("Invalid standalone button visibility.");
         if (value.Preset is not null && (value.Rules is not { Length: 0 } || value.RepeatInterval is not null ||
@@ -69,6 +73,7 @@ internal static class StandaloneButtons
         foreach (var selector in value.ShowFor)
         {
             if (selector is null || !selectors.Add(TeamEditing.SelectorKey(selector))) throw new InvalidDataException("Remove duplicate visibility conditions.");
+            if (selector.Audience is not null) throw new InvalidDataException("Team recipients cannot be used as visibility conditions.");
             if (selector.PersonaId is not null)
             {
                 var persona = value.Personas.SingleOrDefault(p => string.Equals(p.Id, selector.PersonaId, StringComparison.OrdinalIgnoreCase));

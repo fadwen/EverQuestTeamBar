@@ -22,6 +22,11 @@ public partial class SetupWindow : W.Window
     private ButtonDraft? selected;
     private byte[]? savedBytes;
     private Func<string, Task<bool>> clearHotkeys = AppInputSession.Clear;
+    private bool CanConnectHotkeys { get; set; }
+    private readonly HashSet<string> pendingFloatingButtons = [];
+    private bool floatingConnectionPending, teamSelectionChanged, restoreFloatingPending, cancelFloatingStart;
+    private bool HasFloatingControls => standaloneDrafts.Any(d => d.Floating) || groupDrafts.Any(g => g.Buttons.Length != 0);
+    private Func<Task> connectHotkeys;
     private bool HasButtonDrafts => groupDrafts.Count > 0 || standaloneDrafts.Count > 0;
 
     internal SetupWindow(string profile, string controller, Func<Discovery>? discovery = null, bool reviewOnly = false,
@@ -29,6 +34,7 @@ public partial class SetupWindow : W.Window
         Func<GameSession, bool>? requiresWindowedMode = null)
     {
         profilePath = Path.GetFullPath(profile); controllerPath = Path.GetFullPath(controller);
+        connectHotkeys = OpenBar;
         discover = discovery ?? ScanClients; review = reviewOnly;
         layoutWindows = windowProvider is null ? ClientSessions.ListWindows : () => ClientSessions.LiveWindows(windowProvider());
         layoutRoster = discover;
@@ -42,9 +48,10 @@ public partial class SetupWindow : W.Window
         foreach (var group in team.Groups ?? []) groupDrafts.Add(group);
         LoadStandaloneLibrary();
         InitializeComponent();
+        KeyRecorder = new(this);
         Sequences.Changed += () => { if (!loading) { CaptureRules(); MarkChanged(); } };
-        Sequences.RecordKey += (button, save) => BeginKeyRecording(button, save);
-        Sequences.CancelRecording += () => { if (shortcutRecording is { Choice: null }) StopShortcutRecording(); };
+        Sequences.RecordKey += (button, save) => KeyRecorder.Start(button, save);
+        Sequences.CancelRecording += () => { if (KeyRecorder.Current is { } active && Sequences.IsAncestorOf(active.Button)) KeyRecorder.Stop(); };
         Sequences.ReportError += message => Status(message, true);
         InitializeInlineEditor();
         Icon = AppBranding.WindowIcon;
@@ -85,9 +92,8 @@ public partial class SetupWindow : W.Window
     private void MarkChanged()
     {
         if (IsStandalone && selected is not null) selected.Dirty = true; else changed = true;
-        SaveState.Text = review ? "REVIEW COPY · Changes are not saved" : "Saving changes…";
         ScheduleAutoSave();
-        SaveState.SetResourceReference(C.TextBlock.ForegroundProperty, "Unsaved"); UpdatePreview();
+        UpdatePreview();
     }
     private TeamDefinition CurrentTeam() => team with { Buttons = [], Groups = groupDrafts.Count == 0 ? null : groupDrafts.ToArray() };
     private DetectedClient[] SelectedClients() => clients.Where(c => c.Included).Select(c => c.Client).ToArray();
@@ -99,7 +105,7 @@ public partial class SetupWindow : W.Window
     private void LoadButton()
     {
         if (!initialized) return;
-        if (shortcutRecording is { Choice: null }) StopShortcutRecording();
+        if (KeyRecorder.Current is { } active && Sequences.IsAncestorOf(active.Button)) KeyRecorder.Stop();
         UpdateLibraryControls();
         if (!IsStandalone) { LoadGroupEditor(); UpdatePreview(); return; }
         if (selected is null) { UpdatePreview(); return; }
@@ -126,7 +132,7 @@ public partial class SetupWindow : W.Window
         if (refreshing) return; refreshing = true;
         if (!background)
         {
-            ApplyControl.IsEnabled = SaveControl.IsEnabled = false;
+            CanConnectHotkeys = SaveControl.IsEnabled = false;
             Status("Finding your characters…");
         }
         bool updateControls = !background;
@@ -151,12 +157,12 @@ public partial class SetupWindow : W.Window
             NoClients.Visibility = clients.Count == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
             Status(scan.Errors.Length > 0 ? string.Join(" ", scan.Errors.Distinct())
                 : scan.Clients.Any(c => c.UserAssigned) ? "Using your assignments. Assign again before clicking after character or persona switches."
-                : "Edits save automatically. Connect hot keys when you want to show your floating buttons.", scan.Errors.Length > 0);
+                : "", scan.Errors.Length > 0);
             LoadButton();
             if (PlacementView.Visibility == W.Visibility.Visible) LoadPlacement();
         }
         catch (Exception error) { if (!closed) Status(error.Message, true); }
-        finally { refreshing = false; if (!closed && updateControls) { ApplyMemoryPreference(); UpdatePreview(); } }
+        finally { refreshing = false; if (!closed && updateControls) { ApplyMemoryPreference(); UpdatePreview(); TryConnectFloating(); } }
     }
     private void RememberClientSelections()
     {
@@ -194,8 +200,8 @@ public partial class SetupWindow : W.Window
         ValidateDraft(current, bindings); savedBytes = TeamEditing.SaveChecked(profilePath, current, bindings, savedBytes);
         team = current; changed = false;
         RememberClientSelections();
-        SaveState.Text = "All changes saved"; SaveState.SetResourceReference(C.TextBlock.ForegroundProperty, "Success");
-        Status("Saved. Connected buttons update automatically.");
+        SaveState.Text = ""; SaveState.SetResourceReference(C.TextBlock.ForegroundProperty, "Success");
+        Status("");
         return new(controllerPath, current, bindings, selectedClients)
         {
             ExcludedCharacterNames = clientSelections.Where(c => !c.Value).Select(c => c.Key).ToArray()
@@ -217,7 +223,7 @@ public partial class SetupWindow : W.Window
             Status("Applied. Hotkey buttons are cleared. Spell overlays remain available.");
             return;
         }
-        if (!File.Exists(controllerPath)) throw new FileNotFoundException("The input controller is missing. Restore the app build before applying.");
+        if (!File.Exists(controllerPath)) throw new FileNotFoundException("The input controller is missing. Reinstall Team Bar.");
         CheckFileUnchanged(); ValidateDraft(CurrentTeam(), TeamEditing.Bind(CurrentTeam(), SelectedClients()));
         Routing.Validate(CurrentTeam(), TeamEditing.Bind(CurrentTeam(), SelectedClients()));
         if (standaloneDrafts.Any(d => d.Dirty && (!IsStandalone || d != selected))) throw new InvalidOperationException("Complete or remove the unfinished button edits before connecting.");
@@ -228,25 +234,23 @@ public partial class SetupWindow : W.Window
         // Keep the overlay manager from starting a replacement spell-only host
         // while this saved profile takes over the shared input connection.
         using var transition = await BeginInputTransition();
+        if (cancelFloatingStart) return;
         AppInputSession.Stop();
         await BarSession.CloseExisting(profilePath);
         if (!string.Equals(profilePath, SpellOverlayInputHost.ProfilePath, StringComparison.OrdinalIgnoreCase))
             await BarSession.CloseExisting(SpellOverlayInputHost.ProfilePath);
         foreach (var process in Process.GetProcessesByName("TeamController"))
-            using (process) { throw new InvalidOperationException("An older bar or another team's bar is running. Close that bar once, then apply again."); }
+            using (process) { throw new InvalidOperationException("An older bar or another team's bar is running. Close that bar first."); }
         await VerifySelectedPersonas(old);
-        LiveSetup setup;
-        if (IsStandalone)
-        {
-            SaveStandalone();
-            setup = Save(); // Persist refreshed identity metadata; standalone mappings stay in their own files.
-        }
-        else setup = Save();
+        if (cancelFloatingStart) return;
+        if (IsStandalone && selected is { Dirty: true }) SaveStandaloneDraft(selected);
+        var setup = Save();
         string logs = Path.Combine(Path.GetDirectoryName(profilePath)!, "sessions"); Directory.CreateDirectory(logs);
         string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"), bindings = Path.Combine(logs, "clients-" + stamp + ".json"), log = Path.Combine(logs, "bar-" + stamp + ".jsonl");
         File.WriteAllText(bindings, JsonSerializer.Serialize(new ClientFile(2, setup.Clients, setup.Identities), Program.Json));
-        await AppInputSession.Start(setup, StandaloneButtons.Load(profilePath), profilePath, log);
-        Status("Applied. Your buttons are ready for clicks.");
+        var session = await AppInputSession.Start(setup, StandaloneButtons.Load(profilePath), profilePath, log);
+        if (cancelFloatingStart && ReferenceEquals(session, AppInputSession.Current)) await clearHotkeys(profilePath);
+        Status("");
     }
     private static async Task<FileStream> BeginInputTransition()
     {
@@ -256,7 +260,7 @@ public partial class SetupWindow : W.Window
             if (SpellOverlayInputHost.TryBeginTransition() is { } transition) return transition;
             await Task.Delay(150);
         }
-        throw new IOException("Another input session is still starting. Wait a moment, then apply again.");
+        throw new IOException("Another input session is still starting. Wait a moment.");
     }
     private void ButtonList_SelectionChanged(object sender, C.SelectionChangedEventArgs e)
     {
@@ -273,7 +277,11 @@ public partial class SetupWindow : W.Window
         if (!initialized || loading || selected is null) return;
         selected.Label = string.IsNullOrWhiteSpace(NameField.Text) ? "" : NameField.Text; MarkChanged();
     }
-    private async void Refresh_Click(object sender, W.RoutedEventArgs e) => await RefreshClients();
+    private async void Refresh_Click(object sender, W.RoutedEventArgs e)
+    {
+        floatingConnectionPending = HasButtonDrafts;
+        await RefreshClients();
+    }
     private void AddButton_Click(object sender, W.RoutedEventArgs e) => Act(() =>
     {
         if (!IsStandalone) { AddGroup(); return; }
@@ -321,16 +329,68 @@ public partial class SetupWindow : W.Window
     private void MoveUp_Click(object sender, W.RoutedEventArgs e) => Move(-1);
     private void MoveDown_Click(object sender, W.RoutedEventArgs e) => Move(1);
     private void Save_Click(object sender, W.RoutedEventArgs e) => Act(() => { if (IsStandalone) SaveStandalone(); else Save(); });
-    private async void Apply_Click(object sender, W.RoutedEventArgs e)
+    // Queue only on initial profile creation. The first scan may finish before EQ enters the world.
+    internal void QueueSavedFloatingControls() => restoreFloatingPending = !review && HasFloatingControls;
+
+    internal void CancelFloatingConnection()
     {
-        applying = true; ReviewRoot.IsEnabled = false; Status("Applying your button changes…");
-        try { await OpenBar(); } catch (Exception error) { Status(error.Message, true); }
+        restoreFloatingPending = floatingConnectionPending = teamSelectionChanged = false;
+        pendingFloatingButtons.Clear();
+        cancelFloatingStart = applying;
+    }
+    private void TeamSelection_Click(object sender, W.RoutedEventArgs e)
+    {
+        if (review || !initialized || loading) return;
+        RememberClientSelections();
+        teamSelectionChanged = true;
+        ScheduleAutoSave();
+    }
+    private async void TryConnectFloating()
+    {
+        if (review || closed || closingApplication || applying || refreshing || changed || libraryChanged ||
+            savedInputRefreshPending || standaloneDrafts.Any(d => d.Dirty)) return;
+        pendingFloatingButtons.RemoveWhere(id => !standaloneDrafts.Any(d => d.Id == id && d.Floating));
+        if (restoreFloatingPending && !HasFloatingControls) restoreFloatingPending = false;
+        if (!restoreFloatingPending && !floatingConnectionPending && !teamSelectionChanged && pendingFloatingButtons.Count == 0) return;
+
+        // A normal save already updates the shared sender (including its reconnect watch).
+        var active = AppInputSession.ActiveProfile;
+        bool connected = string.Equals(active, profilePath, StringComparison.OrdinalIgnoreCase);
+        bool clear = teamSelectionChanged && connected && SelectedClients().Length == 0;
+        if (HasButtonDrafts && !clear && !CanConnectHotkeys) return; // Retry after discovery or a completed edit.
+        bool rebind = teamSelectionChanged;
+        restoreFloatingPending = floatingConnectionPending = teamSelectionChanged = false;
+        pendingFloatingButtons.Clear();
+        if (!HasButtonDrafts || (connected && !rebind)) return;
+        if (!connected && active is not null && !string.Equals(active, SpellOverlayInputHost.ProfilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            Status("Another team is connected. Close its floating buttons and refresh your team.", true);
+            return;
+        }
+        cancelFloatingStart = false;
+        applying = true; ReviewRoot.IsEnabled = false;
+        try
+        {
+            if (clear) await clearHotkeys(profilePath);
+            else await connectHotkeys();
+        }
+        catch (Exception error) { Status(error.Message + " Refresh your team to retry.", true); }
         finally { applying = false; ReviewRoot.IsEnabled = true; UpdatePreview(); }
     }
-    private void SaveWindows_Click(object sender, W.RoutedEventArgs e) => Act(() =>
-    { if (review) return; WindowLayouts.SaveGames(profilePath, SelectedClients()); Status("Window positions saved for your selected characters."); });
-    private void RestoreWindows_Click(object sender, W.RoutedEventArgs e) => Act(() =>
-    { if (review) return; WindowLayouts.RestoreGames(profilePath, SelectedClients()); Status("Your selected game windows are back in their saved positions."); });
+    private void SaveWindows_Click(object sender, W.RoutedEventArgs e) => UpdateWindowPositions(save: true);
+    private void RestoreWindows_Click(object sender, W.RoutedEventArgs e) => UpdateWindowPositions(save: false);
+    private void UpdateWindowPositions(bool save)
+    {
+        if (review) return;
+        ScreensTab.IsChecked = true;
+        try
+        {
+            if (save) WindowLayouts.SaveGames(profilePath, SelectedClients());
+            else WindowLayouts.RestoreGames(profilePath, SelectedClients());
+            ScreenFeedback(save ? "Window positions saved for your selected characters." : "Your selected game windows are back in their saved positions.");
+        }
+        catch (Exception error) { ScreenFeedback(error.Message, true); }
+    }
     private async void ExitTeamBar_Click(object sender, W.RoutedEventArgs e)
     {
         if (TeamBarApplication.Current is not { } app) return;
@@ -383,8 +443,9 @@ public partial class SetupWindow : W.Window
         settingsStore = workingStore;
         FloatingSettingsSelfTest();
         Check(Sequences.FindName("ClassKeyDefaults") is null && Sequences.choices.Count > 0 &&
+            Sequences.AllEditor.Content is InlineSequenceRow { Recipient.Target.Audience: TeamAudience.AllCharacters } &&
             Sequences.choices.All(c => c.Target.CharacterId != null || c.Target.PersonaId != null),
-            "The main editor offers only character and persona recipients.");
+            "The main editor offers All characters plus character and persona overrides.");
         var recipient = Sequences.choices.First(c => c.Target.CharacterId != null);
         Sequences.AddRow(recipient, "3"); CaptureRules(); MarkChanged();
         LoadButton();
@@ -408,7 +469,7 @@ public partial class SetupWindow : W.Window
             && StandaloneButtons.Load(profilePath).Length == 2, "Group edits copied or removed button mappings.");
         StandaloneLibraryMode.IsChecked = true;
         foreach (var client in clients) client.Included = false;
-        Check(!ApplyControl.IsEnabled, "No selected team must block apply.");
+        Check(!CanConnectHotkeys, "No selected team must block apply.");
         var refresh = RefreshClients(); while (!refresh.IsCompleted) Settle(); refresh.GetAwaiter().GetResult();
         Check(clients.All(c => !c.Included), "Refresh must preserve an intentionally empty selection.");
         var beforeRestart = clients.Select(c => c.Client).ToArray();

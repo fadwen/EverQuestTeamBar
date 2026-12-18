@@ -149,7 +149,7 @@ internal sealed partial class TeamBarApplication
             setup.Closed += (_, _) => closed = true;
             var footer = (W.FrameworkElement)setup.FindName("ApplicationLifetimeFooter");
             var exit = (C.Button)setup.FindName("ExitTeamBarButton");
-            check(footer.IsVisible && exit.IsVisible && exit.IsEnabled,
+            check(footer.IsVisible && exit.IsVisible && exit.IsEnabled && exit.ToolTip?.ToString()?.Contains("system tray") == true,
                 "Hosted settings expose the close-to-tray explanation and explicit Exit Team Bar action.");
             setup.Close();
             check(!closed && !setup.IsVisible && host.setups.Count == 1 && session.Ready

@@ -74,11 +74,8 @@ public partial class SetupWindow
         FloatingPreferencePanel.Visibility = W.Visibility.Collapsed;
         ShowFloatingPreferences(false);
         if (show) ShowPlacement(false);
-        PlacementButton.Visibility = show ? W.Visibility.Collapsed : W.Visibility.Visible;
         GeneralSettingsView.Visibility = SettingsFooter.Visibility = show ? W.Visibility.Visible : W.Visibility.Collapsed;
-        EditorBody.Visibility = EditorFooter.Visibility = WindowLayoutActions.Visibility = show ? W.Visibility.Collapsed : W.Visibility.Visible;
-        SectionHeading.Text = show ? "Settings" : "Hot Keys";
-        SectionDescription.Text = show ? "Preferences for the whole app. Changes save automatically." : "Create a button once. Use it on its own or in a group.";
+        EditorBody.Visibility = EditorFooter.Visibility = show ? W.Visibility.Collapsed : W.Visibility.Visible;
         SettingsButton.SetResourceReference(C.Control.BackgroundProperty, show ? "SelectedSurface" : "ButtonSurface");
         if (show) GeneralPreferencesNav.Focus();
         else if (HotKeysTab.IsChecked != true && SpellOverlaysTab.IsChecked != true && DataCollectionTab.IsChecked != true && ScreensTab.IsChecked != true) ShowHotKeys();
@@ -109,7 +106,7 @@ public partial class SetupWindow
         }
         settings = settings with { UnpinOverlaysWhenInactive = enabled };
         ApplyOverlayVisibilityPreference();
-        SettingsState.Text = "Preferences saved";
+        SettingsState.Text = "";
         SettingsState.SetResourceReference(C.TextBlock.ForegroundProperty, "Success");
         SettingsFeedback.Text = "";
     }
@@ -189,7 +186,7 @@ public partial class SetupWindow
                 await NotifyMemoryFeatureChanged(feature, enabled);
             }
             ApplyMemoryPreference();
-            SettingsState.Text = "Preferences saved";
+            SettingsState.Text = "";
             SettingsState.SetResourceReference(C.TextBlock.ForegroundProperty, "Success");
             SettingsFeedback.Text = "";
         }
@@ -231,9 +228,9 @@ public partial class SetupWindow
         {
             var updated = settings with { Theme = theme };
             settingsStore.Save(updated); settings = settingsStore.Load(); ApplyAppearance();
-            SettingsState.Text = review ? "REVIEW COPY · Appearance preview" : "Appearance saved";
+            SettingsState.Text = review ? "REVIEW COPY · Appearance preview" : "";
             SettingsState.SetResourceReference(C.TextBlock.ForegroundProperty, "Success");
-            SettingsFeedback.Text = review ? "Your saved preferences stay unchanged in this review window." : $"{theme} mode is remembered on this computer. No restart needed.";
+            SettingsFeedback.Text = review ? "Your saved preferences stay unchanged in this review window." : "";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {

@@ -21,7 +21,7 @@ internal static class GameDataAccess
     internal static string DisabledReason(MemoryFeature feature) => feature switch
     {
         MemoryFeature.ScreenDetection => "Screen Detection is off. Enable it in Settings → Memory Reading to identify characters automatically.",
-        MemoryFeature.SpellBarData => "Spell Bar Data is off. Enable it in Settings → Memory Reading to use spell overlays.",
+        MemoryFeature.SpellBarData => "Spell Bar Data is off. Enable it in Settings → Memory Reading to use action docks.",
         MemoryFeature.DataCollection => "Data Collection is off. Enable it in Settings → Memory Reading to collect game data.",
         _ => throw new ArgumentOutOfRangeException(nameof(feature))
     };

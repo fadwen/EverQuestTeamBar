@@ -70,11 +70,12 @@ public partial class SetupWindow
         }
         incompleteSave = errors.Count > 0;
         UpdatePreview();
-        SaveState.Text = errors.Count > 0 ? "Incomplete changes not saved" : savedInputRefreshPending ? "Changes saved · live update pending" : "All changes saved automatically";
+        SaveState.Text = errors.Count > 0 ? "Incomplete changes not saved" : savedInputRefreshPending ? "Changes saved · live update pending" : "";
         SaveState.SetResourceReference(C.TextBlock.ForegroundProperty, errors.Count == 0 && !savedInputRefreshPending ? "Success" : "Unsaved");
         ReviewDraftControl.Visibility = errors.Count > 0 && (changed || standaloneDrafts.Any(d => d.Dirty)) ? W.Visibility.Visible : W.Visibility.Collapsed;
-        Status(errors.Count == 0 ? refreshError ?? "Changes save automatically. Connected buttons update when the current click finishes."
+        Status(errors.Count == 0 ? refreshError ?? ""
             : string.Join(" ", errors) + (refreshError is null ? "" : " " + refreshError), errors.Count > 0 || savedInputRefreshPending);
+        if (!incompleteSave && !savedInputRefreshPending) TryConnectFloating();
         return errors.Count == 0;
     }
 }

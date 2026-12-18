@@ -119,11 +119,17 @@ internal sealed partial class FloatingWorkspace
             if (request.Kind == "tap") clickedTarget = capture;
             return capture;
         }
+        Func<SpellSendCheck>? verifyAbility = null;
+        AbilityAction? ReadAbility(DetectedClient client, SpellWatch rule)
+        {
+            verifyAbility = () => SpellOverlayClickRules.CheckSend(rule, SpellOverlayClickRules.ReadAction(client, rule), request);
+            return SpellOverlayClickRules.ReadAction(client, rule);
+        }
         RoutedTap[] taps;
         try
         {
             taps = request.Kind == "dock-tap" ? SpellDockRules.Resolve(library, ReadDockButtons(), request, live.Identities!, ReadClickedTarget)
-                : [SpellOverlayClickRules.Resolve(library, request, live.Identities!, ReadClickedTarget)];
+                : [SpellOverlayClickRules.Resolve(library, request, live.Identities!, ReadClickedTarget, ReadAbility)];
         }
         catch (InputRosterChangedException error)
         {
@@ -142,10 +148,29 @@ internal sealed partial class FloatingWorkspace
         }
         // A watched row is tied to the clicked target even if it must wait for
         // another key's release. Saved buttons retain their configured guards.
-        if (request.Kind == "tap" && (request.Repeat || busy)) taps = taps.Select(t => t with { StopOnTargetChange = true }).ToArray();
+        taps = Routing.ForForeground(taps, current, request.Foreground);
+        if (taps.Length == 0) return new(false, "Select a connected EQ window with another character connected.", false);
+        if (request.Kind == "tap" && (request.Repeat || busy))
+        {
+            if (clickedTarget is { Target: null } baseline)
+            {
+                // Timer-only actions may start with no target. Preserve that
+                // baseline without weakening the normal living-target guard.
+                var verifyKey = verifyAbility;
+                verifyAbility = () =>
+                {
+                    var currentTarget = ReadSpellTarget(baseline.ProcessId, baseline.ProcessStartedUtcTicks);
+                    return currentTarget.Target is null && currentTarget.Zone.Id == baseline.Zone.Id
+                        && currentTarget.CharacterName == baseline.CharacterName && currentTarget.CharacterClass == baseline.CharacterClass
+                        && currentTarget.ProcessId == baseline.ProcessId && currentTarget.ProcessStartedUtcTicks == baseline.ProcessStartedUtcTicks
+                        ? verifyKey?.Invoke() ?? SpellSendCheck.Allowed : SpellSendCheck.Changed;
+                };
+            }
+            else taps = taps.Select(t => t with { StopOnTargetChange = true }).ToArray();
+        }
         busy = true;
         try { BeginTapSequence(taps, spellChannel: request.Kind != "dock-tap", actionKey: actionKey, repeat: request.Repeat,
-            sourceWindow: request.Window, sourceValid: SourceUnchanged, initialTarget: clickedTarget); }
+            sourceWindow: request.Window, sourceValid: SourceUnchanged, initialTarget: clickedTarget, beforeSend: verifyAbility); }
         catch { busy = pendingSpellTap = false; FailSession("Spell click delivery failed · reconnect input controls"); throw; }
         Write("spell_click_requested", new { id = sequence, request.OverlayId, request.SpellId, request.GroupId, request.ButtonId, targets = taps.Select(t => new { t.Label, t.Key }) });
         return new(true, (request.Repeat ? "Repeating · click to stop · " : "Requested ")

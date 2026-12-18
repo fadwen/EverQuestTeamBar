@@ -6,6 +6,7 @@ internal sealed record LocalSpellEffect(int Slot, int Attribute, int Base, int L
 internal sealed record LocalSpellRecord(int Id, string Name, int Duration, int Target, int Icon, int Group, int Rank,
     bool PlayerSpell, LocalSpellEffect[] Effects)
 {
+    internal int ReuseGroup { get; init; }
     internal const int FieldCount = 166, IconColumn = 75;
     // Live's current 166-column format. Unknown layouts retain names, but never produce inferred relationships.
     internal static LocalSpellRecord? Parse(string line)
@@ -33,7 +34,8 @@ internal sealed record LocalSpellRecord(int Id, string Name, int Duration, int T
             effects.Add(new(parsed[0], parsed[1], parsed[2], parsed[3], parsed[4], parsed[5]));
         }
         return new(values[0], f[1], values[12], values[30], values[IconColumn], values[132], values[133],
-            Enumerable.Range(36, 16).Any(c => values[c] is > 0 and < 255), effects.ToArray());
+            Enumerable.Range(36, 16).Any(c => values[c] is > 0 and < 255), effects.ToArray())
+            { ReuseGroup = int.TryParse(f[97], out int group) ? group : -1 };
     }
 }
 internal static class SpellNameCatalog

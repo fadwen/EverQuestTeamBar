@@ -134,13 +134,13 @@
     <Border x:Name="Card" CornerRadius="9" Background="{DynamicResource CardSurface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="13,8" Margin="0,0,10,4">
      <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="28"/></Grid.ColumnDefinitions>
       <ContentPresenter Margin="0,0,20,0"/>
-      <Border x:Name="Check" Grid.Column="1" CornerRadius="5" Width="19" Height="19" BorderThickness="1" BorderBrush="{DynamicResource CheckBorder}" VerticalAlignment="Center">
-       <Path x:Name="Tick" Data="M 3 8 L 7 12 L 14 4" Stroke="{DynamicResource OnAccent}" StrokeThickness="2" Visibility="Hidden"/>
+      <Border x:Name="Check" Grid.Column="1" Background="{DynamicResource Field}" CornerRadius="5" Width="19" Height="19" BorderThickness="1" BorderBrush="{DynamicResource CheckBorder}" VerticalAlignment="Center">
+       <TextBlock x:Name="Tick" Text="✓" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource OnAccent}" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Border>
      </Grid>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource CardSelectedBorder}"/><Setter TargetName="Card" Property="Background" Value="{DynamicResource CardSelected}"/><Setter TargetName="Check" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Check" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource CardSelectedBorder}"/><Setter TargetName="Card" Property="Background" Value="{DynamicResource CardSelected}"/><Setter TargetName="Check" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Card" Property="BorderThickness" Value="2"/></Trigger>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
     </ControlTemplate.Triggers>
@@ -264,40 +264,40 @@
      </StackPanel>
     </DockPanel>
     <StackPanel Orientation="Horizontal">
-     <RadioButton x:Name="HotKeysTab" Content="Hot Keys" GroupName="SettingsSection" IsChecked="True" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0"/>
-     <RadioButton x:Name="SpellOverlaysTab" Content="Spell Overlays" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True"/>
+     <RadioButton x:Name="HotKeysTab" Content="Action Buttons" GroupName="SettingsSection" IsChecked="True" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0"/>
+     <RadioButton x:Name="SpellOverlaysTab" Content="Action Docks" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True">
+      <RadioButton.ContextMenu><ContextMenu><MenuItem Header="Action library…" Click="ActionLibrary_Click"/></ContextMenu></RadioButton.ContextMenu>
+     </RadioButton>
      <RadioButton x:Name="DataCollectionTab" Content="Data Collection" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True" Visibility="Collapsed"/>
-     <RadioButton x:Name="ScreensTab" Content="Screens" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed"/>
+     <RadioButton x:Name="ScreensTab" Content="Screens" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed">
+      <RadioButton.ContextMenu><ContextMenu>
+       <MenuItem x:Name="GameViewLayoutsButton" Header="Window layouts…" Click="GameViews_Click"/>
+       <MenuItem Header="Save selected window positions" Click="SaveWindows_Click"/>
+       <MenuItem Header="Restore selected window positions" Click="RestoreWindows_Click"/>
+      </ContextMenu></RadioButton.ContextMenu>
+     </RadioButton>
     </StackPanel>
    </StackPanel>
   </Border>
-  <Border x:Name="ApplicationLifetimeFooter" DockPanel.Dock="Bottom" BorderBrush="{DynamicResource HeaderLine}" BorderThickness="0,1,0,0" Padding="26,10" Visibility="Collapsed">
-   <DockPanel>
-    <Button x:Name="ExitTeamBarButton" DockPanel.Dock="Right" Content="Exit Team Bar" Click="ExitTeamBar_Click" Margin="20,0,0,0" AutomationProperties.Name="Exit Team Bar" ToolTip="Close all Team Bar windows, stop input, and exit the tray application."/>
-    <TextBlock Text="Closing this window with × keeps Team Bar and your overlays running in the system tray." Style="{StaticResource Hint}" VerticalAlignment="Center"/>
-   </DockPanel>
+  <Border x:Name="ApplicationLifetimeFooter" DockPanel.Dock="Bottom" BorderBrush="{DynamicResource HeaderLine}" BorderThickness="0,1,0,0" Padding="26,6" Visibility="Collapsed">
+   <Button x:Name="ExitTeamBarButton" HorizontalAlignment="Right" Content="Exit Team Bar" Click="ExitTeamBar_Click" AutomationProperties.Name="Exit Team Bar"
+           ToolTip="Exit stops input and closes Team Bar and its overlays. Use × to keep Team Bar running in the system tray."/>
   </Border>
   <Grid><ContentControl x:Name="SpellSettingsHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
  <ContentControl x:Name="DataSettingsHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
  <ScrollViewer x:Name="ScreensView" Visibility="Collapsed" IsVisibleChanged="ScreensVisibility_Changed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="26,16,26,22">
-   <DockPanel Margin="0,0,0,18">
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-     <Button Content="EQ UI layouts…" Click="EqUiProfiles_Click" Margin="0,0,8,0"/>
+  <StackPanel Margin="26,14,26,16">
+   <DockPanel Margin="0,0,0,12">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+     <Button x:Name="ChooseEqShortcut" Content="Choose EQ shortcut…" Click="ChooseEqShortcut_Click" Margin="0,0,8,0"/>
+     <Button Content="EQ UI layouts…" Click="EqUiProfiles_Click" Margin="0,0,8,0" ToolTip="Preview and attach a saved EQ UI to this layout."/>
      <Button Content="Identify screens" Click="IdentifyScreens_Click" Margin="0,0,8,0"/>
      <Button x:Name="EndScreenLayout" Content="End layout" Click="EndScreenLayout_Click" Visibility="Collapsed" Margin="0,0,8,0"/>
      <Button x:Name="NewScreenLayout" Content="New layout" Click="NewScreenLayout_Click"/>
     </StackPanel>
     <StackPanel VerticalAlignment="Center">
-     <TextBlock Text="Screens" FontSize="24" FontWeight="SemiBold"/>
-     <TextBlock x:Name="ScreenLayoutStatus" Style="{StaticResource Hint}" Margin="0,3,0,0" AutomationProperties.LiveSetting="Polite"/>
-    </StackPanel>
-   </DockPanel>
-   <DockPanel Margin="0,0,0,12">
-    <Button x:Name="ChooseEqShortcut" DockPanel.Dock="Right" Content="Choose EQ shortcut…" Click="ChooseEqShortcut_Click" VerticalAlignment="Top" Margin="12,0,0,0"/>
-    <StackPanel>
-     <TextBlock Text="EverQuest Live installations" FontWeight="SemiBold"/>
-     <TextBlock x:Name="ScreenFolderPath" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+     <TextBlock x:Name="ScreenLayoutStatus" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+     <TextBlock x:Name="ScreenFolderPath" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,3,0,0"/>
      <TextBlock x:Name="ScreenFolderNotice" Style="{StaticResource Hint}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
    </DockPanel>
@@ -311,7 +311,7 @@
        <Button x:Name="EditScreenLayout" DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE70F;" Margin="8,0" Padding="12,6" Click="EditScreenLayout_Click" AutomationProperties.Name="Edit layout" ToolTip="Edit layout"/>
        <ComboBox x:Name="ScreenLayoutPicker" DisplayMemberPath="Name" AutomationProperties.Name="Saved screen layouts" SelectionChanged="ScreenLayoutSelection_Changed"/>
       </DockPanel>
-      <DockPanel Margin="0,8,0,0">
+      <DockPanel x:Name="ScreenUiAssignments" Margin="0,8,0,0" Visibility="Collapsed">
        <Button DockPanel.Dock="Right" Content="Detach saved UIs" Click="ClearEqUiProfiles_Click" ToolTip="Remove UI assignments from this screen preset; keep the saved copies."/>
        <TextBlock x:Name="ScreenUiSummary" Style="{StaticResource Hint}" TextWrapping="Wrap" VerticalAlignment="Center"/>
       </DockPanel>
@@ -394,8 +394,7 @@
           <Button Content="Move slots to screen" Margin="6,0" Click="MoveInlineScreen_Click"/>
          </WrapPanel>
          <local:GameViewScreenMap x:Name="InlineOfflineMap" Height="108" IsReadOnly="True" Visibility="Collapsed" AutomationProperties.Name="Disconnected screen slots"/>
-         <TextBlock Text="Drag a character or the swap star onto a slot, or select one here and then select a slot." Style="{StaticResource Hint}" Margin="0,0,0,6"/>
-         <WrapPanel x:Name="InlinePalette" AutomationProperties.Name="Slot assignments"/>
+         <WrapPanel x:Name="InlinePalette" AutomationProperties.Name="Slot assignments" ToolTip="Drag a character or the swap star onto a slot, or select one here and then select a slot."/>
          <WrapPanel Margin="0,3,0,0">
           <Grid Width="138">
            <TextBox x:Name="InlineCharacterName" AutomationProperties.Name="Character name" ToolTip="Character name" KeyDown="InlineCharacterName_KeyDown"/>
@@ -406,7 +405,9 @@
           <Button x:Name="InlineClearSlot" Content="Clear selected slot" Padding="10,5" Margin="6,0,0,0" Click="InlineClear_Click"/>
          </WrapPanel>
         </StackPanel>
-        <TextBlock x:Name="ScreenLayoutSlots" TextWrapping="Wrap" Margin="0,12,0,0"/>
+        <Expander x:Name="ScreenAssignments" Header="Slot assignments" Foreground="{DynamicResource Text}" Margin="0,10,0,0">
+         <TextBlock x:Name="ScreenLayoutSlots" TextWrapping="Wrap" Margin="20,6,0,0"/>
+        </Expander>
        </StackPanel>
       </Border>
      </StackPanel>
@@ -418,23 +419,19 @@
   </StackPanel>
  </ScrollViewer>
  <Grid x:Name="ReviewRoot" Background="{DynamicResource AppBackground}">
-  <Grid.RowDefinitions><RowDefinition Height="Auto" MinHeight="64"/><RowDefinition Height="*"/><RowDefinition Height="84"/></Grid.RowDefinitions>
-  <Border Padding="27,8,27,0">
-   <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel VerticalAlignment="Center">
-     <TextBlock x:Name="SectionHeading" Text="Hot Keys" FontSize="24" FontWeight="SemiBold"/>
-     <TextBlock x:Name="SectionDescription" Text="Create a button once. Use it on its own or in a group." Style="{StaticResource Hint}" Margin="0,3,0,0"/>
-    </StackPanel>
-    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-     <Expander x:Name="WindowLayoutActions" Header="Game windows" Foreground="{DynamicResource Muted}" Margin="0,0,16,0" VerticalAlignment="Center">
-      <StackPanel Orientation="Horizontal" Margin="0,6,0,0"><Button x:Name="GameViewLayoutsButton" Content="Window layouts…" Click="GameViews_Click" Margin="0,0,8,0"/><Button Content="Save positions" Click="SaveWindows_Click" Margin="0,0,8,0" ToolTip="Remember the selected characters’ game windows."/><Button Content="Restore" Click="RestoreWindows_Click" ToolTip="Move selected game windows to their saved positions."/></StackPanel>
-     </Expander>
-     <Button x:Name="PlacementButton" Content="Position" Click="Placement_Click" Margin="0,0,8,0" AutomationProperties.Name="Position of the selected button or bar"/>
-    </StackPanel>
-   </Grid>
-  </Border>
-  <Grid Grid.Row="1" x:Name="EditorBody" Margin="26,14,26,0">
+  <Grid.Resources>
+   <Style TargetType="CheckBox" BasedOn="{StaticResource FloatingToggle}">
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+   </Style>
+   <Style x:Key="FeedbackLine" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+    <Setter Property="Margin" Value="0,0,0,8"/>
+    <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
+    <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+   </Style>
+  </Grid.Resources>
+  <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Grid x:Name="EditorBody" Margin="26,14,26,14">
    <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="240"/><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="20"/><RowDefinition Height="*"/></Grid.RowDefinitions>
    <Border Grid.ColumnSpan="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" CornerRadius="12" Padding="20,12">
@@ -446,7 +443,7 @@
      </DockPanel>
      <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
       <ItemsControl x:Name="TeamCards"><ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-       <ItemsControl.ItemTemplate><DataTemplate><CheckBox Style="{StaticResource TeamCard}" IsEnabled="{Binding CanConnect}" IsChecked="{Binding Included, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}">
+       <ItemsControl.ItemTemplate><DataTemplate><CheckBox Style="{StaticResource TeamCard}" Click="TeamSelection_Click" IsEnabled="{Binding CanConnect}" IsChecked="{Binding Included, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}">
         <StackPanel MinWidth="170"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"/><TextBlock Text="{Binding Details}" Style="{StaticResource Hint}" Margin="0,3,0,0"/></StackPanel>
        </CheckBox></DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl>
@@ -482,7 +479,11 @@
        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/></Trigger>
       </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
      </Style>
+     <ContextMenu x:Key="PlacementMenu">
+      <MenuItem Header="Floating placement…" Click="Placement_Click"/>
+     </ContextMenu>
      <Style x:Key="LibraryRow" TargetType="ListBoxItem">
+      <Setter Property="ContextMenu" Value="{StaticResource PlacementMenu}"/>
       <Setter Property="Height" Value="36"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="AutomationProperties.Name" Value="{Binding ManagementName}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Grid Background="Transparent">
        <Border x:Name="Shell" Background="Transparent" CornerRadius="5" Margin="0,1"/>
@@ -560,19 +561,11 @@
       <local:ButtonSequenceEditor x:Name="Sequences"/>
       <TextBlock x:Name="ButtonValidationMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
       </StackPanel>
-      <CheckBox x:Name="FloatButton" Content="Show as a floating button" Foreground="{DynamicResource Text}" Checked="FloatButton_Changed" Unchecked="FloatButton_Changed" Margin="0,14,0,0">
-       <CheckBox.Template><ControlTemplate TargetType="CheckBox"><StackPanel Orientation="Horizontal">
-        <Border x:Name="Box" Width="20" Height="20" CornerRadius="5" BorderBrush="{DynamicResource Accent}" BorderThickness="1" Background="{DynamicResource Field}" Margin="0,0,9,0">
-         <TextBlock x:Name="Tick" Text="✓" Foreground="{DynamicResource Accent}" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
-        </Border><ContentPresenter VerticalAlignment="Center"/></StackPanel>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
-         <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger></ControlTemplate.Triggers>
-       </ControlTemplate></CheckBox.Template>
-      </CheckBox>
+      <CheckBox x:Name="FloatButton" Content="Show as a floating button" ToolTip="Connect to the selected characters and show this button after its mappings are saved." Style="{StaticResource FloatingToggle}" Checked="FloatButton_Changed" Unchecked="FloatButton_Changed" Margin="0,14,0,0"/>
       <TextBlock Text="Turn this off to use the button only in groups. Its mappings stay in your library." Style="{StaticResource Hint}" Margin="0,5,0,0"/>
       <StackPanel x:Name="RecipientPanel">
       <TextBlock Text="Overlay display" Style="{StaticResource Hint}" Margin="0,12,0,5"/>
-      <ComboBox x:Name="ButtonViewChoice" SelectionChanged="ButtonView_Changed" AutomationProperties.Name="Overlay display" MinHeight="32"><ComboBoxItem Content="Compact · three per row"/><ComboBoxItem Content="Spell list · full row"/></ComboBox>
+      <ComboBox x:Name="ButtonViewChoice" SelectionChanged="ButtonView_Changed" AutomationProperties.Name="Overlay display" MinHeight="32"><ComboBoxItem Content="Compact · three per row"/><ComboBoxItem Content="List · full row"/></ComboBox>
       <Expander Foreground="{DynamicResource Text}" Header="Auto-show for character or persona" Margin="0,10,0,8">
        <StackPanel><TextBlock Text="No selections = always shown" Style="{StaticResource Hint}" Margin="0,4,0,6"/>
         <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ButtonVisibilityChoices"/></ScrollViewer>
@@ -622,10 +615,11 @@
     </StackPanel>
    </Border>
   </Grid>
-  <Grid x:Name="PlacementView" Grid.Row="1" Margin="26,22,26,0" Visibility="Collapsed">
+  <Grid x:Name="PlacementView" Margin="26,14,26,14" Visibility="Collapsed">
    <Grid.ColumnDefinitions><ColumnDefinition Width="240"/><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Border CornerRadius="12" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="22">
     <StackPanel>
+     <Button Content="←  Back to buttons" Click="BackToButtons_Click" Margin="0,0,0,16"/>
      <TextBlock Text="POSITIONING" Foreground="{DynamicResource Muted}" FontSize="11" FontWeight="SemiBold" Margin="0,3,0,22"/>
      <TextBlock x:Name="PlacementTargetName" Text="Team bar" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
      <TextBlock x:Name="PlacementTargetHint" Text="Applies to the whole bar." Style="{StaticResource Hint}" Margin="0,10,0,24"/>
@@ -668,23 +662,20 @@
     </StackPanel></ScrollViewer>
    </Border>
   </Grid>
-  <Grid x:Name="GeneralSettingsView" Grid.Row="1" Margin="26,22,26,0" Visibility="Collapsed">
+  <Grid x:Name="GeneralSettingsView" Margin="26,14,26,14" Visibility="Collapsed">
    <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Border CornerRadius="12" Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="18">
     <StackPanel>
-     <TextBlock Text="SETTINGS" FontSize="11" Foreground="{DynamicResource Muted}" FontWeight="SemiBold" Margin="7,4,0,18"/>
      <Button x:Name="GeneralPreferencesNav" Content="General" Click="GeneralPreferences_Click"/>
      <Button x:Name="MemoryPreferencesNav" Content="Memory Reading" Click="MemoryPreferences_Click" Margin="0,8,0,0"/>
      <Button x:Name="FloatingPreferencesNav" Content="Floating controls" Click="FloatingPreferences_Click" Margin="0,8,0,0"/>
      <Button x:Name="ShortcutPreferencesNav" Content="Keyboard Shortcuts" Click="ShortcutPreferences_Click" Margin="0,8,0,0"/>
-     <TextBlock Text="Applies across Team Bar" Style="{StaticResource Hint}" Margin="8,22,0,0"/>
     </StackPanel>
    </Border>
    <Border x:Name="GeneralPreferencePanel" Grid.Column="2" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
      <StackPanel>
-      <TextBlock Text="Appearance" FontSize="28" FontWeight="SemiBold"/>
-      <TextBlock Text="A shared look for settings, buttons, groups, and spell overlays." Style="{StaticResource Hint}" FontSize="13" Margin="0,7,0,16"/>
+      <TextBlock Text="Appearance" FontSize="18" Margin="0,0,0,12" FontWeight="SemiBold"/>
       <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
        <RadioButton x:Name="DarkThemeChoice" GroupName="Appearance" Tag="Dark" Style="{StaticResource ThemeChoice}" Checked="Theme_Changed" AutomationProperties.Name="Dark appearance">
         <StackPanel>
@@ -697,8 +688,7 @@
            </Grid>
           </Grid>
          </Border>
-         <TextBlock Text="Dark" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,5"/>
-         <TextBlock Text="Slate surfaces and soft teal accents." Style="{StaticResource Hint}" Margin="0,0,0,14"/>
+         <TextBlock Text="Dark" FontSize="17" FontWeight="SemiBold" Margin="0,10,0,0"/>
         </StackPanel>
        </RadioButton>
        <RadioButton x:Name="LightThemeChoice" Grid.Column="2" GroupName="Appearance" Tag="Light" Style="{StaticResource ThemeChoice}" Checked="Theme_Changed" AutomationProperties.Name="Light appearance">
@@ -711,22 +701,18 @@
            </Grid>
           </Grid>
          </Border>
-         <TextBlock Text="Light" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,5"/>
-         <TextBlock Text="Bright surfaces and deep green accents." Style="{StaticResource Hint}" Margin="0,0,0,14"/>
+         <TextBlock Text="Light" FontSize="17" FontWeight="SemiBold" Margin="0,10,0,0"/>
         </StackPanel>
        </RadioButton>
       </Grid>
-      <Border Background="{DynamicResource Field}" CornerRadius="8" Padding="16" Margin="0,24,0,0">
-       <StackPanel><TextBlock Text="Saved for you" FontWeight="SemiBold" FontSize="13"/><TextBlock Text="Your preferences are remembered on this computer across all of your teams." Style="{StaticResource Hint}" Margin="0,6,0,0"/></StackPanel>
-      </Border>
       <CheckBox x:Name="OverlayTopmostChoice" Content="Keep overlays on top only while EverQuest or Team Bar is active"
-                Style="{StaticResource FloatingToggle}" Margin="0,20,0,0" Click="OverlayTopmost_Click"/>
-      <Border Height="1" Background="{DynamicResource Line}" Margin="0,24"/>
+                Margin="0,20,0,0" Click="OverlayTopmost_Click"/>
+      <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
       <StackPanel>
-       <TextBlock Text="Updates" FontSize="22" FontWeight="SemiBold"/>
+       <TextBlock Text="Updates" FontSize="18" FontWeight="SemiBold"/>
        <TextBlock x:Name="UpdateInstalledVersion" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
        <TextBlock x:Name="UpdateChannel" Style="{StaticResource Hint}" Margin="0,4,0,14"/>
-       <CheckBox x:Name="AutoCheckUpdates" Content="Check for updates when Team Bar opens" Style="{StaticResource FloatingToggle}" Checked="AutoCheckUpdates_Changed" Unchecked="AutoCheckUpdates_Changed"/>
+       <CheckBox x:Name="AutoCheckUpdates" Content="Check for updates when Team Bar opens" Checked="AutoCheckUpdates_Changed" Unchecked="AutoCheckUpdates_Changed"/>
        <TextBlock x:Name="UpdateStatus" Style="{StaticResource Hint}" Margin="0,14,0,0" AutomationProperties.LiveSetting="Polite"/>
        <TextBlock x:Name="UpdateRequirements" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
        <TextBlock x:Name="UpdateReleaseNotes" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
@@ -738,12 +724,11 @@
         <Button x:Name="CancelUpdateButton" Content="Cancel queued update" Click="CancelUpdate_Click" Visibility="Collapsed" Margin="0,0,0,8"/>
        </WrapPanel>
       </StackPanel>
-      <Border Height="1" Background="{DynamicResource Line}" Margin="0,24"/>
-      <TextBlock Text="Bring your settings" FontSize="22" FontWeight="SemiBold"/>
-      <TextBlock Text="Copy existing profiles, spell overlays, or preferences into this installation. Your original files are kept." Style="{StaticResource Hint}" Margin="0,8,0,14"/>
+      <Border Height="1" Background="{DynamicResource Line}" Margin="0,16"/>
+      <TextBlock Text="Import" FontSize="18" Margin="0,0,0,12" FontWeight="SemiBold"/>
       <WrapPanel>
        <Button Content="Import existing profiles…" Click="ImportProfilesClick" Margin="0,0,8,8"/>
-       <Button Content="Import spell overlays…" Click="ImportSpellOverlaysClick" Margin="0,0,8,8"/>
+       <Button Content="Import action docks…" Click="ImportSpellOverlaysClick" Margin="0,0,8,8"/>
        <Button Content="Import preferences…" Click="ImportPreferencesClick" Margin="0,0,0,8"/>
       </WrapPanel>
      </StackPanel>
@@ -751,14 +736,12 @@
    </Border>
    <Border x:Name="MemoryPreferencePanel" Grid.Column="2" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><StackPanel>
-     <TextBlock Text="Memory Reading" FontSize="28" FontWeight="SemiBold"/>
-     <TextBlock Text="Choose which features can read EverQuest game data." Style="{StaticResource Hint}" Margin="0,7,0,22"/>
-     <CheckBox x:Name="ScreenDetectionChoice" Content="Enable Screen Detection" Tag="ScreenDetection" Style="{StaticResource FloatingToggle}" Checked="MemoryFeature_Changed" Unchecked="MemoryFeature_Changed"/>
-     <TextBlock Text="Reads the character name and class in each EQ window so Team Bar can match it to your hot keys and saved screen slots as characters log in. You can also assign windows manually." Style="{StaticResource Hint}" Margin="29,6,0,18"/>
-     <CheckBox x:Name="SpellBarDataChoice" Content="Enable Spell Bar Data" Tag="SpellBarData" Style="{StaticResource FloatingToggle}" Checked="MemoryFeature_Changed" Unchecked="MemoryFeature_Changed"/>
-     <TextBlock Text="Reads character, target, and spell information to keep your spell bars up to date." Style="{StaticResource Hint}" Margin="29,6,0,18"/>
-     <CheckBox x:Name="DataCollectionChoice" Content="Enable Data Collection" Tag="DataCollection" Style="{StaticResource FloatingToggle}" Checked="MemoryFeature_Changed" Unchecked="MemoryFeature_Changed"/>
-     <TextBlock Text="Opens the Data Collection tab so you can capture item, recipe, NPC, and drop information from EQ." Style="{StaticResource Hint}" Margin="29,6,0,18"/>
+     <CheckBox x:Name="ScreenDetectionChoice" Content="Enable Screen Detection" Tag="ScreenDetection" Checked="MemoryFeature_Changed" Unchecked="MemoryFeature_Changed"/>
+     <TextBlock Text="Match characters and classes to buttons and screen slots as they log in. Manual assignment remains available." Style="{StaticResource Hint}" Margin="29,6,0,18"/>
+     <CheckBox x:Name="SpellBarDataChoice" Content="Enable Spell Bar Data" Tag="SpellBarData" Checked="MemoryFeature_Changed" Unchecked="MemoryFeature_Changed"/>
+     <TextBlock Text="Read character, target and spell data for Action Docks." Style="{StaticResource Hint}" Margin="29,6,0,18"/>
+     <CheckBox x:Name="DataCollectionChoice" Content="Enable Data Collection" Tag="DataCollection" Checked="MemoryFeature_Changed" Unchecked="MemoryFeature_Changed"/>
+     <TextBlock Text="Start reading supported game data and show the Data Collection tab." Style="{StaticResource Hint}" Margin="29,6,0,18"/>
      <Border Background="{DynamicResource WarningSurface}" CornerRadius="8" Padding="14">
       <TextBlock Text="Reading game memory may violate the game’s Terms of Service. Enable it only if you understand and accept that risk. Team Bar cannot guarantee approval or protection from account action." Foreground="{DynamicResource WarningText}" FontSize="12" TextWrapping="Wrap"/>
      </Border>
@@ -767,55 +750,45 @@
     </StackPanel></ScrollViewer>
    </Border>
   </Grid>
-  <Border x:Name="FloatingPreferencePanel" Grid.Row="1" Margin="268,22,26,0" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
+  <Border x:Name="FloatingPreferencePanel" Margin="268,14,26,14" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
    <ScrollViewer x:Name="FloatingSettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><StackPanel>
-    <TextBlock Text="Floating controls" FontSize="28" FontWeight="SemiBold"/>
-    <TextBlock Text="A consistent look for every team bar and standalone button." Style="{StaticResource Hint}" FontSize="14" Margin="0,7,0,22"/>
-    <TextBlock Text="Buttons, groups, and spell overlays follow the app’s light or dark appearance. Change it in General." Style="{StaticResource Hint}" Margin="0,0,0,12"/>
     <Border Background="{DynamicResource AppBackground}" CornerRadius="9" Margin="0,0,0,8" Padding="5"><Image x:Name="FloatingPreview" Stretch="Uniform" AutomationProperties.Name="Preview of a team bar and standalone button"/></Border>
-    <TextBlock x:Name="FloatingPreviewCaption" Style="{StaticResource Hint}" FontSize="11" Margin="0,0,0,18"/>
     <Grid Margin="0,5,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
      <StackPanel><DockPanel><TextBlock Text="Control size" FontWeight="SemiBold"/><TextBlock x:Name="FloatingSizeText" Text="100%" HorizontalAlignment="Right" Foreground="{DynamicResource Muted}"/></DockPanel>
       <Slider x:Name="FloatingSize" Style="{StaticResource FloatingSlider}" Minimum="65" Maximum="175" Value="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="FloatingValue_Changed" Margin="0,13,0,5" AutomationProperties.Name="Floating control size"/>
-      <TextBlock Text="65% – 175% · scales buttons and text together" Style="{StaticResource Hint}" FontSize="11"/>
      </StackPanel>
      <StackPanel Grid.Column="2"><DockPanel><TextBlock Text="Opacity" FontWeight="SemiBold"/><TextBlock x:Name="FloatingOpacityText" Text="100%" HorizontalAlignment="Right" Foreground="{DynamicResource Muted}"/></DockPanel>
       <Slider x:Name="FloatingOpacity" Style="{StaticResource FloatingSlider}" Minimum="35" Maximum="100" Value="100" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="FloatingValue_Changed" Margin="0,13,0,5" AutomationProperties.Name="Floating control opacity"/>
-      <TextBlock Text="35% – 100% · clicks stay inside the controls" Style="{StaticResource Hint}" FontSize="11"/>
      </StackPanel>
     </Grid>
     <Border Height="1" Background="{DynamicResource Line}" Margin="0,23,0,20"/>
-    <CheckBox x:Name="FloatingLocked" Style="{StaticResource FloatingToggle}" Content="Lock control positions" FontWeight="SemiBold" Checked="FloatingToggle_Changed" Unchecked="FloatingToggle_Changed"/>
-    <TextBlock Text="Prevent accidental dragging. Controls can still follow their assigned character." Style="{StaticResource Hint}" Margin="25,6,0,18"/>
-    <CheckBox x:Name="FloatingHideHeaders" Style="{StaticResource FloatingToggle}" Content="Hide movement headers" FontWeight="SemiBold" Checked="FloatingToggle_Changed" Unchecked="FloatingToggle_Changed"/>
-    <TextBlock Text="Show just the buttons. Turn this off here to move them again." Style="{StaticResource Hint}" Margin="25,6,0,15"/>
+    <CheckBox x:Name="FloatingLocked" Margin="0,0,0,14" ToolTip="Prevent dragging while still following an assigned character." Content="Lock control positions" FontWeight="SemiBold" Checked="FloatingToggle_Changed" Unchecked="FloatingToggle_Changed"/>
+    <CheckBox x:Name="FloatingHideHeaders" ToolTip="Turn this off to drag floating controls by their headers." Content="Hide movement headers" FontWeight="SemiBold" Checked="FloatingToggle_Changed" Unchecked="FloatingToggle_Changed"/>
    </StackPanel></ScrollViewer>
   </Border>
-  <Border x:Name="ShortcutPreferencePanel" Grid.Row="1" Margin="268,22,26,0" Visibility="Collapsed" CornerRadius="12"
+  <Border x:Name="ShortcutPreferencePanel" Margin="268,14,26,14" Visibility="Collapsed" CornerRadius="12"
           Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
     <StackPanel>
-     <DockPanel>
-      <TextBlock Text="Keyboard Shortcuts" FontSize="28" FontWeight="SemiBold"/>
-      <TextBlock x:Name="ShortcutStatus" Style="{StaticResource Hint}" Margin="12,0,0,0" VerticalAlignment="Center"
-                 TextAlignment="Right" AutomationProperties.LiveSetting="Polite"/>
-     </DockPanel>
-     <TextBlock Text="Choose Record, then press a key. You can include Ctrl, Alt, and Shift." Style="{StaticResource Hint}" Margin="0,4,0,12"/>
+     <TextBlock x:Name="ShortcutStatus" Style="{StaticResource FeedbackLine}"/>
      <StackPanel x:Name="ShortcutRows"/>
      <local:GroupShortcutPanel x:Name="FollowPanel"/>
      <local:GroupShortcutPanel x:Name="AssistPanel"/>
     </StackPanel>
    </ScrollViewer>
   </Border>
-  <Grid x:Name="EditorFooter" Grid.Row="2" Margin="28,16,28,18"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-   <StackPanel VerticalAlignment="Center" Margin="0,0,22,0"><TextBlock x:Name="SaveState" Text="All changes saved" Foreground="{DynamicResource Success}" FontSize="12"/><TextBlock x:Name="StatusText" Text="Apply your changes, then click a button to send its key." Style="{StaticResource Hint}" Margin="0,5,0,0"/></StackPanel>
-   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="ReviewDraftControl" Content="Review unfinished" Visibility="Collapsed" Click="ReviewDraft_Click" Margin="0,0,10,0"/><Button x:Name="SaveControl" Visibility="Collapsed" Content="Save changes" Click="Save_Click" Margin="0,0,10,0"/><Button x:Name="ApplyControl" Content="Connect hot keys   →" Style="{StaticResource Primary}" Click="Apply_Click" Padding="22,11" ToolTipService.ShowOnDisabled="True"/></StackPanel>
-  </Grid>
-  <StackPanel x:Name="SettingsFooter" Grid.Row="2" Margin="28,16,28,18" VerticalAlignment="Center" Visibility="Collapsed">
-   <TextBlock x:Name="SettingsState" Text="Preferences are saved automatically" Foreground="{DynamicResource Success}" FontSize="12"/>
-   <TextBlock x:Name="SettingsFeedback" Text="No need to restart or reapply your team." Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+  <DockPanel x:Name="EditorFooter" Grid.Row="1" Margin="26,0,26,0">
+   <Button x:Name="ReviewDraftControl" DockPanel.Dock="Right" Content="Review unfinished" Visibility="Collapsed" Click="ReviewDraft_Click" Margin="12,0,0,8"/>
+   <Button x:Name="SaveControl" Visibility="Collapsed" Content="Save changes" Click="Save_Click"/>
+   <StackPanel>
+    <TextBlock x:Name="SaveState" Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Unsaved}"/>
+    <TextBlock x:Name="StatusText" Style="{StaticResource FeedbackLine}"/>
+   </StackPanel>
+  </DockPanel>
+  <StackPanel x:Name="SettingsFooter" Grid.Row="1" Margin="26,0,26,0" Visibility="Collapsed">
+   <TextBlock x:Name="SettingsState" Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Success}"/>
+   <TextBlock x:Name="SettingsFeedback" Style="{StaticResource FeedbackLine}"/>
   </StackPanel>
  </Grid>
  </Grid></DockPanel>
 </Window>
-

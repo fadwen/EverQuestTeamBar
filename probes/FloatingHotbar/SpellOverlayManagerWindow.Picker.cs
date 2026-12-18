@@ -12,17 +12,20 @@ public partial class SpellOverlayManagerWindow
     {
         var owner = selected is null ? ((string, string, string?)?)null : (selected.Id, selected.Character, selected.PersonaClass);
         if (owner == pickerOwner) return;
-        pickerOwner = owner; pickerCapture = null; lookupGeneration++;
-        if (initialized && resultsFromTarget) RefreshSearchResults();
+        pickerOwner = owner; pickerCapture = null; editorAbilities = new([]); lookupGeneration++;
+        if (initialized && SpellSourceChoice.SelectedIndex != 0) RefreshSearchResults();
     }
     private void Search_Changed(object sender, C.TextChangedEventArgs e) { if (initialized) RefreshSearchResults(); }
     private void CasterFilter_Changed(object sender, W.RoutedEventArgs e) { if (initialized && resultsFromTarget) RefreshSearchResults(); }
     private async void Source_Changed(object sender, C.SelectionChangedEventArgs e)
     {
         if (!initialized || changingSource) return;
+        if (SpellSourceChoice.SelectedIndex is 2 or 3) AddTargetChoice.SelectedIndex = 2;
+        else if (AddTargetChoice.SelectedIndex == 2) AddTargetChoice.SelectedIndex = 0;
         resultsFromTarget = SpellSourceChoice.SelectedIndex == 1; lookupGeneration++; pickerCapture = null;
         RefreshSearchResults();
         if (resultsFromTarget && !review) await ReadTargetForPicker();
+        if (SpellSourceChoice.SelectedIndex >= 2 && !review) await RefreshEditorCatalog();
     }
     private async void CurrentTarget_Click(object sender, W.RoutedEventArgs e)
     {
@@ -66,7 +69,24 @@ public partial class SpellOverlayManagerWindow
         bool Match(int id, string name) => query.Length == 0 || id.ToString() == query || name.Contains(query, StringComparison.OrdinalIgnoreCase);
         int? selectedId = (SearchResults.SelectedItem as SpellSearchChoice)?.Id;
         CasterFilterPanel.Visibility = resultsFromTarget ? W.Visibility.Visible : W.Visibility.Collapsed;
-        if (resultsFromTarget)
+        bool aa = SpellSourceChoice.SelectedIndex == 3;
+        AddTargetChoice.IsEnabled = !aa;
+        if (SpellSourceChoice.SelectedIndex is 2 or 3)
+        {
+            SpellSearchChoice AbilityChoice(AbilityAction source)
+            {
+                if (!source.IsAA) return SearchChoice(source.Id, source.Name, null);
+                int? icon = spellCatalog?.AbilityIcon(source.Name);
+                return new(source.Id, source.Name, icon, spellIcons.Get(icon));
+            }
+            SearchResults.ItemsSource = editorAbilities.Sources.Where(s => s.IsAA == aa && Match(s.Id, s.Name))
+                .OrderBy(s => s.Gem).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(s => AbilityChoice(s) with
+                    { SourceInfo = s.Binding + (s.Key is null ? "" : $" · {s.Key}") }).ToArray();
+            SearchHint.Text = SearchResults.Items.Count == 0 ? editorAbilities.Problem ?? "No matching abilities. Check the active persona and refresh."
+                : $"{AlwaysVisibleSection} keeps the button on the dock without a target. You can change the shortcut in Action settings.";
+        }
+        else if (resultsFromTarget)
         {
             var capture = pickerCapture;
             SearchResults.ItemsSource = capture is null ? Array.Empty<SpellSearchChoice>() : capture.Buffs!.Effects

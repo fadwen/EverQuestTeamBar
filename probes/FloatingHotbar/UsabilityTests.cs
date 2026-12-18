@@ -50,6 +50,8 @@ public partial class SetupWindow
         Show(); Settle();
         long until = Environment.TickCount64 + 5000;
         while (refreshing && Environment.TickCount64 < until) { Settle(); Thread.Sleep(5); }
+        int starts = 0;
+        connectHotkeys = () => { starts++; return Task.CompletedTask; };
         check(!refreshing && clients.Count == 2, "Manual fixture characters load for the offline editor.");
         LibrarySearch.Text = "fellwort ctrl+shift+h";
         check(ButtonList.Items.Count == 1 && selected?.Id == "healing", "Search combines recipient and complete key-chord terms.");
@@ -77,7 +79,7 @@ public partial class SetupWindow
         editor.Edit(editor.Actions.Single()); Settle();
         var record = editor.Record;
         record.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, record));
-        CompleteKeyRecording("Alt+2");
+        KeyRecorder.Complete("Alt+2");
         check(FlushAutoSave(), "The duplicate is valid and autosaves without a game connection.");
         var copy = StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == copyId).Value;
         check(copy.Rules[0].Key == "Alt+2" && copy.Extra!["fixtureExtension"].GetString() == "preserved"
@@ -89,15 +91,17 @@ public partial class SetupWindow
             "Copy names remain unique and fit the button-name limit.");
         LibrarySearch.Text = "Recovery"; Settle(); RenderSettings(Path.Combine(folder, "library-search-dark.png"));
         LibrarySearch.Clear(); AddButton_Click(this, new()); string unfinishedId = selected!.Id;
-        check(!FlushAutoSave(), "An incomplete new button stays in the editor without replacing saved configuration.");
+        FloatButton.IsChecked = false;
+        FloatButton.IsChecked = true;
+        check(!FlushAutoSave() && starts == 0, "An incomplete new button stays in the editor without replacing saved configuration.");
         ButtonList.SelectedItem = standaloneDrafts.Single(b => b.Id == "invisibility");
-        check(SaveState.Text == "Incomplete changes not saved" && ReviewDraftControl.IsVisible && !ApplyControl.IsEnabled,
+        check(SaveState.Text == "Incomplete changes not saved" && ReviewDraftControl.IsVisible && !CanConnectHotkeys,
             "Selecting another valid button cannot hide an unfinished draft or enable Connect.");
         ReviewDraft_Click(this, new());
         check(selected?.Id == unfinishedId, "Review unfinished returns directly to the unsaved button.");
         Settle(); RenderSettings(Path.Combine(folder, "unfinished-button-dark.png"));
         AddSequenceKey("5"); check(FlushAutoSave(), "Finishing the draft clears the unsaved warning.");
-        check(SaveState.Text == "All changes saved automatically" && ReviewDraftControl.Visibility == W.Visibility.Collapsed && ApplyControl.IsEnabled,
+        check(starts == 1 && SaveState.Text == "" && ReviewDraftControl.Visibility == W.Visibility.Collapsed && CanConnectHotkeys,
             "Connection readiness recovers after the draft becomes valid.");
         BarLibraryMode.IsChecked = true; LibrarySearch.Text = "Support";
         groupName!.Text = "Actions";
@@ -122,7 +126,7 @@ public partial class SetupWindow
         check(groupTitle.Commit() && FlushAutoSave() && TeamEditing.Load(profilePath).Groups!.Single(g => g.Id == renamedGroupId).Name == "",
             "Clearing a group title autosaves the same group with a blank name.");
         StandaloneLibraryMode.IsChecked = true;
-        check(ApplyControl.IsEnabled && SaveState.Text == "All changes saved automatically",
+        check(CanConnectHotkeys && SaveState.Text == "",
             "An unnamed group stays ready to connect when another section is selected.");
         BarLibraryMode.IsChecked = true; LibrarySearch.Text = "Unnamed";
         check(selectedGroup?.Id == renamedGroupId && groupName!.Text == "", "The group is searchable by its editor label and reopens with an empty title.");
@@ -130,7 +134,7 @@ public partial class SetupWindow
         double originalScale = selectedGroup!.Scale;
         ChangeGroup(selectedGroup with { Scale = 3 }); FlushAutoSave();
         StandaloneLibraryMode.IsChecked = true;
-        check(!ApplyControl.IsEnabled && SaveState.Text == "Incomplete changes not saved",
+        check(!CanConnectHotkeys && SaveState.Text == "Incomplete changes not saved",
             "An invalid group size blocks Connect when another library section is selected.");
         ReviewDraft_Click(this, new());
         check(!IsStandalone && selectedGroup?.Id == renamedGroupId, "Review unfinished also finds an invalid unnamed group.");

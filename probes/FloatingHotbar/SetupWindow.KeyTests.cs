@@ -21,8 +21,8 @@ public partial class SetupWindow
         void Record(string chord)
         {
             picker.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, picker));
-            check(shortcutRecording?.Button == picker, "Sequence key starts recording.");
-            CompleteKeyRecording(chord); Settle();
+            check(KeyRecorder.Current?.Button == picker, "Sequence key starts recording.");
+            KeyRecorder.Complete(chord); Settle();
             check(row.Chord == chord && Children(view.Steps).OfType<C.TextBlock>().Any(t => t.Text == chord) && selected!.Rules[0].Key == chord,
                 "Recording updates the displayed and saved sequence key for " + chord);
         }

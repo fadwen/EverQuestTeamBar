@@ -16,15 +16,9 @@ public partial class ItemCollectorWindow
         if (!initialized) return;
         bool compact = (DataTabs.SelectedItem == CollectionDepotTab || DataTabs.SelectedItem == BazaarTab)
             && CollectorRoot.ActualHeight is > 0 and < 650;
-        var visibility = compact ? W.Visibility.Collapsed : W.Visibility.Visible;
-        CollectorHeading.Visibility = CharacterCaption.Visibility = ComparisonHint.Visibility = ContributionFooter.Visibility = visibility;
-        CharacterPanel.Padding = new W.Thickness(compact ? 8 : 16);
-        CharacterPanel.Margin = new W.Thickness(0, 0, 0, compact ? 8 : 14);
-        // Keep saved-file feedback reachable in a short Settings host; the full
-        // path remains available on hover if it must be ellipsized.
-        SaveHint.TextWrapping = compact ? W.TextWrapping.NoWrap : W.TextWrapping.Wrap;
-        SaveHint.TextTrimming = compact ? W.TextTrimming.CharacterEllipsis : W.TextTrimming.None;
-        SaveHint.ToolTip = compact ? SaveHint.Text : null;
+        ComparisonHint.Visibility = compact ? W.Visibility.Collapsed : W.Visibility.Visible;
+        CharacterPanel.Padding = new W.Thickness(compact ? 8 : 14);
+        CharacterPanel.Margin = new W.Thickness(0, 0, 0, compact ? 8 : 12);
     }
 
     private void AcceptDepot(CollectionDepotCapture capture)
@@ -108,7 +102,7 @@ public partial class ItemCollectorWindow
                 throw new InvalidDataException("The selected reading changed while choosing a file. Start the export again.");
             if (!TryDepotExport(out var snapshot, out reason)) throw new InvalidDataException(reason);
             CollectionDepotExport.WriteNew(dialog.FileName, snapshot!);
-            SaveHint.Text = $"Saved {snapshot!.DistinctItemCount:N0} depot items locally: " + dialog.FileName;
+            ShowSavedFile($"Saved {snapshot!.DistinctItemCount:N0} depot items locally: " + dialog.FileName);
         }
         catch (Exception error) { Status("Depot was not exported: " + error.Message, true); }
     }

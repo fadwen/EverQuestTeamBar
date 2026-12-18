@@ -101,7 +101,10 @@ public partial class SpellOverlayManagerWindow
         var bars = new[] { ("Alder", "Berserker"), ("Runa", "Shadowknight"), ("Fellwort", "Shaman") }.Select((c,i) =>
             initial.Definition with { Id = "column" + i, Name = "Column " + i, Character = c.Item1, PersonaClass = c.Item2,
                 ColumnGroup = "Team", ColumnOrder = i, Width = 300, Scale = ColumnTestScale, FollowCharacterWindow = false, FreePosition = new(100,100),
-                Spells = initial.Definition.Spells.Select((s,n) => s with { View = n < 3 ? OverlayButtonView.Compact : OverlayButtonView.SpellList }).ToArray() }).ToArray();
+                Spells = initial.Definition.Spells.Select((s,n) => s with {
+                    View = n < 3 ? OverlayButtonView.Compact : OverlayButtonView.SpellList,
+                    Alias = n == 1 ? "Short alias" : s.Alias, ShowCompactName = n != 2 || i != 1
+                }).ToArray() }).ToArray();
         SpellOverlayStore.Save(store, new(3, bars), null);
         var loaded = SpellOverlayStore.Load(store).Library;
         check(loaded.Overlays.Select(d=>d.ColumnOrder).SequenceEqual([0,1,2]) && loaded.Overlays[0].Spells[0].View == OverlayButtonView.Compact,
@@ -194,8 +197,16 @@ public partial class SpellOverlayManagerWindow
             var hidden = SpellOverlayRules.Evaluate(bars[0],initial.Capture with { CharacterName=bars[0].Character,CharacterClass="Shaman",TargetHealthPercent=100 });
             check(hidden.TargetHealthPercent is null && hidden.Rows.Length==0,"A different persona cannot supply HP or spell rows to the configured column.");
             manager.selected=manager.definitions[0];manager.LoadEditor();
-            manager.columnGroupInput.Text="Raid";manager.columnOrderInput.Text="3";manager.columnHealthInput.IsChecked=false;manager.SaveColumnSettings();
-            check(manager.selected is { ColumnGroup:"Raid",ColumnOrder:2,ShowTargetHealth:false },"Column controls save group, position and target HP visibility together.");
+            int savedWidth=manager.selected!.Width;
+            manager.columnResourcesInput.IsChecked=false;manager.columnTargetNameplateInput.IsChecked=false;
+            manager.LoadEditor();
+            check(manager.selected is { ShowNameplateResources:false, ShowTargetNameplate:false }
+                && manager.columnResourcesInput.IsChecked==false && manager.columnTargetNameplateInput.IsChecked==false
+                && manager.definitions[1] is { ShowNameplateResources:true, ShowTargetNameplate:true },
+                "Visibility controls reload independently for each bar without changing adjacent bars.");
+            manager.columnGroupInput.Text="Raid";manager.columnOrderInput.Text="3";manager.SaveColumnSettings();
+            check(manager.selected is { ColumnGroup:"Raid",ColumnOrder:2,ShowTargetNameplate:false },"Column controls save group, position and target nameplate visibility together.");
+            check(manager.selected!.Width==savedWidth,"Changing both appearance options preserves the saved column width.");
         }
         finally { manager.StopOverlays(); manager.Close(); }
     }
@@ -244,9 +255,19 @@ internal sealed partial class SpellOverlayWindow
         check(controls.Take(3).Select(C.Grid.GetColumn).SequenceEqual([0,1,2]) && controls.Take(3).All(c=>C.Grid.GetRow(c)==0&&C.Grid.GetColumnSpan(c)==1),
             "Three compact spell buttons share one row.");
         check(C.Grid.GetRow(controls[3])==1&&C.Grid.GetColumnSpan(controls[3])==3,"A spell-list button occupies the next full row.");
-        check(controls.Take(3).All(c=>((C.Grid)c.Child).Children.OfType<C.StackPanel>().Single().Visibility==W.Visibility.Collapsed)
-            && ((C.Grid)controls[3].Child).Children.OfType<C.StackPanel>().Single().Visibility==W.Visibility.Visible,
-            "Compact spell cells omit the name and shortcut label area while spell-list rows retain their labels.");
+        C.StackPanel Labels(C.Border cell) => ((C.Grid)cell.Child).Children.OfType<C.StackPanel>().Single();
+        check(controls.Take(3).Select((cell, i) =>
+        {
+            var labels = Labels(cell);
+            var rule = currentDefinition!.Spells[i];
+            return C.Grid.GetColumn(labels) == 1 && C.Grid.GetColumnSpan(labels) == 1
+                && labels.Children[0] is C.TextBlock status && status.Visibility == W.Visibility.Visible
+                && labels.Children[1] is C.TextBlock { TextTrimming: W.TextTrimming.CharacterEllipsis, TextWrapping: W.TextWrapping.NoWrap } name
+                && name.Text == rule.DisplayName
+                && name.Visibility == (rule.ShowCompactName ? W.Visibility.Visible : W.Visibility.Collapsed)
+                && labels.Children.OfType<C.TextBlock>().Skip(2).All(t => t.Visibility == W.Visibility.Collapsed);
+        }).All(matches => matches) && Labels(controls[3]).Visibility == W.Visibility.Visible,
+            "Compact status and optional name or alias share the column beside the icon.");
         check(rows.Where(p=>!p.Key.Item3 && currentDefinition!.Spells[p.Key.Item1-1].View==OverlayButtonView.Compact).All(p=>
         {
             var rule=currentDefinition!.Spells[p.Key.Item1-1];var tooltip=p.Value.Border.ToolTip?.ToString() ?? "";
@@ -254,6 +275,6 @@ internal sealed partial class SpellOverlayWindow
         }),"Compact spell tooltips contain only the spell name and bracketed shortcut.");
         check(heading.Text==currentDefinition!.Character && !heading.Text.Contains('<') && classBadgeText.Text==SpellColumnLayout.ClassBadge(currentState!.CharacterClass ?? currentDefinition.PersonaClass)
             && classBadge.Child==classBadgeText && nameplate.Child is C.Grid && targetHealthText.Text.Contains("HP"),
-            "A distinct character nameplate contains a separate class badge above the target HP display.");
+            "A distinct character nameplate contains a separate class badge above the target nameplate.");
     }
 }

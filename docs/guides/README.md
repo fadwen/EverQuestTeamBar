@@ -4,7 +4,7 @@ Team Bar is a free Windows application for arranging EverQuest buttons and spell
 
 - [Set up your first button](first-button.md) to match characters to windows and connect a shortcut.
 - [Arrange buttons and groups](button-groups.md) to build floating controls, dock them on a spell bar, or use just an icon.
-- [Set up a spell overlay](spell-overlays.md) to track effects for a character and persona.
+- [Set up an action dock](spell-overlays.md) to track effects for a character and persona.
 - [Configure API contributions](api-contributions.md) to send selected observations to EQTradeskills or a compatible service.
 - [Use your Collection Depot](collection-depot.md) to compare Bazaar prices with owned stock or export stock for the DKP website.
 - [Save and preview EQ UI arrangements](eq-ui-profiles.md) to keep UI snapshots and associate them with screen presets.

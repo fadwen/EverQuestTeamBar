@@ -45,7 +45,7 @@
    </StackPanel>
   </ScrollViewer>
   <StackPanel Grid.Row="3" Margin="0,14,0,0">
-   <CheckBox x:Name="Confirmed" Content="I checked these characters and their active classes in the game." Margin="0,0,0,12" Foreground="{DynamicResource Text}" Checked="Confirmed_Changed" Unchecked="Confirmed_Changed"/>
+   <CheckBox x:Name="Confirmed" Style="{DynamicResource FloatingToggle}" Content="I checked these characters and their active classes in the game." Margin="0,0,0,12" Foreground="{DynamicResource Text}" Checked="Confirmed_Changed" Unchecked="Confirmed_Changed"/>
    <TextBlock x:Name="Feedback" Text="Window positions come from Windows. Character detection is separate from input compatibility." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,14"/>
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <Button x:Name="AutomaticChoice" Content="Use automatic detection" HorizontalAlignment="Left" Style="{DynamicResource Quiet}" Click="Automatic_Click" ToolTipService.ShowOnDisabled="True"/>

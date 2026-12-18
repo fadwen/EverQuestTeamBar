@@ -79,7 +79,7 @@ internal static class GroupCommandRunner
         if (restore.Count > 0 && lastTargetKey is not null && original is not null && active())
             await RestoreTargets(restore, sender, original, capture, lastTargetKey, send, active, issues, token);
 
-        if (roster.Length < 2) issues.Add("Connect another group member in Hot Keys.");
+        if (roster.Length < 2) issues.Add("Connect another group member in Action Buttons.");
         return $"{command.Name} {sender.Character.Name} · {sent} of {roster.Length - 1} hotkeys sent. " + string.Join(" ", issues);
     }
 

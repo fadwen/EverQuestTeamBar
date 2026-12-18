@@ -68,15 +68,15 @@ internal sealed class SpellOverlayLockWindow : W.Window
         if (showSettings)
         {
             var gear = MakeButton(MakeGlyph(SettingsShape));
-            gear.ToolTip = "Open this spell overlay's settings";
-            W.Automation.AutomationProperties.SetName(gear, "Open spell overlay settings");
+            gear.ToolTip = "Open this character column's settings";
+            W.Automation.AutomationProperties.SetName(gear, "Open character column settings");
             gear.Click += (_, _) => openSettings?.Invoke(); controls.Children.Add(gear);
         }
         pencilGlyph = MakeGlyph(PencilShape);
         if(addBar is not null)
         {
-            var add = MakeButton(MakeGlyph("M9,3 V15 M3,9 H15")); add.ToolTip="Add a saved spell bar to this container";
-            W.Automation.AutomationProperties.SetName(add,"Add spell bar to container"); add.Click+=(_,_)=>addBar(); controls.Children.Add(add); controls.Columns++;
+            var add = MakeButton(MakeGlyph("M9,3 V15 M3,9 H15")); add.ToolTip="Add a saved column to this dock";
+            W.Automation.AutomationProperties.SetName(add,"Add column to container"); add.Click+=(_,_)=>addBar(); controls.Children.Add(add); controls.Columns++;
         }
         pencil = MakeButton(pencilGlyph);
         pencil.Click += (_, _) => display.ToggleButtonEditing();

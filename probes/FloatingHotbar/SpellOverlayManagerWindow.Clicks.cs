@@ -31,7 +31,7 @@ public partial class SpellOverlayManagerWindow
     private async Task RefreshClickSession()
     {
         var configured = applied.Where(d => d.HasClickMappings).ToArray();
-        ClickSessionPanel.Visibility = configured.Length == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
+        if (configured.Length == 0) ClickSessionStatus.Visibility = W.Visibility.Collapsed;
         if (review || closed || exiting || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData) || checkingClicks || AppInputSession.IsRecovering
             || AppInputSession.HasPendingReconnect && AppInputSession.Current is null || configured.Length == 0 || ClickClock() < nextClickCheck) return;
         checkingClicks = true; nextClickCheck = ClickClock().AddSeconds(1);
@@ -54,6 +54,7 @@ public partial class SpellOverlayManagerWindow
             if (reply?.Ok == true) { ResetHostRetry(); hostConnectionMessage = reply.Message; }
             if (reply?.Session != clickSession) { clickRegistrations.Clear(); clickSession = reply?.Session; }
             string message = reply?.Message ?? hostConnectionMessage ?? "Waiting for a spell input connection";
+            string? issue = reply is { Ok: true, Paused: false } ? null : message;
             // Inactive persona bars must not consume the native controller's
             // eight simultaneous overlay slots. Release them before registering replacements.
             foreach (var definition in configured.Where(d => !floating[d.Id].IsVisible))
@@ -94,12 +95,14 @@ public partial class SpellOverlayManagerWindow
                     else clickRegistrations.Remove(definition.Id);
                 }
                 message = response?.Message ?? message;
+                if (response is not { Ok: true, Paused: false }) issue ??= message;
                 if (response?.RefreshCharactersRequired == true) RefreshChangedCharacters();
                 // A stale/incompatible host that still reports Paused fails closed.
                 // Current input hosts are ready immediately and require no Resume.
                 window.SetClickConnection(response?.Ok == true, response?.Paused ?? true, message, SendSpellClick, response?.RepeatingActionKey);
             }
-            ClickSessionStatus.Text = message;
+            ClickSessionStatus.Text = issue ?? "";
+            ClickSessionStatus.Visibility = issue is null ? W.Visibility.Collapsed : W.Visibility.Visible;
         }
         catch (Exception error)
         {
@@ -107,6 +110,7 @@ public partial class SpellOverlayManagerWindow
             clickSession = null; clickRegistrations.Clear();
             hostConnectionMessage = "Spell buttons unavailable · " + error.Message;
             ClickSessionStatus.Text = hostConnectionMessage;
+            ClickSessionStatus.Visibility = W.Visibility.Visible;
             foreach (var window in floating.Values) window.SetClickConnection(false, true, hostConnectionMessage, SendSpellClick);
         }
         finally { checkingClicks = false; }
@@ -158,7 +162,7 @@ public partial class SpellOverlayManagerWindow
         {
             if (ownedClickHost is not null) await CloseOwnedClickHost();
             if (closed || exiting || epoch != generation) return null;
-            hostConnectionMessage = ClickSessionStatus.Text = "Connecting spell buttons…";
+            hostConnectionMessage = "Connecting spell buttons…";
             var launched = await StartSpellInputHost();
             if (closed || exiting || epoch != generation) { launched.CloseIfOwned(); ResetHostRetry(); return null; }
             ownedClickHost = launched; ownedHostCharacters = ConfiguredCharacters(configured); ownedHostNeedsRestart = false;

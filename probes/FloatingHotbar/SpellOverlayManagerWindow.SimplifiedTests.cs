@@ -20,14 +20,14 @@ public partial class SpellOverlayManagerWindow
         {
             Replace(fixture); LoadEditor();
             SelectRule(0); UpdateLayout();
-            check(ClickModifierChoice.TranslatePoint(new(), SelectedSpellSettings).X < ClickKeyChoice.TranslatePoint(new(), SelectedSpellSettings).X,
-                "spell editor shows Hold Key(s) on the left and Click Key on the right");
+            check(RecordSpellKey.Content as string == "Alt+6" && ClearSpellKey.IsEnabled,
+                "The spell editor displays the existing shortcut beside Clear.");
             check(WatchList.Items.OfType<SpellWatchChoice>().Select(c => (c.Section, c.Rule.SpellId)).SequenceEqual(
                 new[] { ("NPC", 100), ("NPC", 300), ("Player", 200), ("Player", 400) }), "watch list groups interleaved saved rules into NPC and Player sections");
             SpellTabs.SelectedItem = AddTab; WatchList.SelectedItem = Choice(200, "Player");
             check(SpellTabs.SelectedItem == ConfigureTab && SelectedSpellName.Text == player.Name && CurrentRuleIndex == 1,
                 "selecting a grouped player rule immediately shows its settings using the saved rule index");
-            ClickKeyChoice.SelectedIndex = Array.IndexOf(InputKeys.Names, "8") + 1;
+            TestRecordSpellKey("8", System.Windows.Input.ModifierKeys.Alt);
             check(selected!.Spells[1].ClickKey == "Alt+8" && selected.Spells[2] == npc2, "editing a sorted row cannot change its neighbor's key");
             var before = selected.Spells.ToArray();
             check(MoveRule(Choice(300), Choice(100), false), "drag reorder can move an NPC spell above another NPC spell");
@@ -41,6 +41,15 @@ public partial class SpellOverlayManagerWindow
             RemoveSpell_Click(new C.Button { Tag = Choice(200, "Player") }, new(C.Button.ClickEvent));
             check(selected.Spells.Select(s => s.SpellId).SequenceEqual(new[] { 300, 100, 400 }) && CurrentRuleIndex == 0,
                 "inline X removes its own unselected row and keeps the selected rule");
+            Replace(fixture); LoadEditor();
+            var always = npc1 with { Target = SpellTargetKind.Cooldown, ShowCooldown = false };
+            var ability = npc2 with { Target = SpellTargetKind.AlternateAbility };
+            Replace(fixture with { Spells = [always, player, ability] }); LoadEditor(); SelectRule(0);
+            check(TargetChoice.SelectedItem as string == "Always visible" && AddTargetChoice.Items[2] as string == "Always visible"
+                && ShowActionCooldown.IsChecked == false, "Both section selectors use Always visible independently of cooldown display.");
+            check(MoveRule(Choice(300, "Always visible"), Choice(100, "Always visible"), false)
+                && selected!.Spells.SequenceEqual(new[] { ability, player, always }),
+                "Reordering Always visible entries preserves the player section, ability types and cooldown preferences.");
             Replace(fixture); LoadEditor();
             var shared = npc1 with { Target = SpellTargetKind.Either };
             Replace(selected! with { Spells = [shared, player] }); LoadEditor();
@@ -96,9 +105,24 @@ public partial class SpellOverlayManagerWindow
             check(SearchResults.ActualHeight >= 100 && AddScroll.ScrollableHeight > 0, "small-window picker keeps a usable list and scroll access to every action");
             SelectRule(1, "Player"); ShowConfigure();
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle); UpdateLayout();
-            check(ClickKeyChoice.IsVisible && SelectedSpellName.IsVisible && ConfigureScroll.VerticalOffset == 0,
+            check(RecordSpellKey.IsVisible && ClearSpellKey.IsVisible && SelectedSpellName.IsVisible && ConfigureScroll.VerticalOffset == 0,
                 "selected spell name and key settings stay immediately visible at minimum window size");
             Height = oldHeight; Width = oldWidth;
+            editorAbilities = new([new(486, "Sample AA", 0, "Ctrl+A", "Hotbar 2", 60)]);
+            SpellSearch.Text = "";
+            SpellSourceChoice.SelectedIndex = 3;
+            AddSpell_Click(this, new());
+            check(selected!.Spells.Last() is { Target: SpellTargetKind.AlternateAbility, AutoKey: true, ClickKey: null }
+                && AutoSpellKey.IsChecked == true && !TargetChoice.IsEnabled && AbilityHint.Text.Contains("Ctrl+A")
+                && ShowMissing.Visibility == W.Visibility.Collapsed && !AddAlternativeButton.IsEnabled,
+                "Live AA picker creates an always-visible cooldown with a detected shortcut and no target settings.");
+            SetSpellKey((SpellWatchChoice)WatchList.SelectedItem, "Alt+6");
+            check(selected.Spells.Last() is { AutoKey: false, ClickKey: "Alt+6" }, "A manual recording overrides automatic detection.");
+            AutoSpellKey.IsChecked = true; AutoSpellKey_Click(this, new());
+            check(selected.Spells.Last() is { AutoKey: true, ClickKey: null }, "Automatic detection clears the manual override.");
+            ClearSpellKey_Click(this, new());
+            check(!selected.Spells.Last().HasAction, "Clear leaves a display-only AA timer.");
+            editorAbilities = new([]);
         }
         finally
         {

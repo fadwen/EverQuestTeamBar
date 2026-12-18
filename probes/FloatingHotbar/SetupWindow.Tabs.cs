@@ -95,5 +95,10 @@ public partial class SpellOverlayManagerWindow
         _ = InitializeRuntime();
         return settingsContent;
     }
-    internal void SetSettingsTheme(AppearanceTheme theme) => ThemePalette.Apply(Resources, theme);
+    internal void SetSettingsTheme(AppearanceTheme theme)
+    {
+        ThemePalette.Apply(Resources, theme);
+        previewTheme = FloatingThemes.ForAppTheme(theme);
+        if (initialized) RefreshActionRows();
+    }
 }

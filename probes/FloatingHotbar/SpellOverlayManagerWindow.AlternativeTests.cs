@@ -86,7 +86,7 @@ public partial class SpellOverlayManagerWindow
             Replace(approved); LoadEditor();
             SetCatalog(names with { Sha256 = "refreshed-alternatives-fixture" });
             OverlayName.Text = "Renamed alternatives";
-            CasterChoice.SelectedIndex = 0; ClickKeyChoice.SelectedIndex = Array.IndexOf(InputKeys.Names, "PageDown") + 1;
+            CasterChoice.SelectedIndex = 0; TestRecordSpellKey("PageDown", System.Windows.Input.ModifierKeys.Alt);
             Move(1); Move(-1);
             check(selected!.Spells[0].Alternatives!.SequenceEqual(approved.Spells[0].Alternatives!)
                 && selected.Spells[0].Caster == SpellCasterKind.Mine && selected.Spells[0].ClickKey == "Alt+PageDown"

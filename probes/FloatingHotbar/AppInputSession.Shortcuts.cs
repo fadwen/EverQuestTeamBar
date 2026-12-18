@@ -11,7 +11,7 @@ internal sealed partial class AppInputSession
     internal void CancelShortcutRepeats() { if (!IsClosed) workspace.CancelShortcutRepeats(); }
     internal string RunButtonShortcut(string action) =>
         !IsClosed && action.StartsWith(ShortcutProfilePrefix, StringComparison.Ordinal)
-            ? workspace.RunButtonShortcut(action[ShortcutProfilePrefix.Length..]) : "Connect hot keys to run a saved button.";
+            ? workspace.RunButtonShortcut(action[ShortcutProfilePrefix.Length..]) : "Select characters in Action Buttons to run a saved button.";
 }
 
 internal sealed partial class FloatingWorkspace
@@ -48,7 +48,7 @@ internal sealed partial class FloatingWorkspace
     internal string RunButtonShortcut(string action)
     {
         if (!Ready || live.FloatingHotkeysCleared || EqUiInputPause.Active || cancelInFlight)
-            return "Connect hot keys to run a saved button.";
+            return "Select characters in Action Buttons to run a saved button.";
         bool repeat = action.StartsWith("repeat:", StringComparison.Ordinal);
         if (!repeat && !action.StartsWith("run:", StringComparison.Ordinal)) return "Unknown shortcut.";
         string key = action[(repeat ? 7 : 4)..];
@@ -64,6 +64,8 @@ internal sealed partial class FloatingWorkspace
             : Routing.Resolve(live.Team, team!.Id, live.Clients);
         if (taps.Length == 0) return "No active recipients for this button.";
 
+        taps = Routing.ForForeground(taps, current, Native.GetForegroundWindow().ToInt64());
+        if (taps.Length == 0) return "Select a connected EQ window with another character connected.";
         var currentButtons = appliedButtons;
         var currentTeam = live.Team;
         busy = true;

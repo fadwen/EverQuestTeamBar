@@ -14,8 +14,11 @@ internal sealed class CharacterNameplateResources : W.FrameworkElement
     private W.Size clipSize;
     private M.RectangleGeometry? roundedClip;
 
-    internal CharacterNameplateResources()
+    private readonly bool healthOnly;
+
+    internal CharacterNameplateResources(bool healthOnly = false)
     {
+        this.healthOnly = healthOnly;
         IsHitTestVisible = false; Focusable = false;
         UseLayoutRounding = true; SnapsToDevicePixels = true;
     }
@@ -26,7 +29,7 @@ internal sealed class CharacterNameplateResources : W.FrameworkElement
     internal void SetValues(double? hp, double? mp, double? ep, string? characterClass)
     {
         static double? Valid(double? value) => value is { } number && double.IsFinite(number) && number >= 0 && number <= 100 ? number : null;
-        bool nextHasMana = ClassHasMana(characterClass);
+        bool nextHasMana = !healthOnly && ClassHasMana(characterClass);
         var nextHealth = Valid(hp); var nextMana = nextHasMana ? Valid(mp) : null; var nextEndurance = Valid(ep);
         if (health == nextHealth && mana == nextMana && endurance == nextEndurance && hasMana == nextHasMana) return;
         health = nextHealth; mana = nextMana; endurance = nextEndurance; hasMana = nextHasMana;
@@ -38,6 +41,7 @@ internal sealed class CharacterNameplateResources : W.FrameworkElement
         get
         {
             static string Value(string label, double? percent) => label + (percent is { } p ? $" {p:0.#}%" : " unavailable");
+            if (healthOnly) return Value("HP", health);
             return Value("HP", health) + " · " + Value("Endurance", endurance) + (hasMana ? " · " + Value("Mana", mana) : "");
         }
     }
@@ -70,7 +74,7 @@ internal sealed class CharacterNameplateResources : W.FrameworkElement
         }
         drawing.PushClip(roundedClip);
         if (health is > 0) drawing.DrawRectangle(healthBrush, null, new(0, 0, size.Width * health.Value / 100, size.Height));
-        DrawTrack(drawing, size.Width, 0, endurance, enduranceBrush);
+        if (!healthOnly) DrawTrack(drawing, size.Width, 0, endurance, enduranceBrush);
         if (hasMana) DrawTrack(drawing, size.Width, Math.Max(0, size.Height - TrackHeight), mana, manaBrush);
         drawing.Pop();
     }

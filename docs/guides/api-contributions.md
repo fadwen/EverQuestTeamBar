@@ -17,6 +17,8 @@ The collector initially selects an available supported Live character. Choose th
 4. Open a supported view in the game. For example, opening a tradeskill window can expose recipe entries. Selecting a recipe can supply its ingredient details.
 5. Open **Recently shared** to check delivery receipts. A receipt confirms that the destination received the observation. It may review the data before publishing it.
 
+Hover over the sharing badge beside **Contributions** to see each destination’s status. Pending uploads and errors appear below the results. **Retry upload** appears when a queue can be retried.
+
 You can turn sharing off for one destination without changing the other. Windows protects saved API keys for the current user. Keep keys out of GitHub issues, screenshots, and exported examples.
 
 Verified inventory and inspected items can include weight, size, tribute, heroic stats, heal amount, spell damage, clairvoyance and a separate lore-equipped group. Unknown fields remain absent. Inspect the augmentation itself to collect its intrinsic focus effect; supported cast-proc references also collect the named spell definition, without treating it as an additional intrinsic item proc.

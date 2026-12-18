@@ -6,6 +6,7 @@ internal sealed partial class FloatingWorkspace
         internal readonly ScheduledTapSequence Plan = plan;
         internal readonly bool SpellChannel = spellChannel, SpellRequest = spellRequest;
         internal readonly Func<bool>? SourceValid = sourceValid;
+        internal Func<TeamBar.SpellSendCheck>? BeforeSend;
         internal TaskCompletionSource<bool>? GroupCompletion;
         internal readonly Dictionary<int, TargetCapture> Targets = [];
         internal readonly Dictionary<int, TeamBar.MemberTarget> Selecting = [];
@@ -52,14 +53,14 @@ internal sealed partial class FloatingWorkspace
 
     private void BeginTapSequence(RoutedTap[] taps, bool spellChannel = false, string? actionKey = null, bool repeat = false,
         long sourceWindow = 0, Func<bool>? sourceValid = null, TargetCapture? initialTarget = null,
-        TaskCompletionSource<bool>? groupCompletion = null)
+        TaskCompletionSource<bool>? groupCompletion = null, Func<TeamBar.SpellSendCheck>? beforeSend = null)
     {
         // Saving an interval never starts repetition. Only this explicit long
         // click opts in, including for old buttons with no saved interval.
         var interval = repeat ? taps[0].RepeatInterval ?? ActionSequenceSettings.DefaultRepeatInterval : null;
         if (repeat && actionKey is null) throw new InvalidOperationException("A repeating button needs an action identity.");
         var run = new SequenceRun(new(taps.Select(t => t with { RepeatInterval = interval }).ToArray(), ChooseRepeatDelay),
-            spellChannel, sourceWindow != 0, sourceValid) { GroupCompletion = groupCompletion };
+            spellChannel, sourceWindow != 0, sourceValid) { GroupCompletion = groupCompletion, BeforeSend = beforeSend };
         if (sequenceRuns.Count == 0)
         { activeRun = run; sequenceRecipientsSkipped = false; lastSequenceStopStatus = lastRepeatCancellationStatus = null; }
         sequenceRuns.Add(run);
@@ -220,6 +221,29 @@ internal sealed partial class FloatingWorkspace
                 if (!sequenceRuns.Contains(ready) || !busy || !connected || cancelInFlight || IsDisposed || Disposing) return;
                 if (ready.SourceValid?.Invoke() == false)
                 { CancelPendingInput("Group targeting unavailable or settings changed", "settings_changed"); return; }
+            }
+            if (ready.BeforeSend is { } verify)
+            {
+                TeamBar.SpellSendCheck result;
+                try { result = verify(); }
+                catch (Exception e) when (TeamBar.GroupCommandRunner.ReadFailure(e)) { result = TeamBar.SpellSendCheck.Changed; }
+                if (result == TeamBar.SpellSendCheck.Cooling)
+                {
+                    // No native tap or acknowledgement. Only this spell's current cycle is skipped.
+                    plan.SkipCoolingSpell(due);
+                    if (plan.Count == 0)
+                    {
+                        sequenceRuns.Remove(ready);
+                        lastSequenceStopStatus = "Ability is on cooldown";
+                        if (sequenceRuns.Count == 0) FinishTapSequence();
+                    }
+                    return;
+                }
+                if (result == TeamBar.SpellSendCheck.Changed)
+                {
+                    CancelPendingInput("Ability, shortcut or target changed · wait for the overlay to refresh", "mapping_changed");
+                    return;
+                }
             }
             var batch = plan.TakeReady(due, selections);
             if (batch.Any(t => t.Scan <= 0 || t.TargetMember is not null || t.GroupAction is not null))

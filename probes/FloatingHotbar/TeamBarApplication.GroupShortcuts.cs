@@ -21,9 +21,9 @@ internal sealed partial class TeamBarApplication
     {
         var session = AppInputSession.Current;
         if (session is not { Ready: true })
-        { ReportGroup(command, "Wait for Hot Keys to reconnect."); return; }
+        { ReportGroup(command, "Wait for Action Buttons to reconnect."); return; }
         if (!GameDataAccess.IsEnabled(MemoryFeature.SpellBarData))
-        { ReportGroup(command, "Enable spell bar data to verify group members and targets."); return; }
+        { ReportGroup(command, "Enable column data to verify group members and targets."); return; }
         var roster = session.ShortcutClients;
         var sender = roster.SingleOrDefault(c => c.Window == leaderWindow.ToInt64());
         if (sender is null || sender.UserAssigned || sender.ClientChannel != "Live")

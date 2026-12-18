@@ -12,7 +12,7 @@ public partial class SpellOverlayManagerWindow
     private string? selectedContainerId;
     private bool loadingContainers;
     private SpellBarContainer? SelectedContainer => containers.FirstOrDefault(c=>c.Id==selectedContainerId);
-    private SpellOverlayLibrary DraftLibrary() => SpellContainers.Normalize(new(3,definitions.ToArray()) { Containers = containers.ToArray() });
+    private SpellOverlayLibrary DraftLibrary() => ActionDocks.Compose(savedLibrary,new(3,definitions.ToArray()) { Containers = containers.ToArray() });
     private SpellOverlayDefinition[] ActiveBars() => SpellContainers.Active(savedLibrary);
     private C.Button ContainerButton(string label, Action action)
     {
@@ -25,18 +25,18 @@ public partial class SpellOverlayManagerWindow
         RestoreContainers();
         var sidebar = (C.DockPanel)OverlayList.Parent;
         var top = new C.StackPanel(); C.DockPanel.SetDock(top,C.Dock.Top); sidebar.Children.Insert(0,top);
-        top.Children.Add(new C.TextBlock { Text="CONTAINERS", FontWeight=W.FontWeights.SemiBold, Margin=new(0,3,0,6) });
+        top.Children.Add(new C.TextBlock { Text="ACTION DOCKS", FontWeight=W.FontWeights.SemiBold, Margin=new(0,3,0,6) });
         containerList.ItemsSource = containers; top.Children.Add(containerList);
-        top.Children.Add(ContainerButton("+ New container",CreateContainer));
-        top.Children.Add(new C.TextBlock { Text="SAVED SPELL BARS", FontWeight=W.FontWeights.SemiBold, Margin=new(0,20,0,8) });
-        foreach(var button in sidebar.Children.OfType<C.Button>()) button.Content = "+ New spell bar";
+        top.Children.Add(ContainerButton("+ New dock",CreateContainer));
+        top.Children.Add(new C.TextBlock { Text="SAVED COLUMNS", FontWeight=W.FontWeights.SemiBold, Margin=new(0,20,0,8) });
+        foreach(var button in sidebar.Children.OfType<C.Button>()) button.Content = "+ New column";
         containerList.SelectionChanged += (_,_)=>
         { if(loadingContainers || containerList.SelectedItem is not SpellBarContainer c) return; selectedContainerId=c.Id; ShowContainerEditor(); };
         OverlayList.PreviewMouseLeftButtonDown += (_,_)=>ShowBarEditor();
-        containerEditor.Content=containerBody; C.Grid.SetColumn(containerEditor,2); ((C.Grid)Editor.Parent).Children.Add(containerEditor);
+        containerEditor.Content=containerBody; C.Grid.SetRow(containerEditor,1); C.Grid.SetColumn(containerEditor,2); ((C.Grid)Editor.Parent).Children.Add(containerEditor);
         // Placement belongs to the container, not the saved spell definition.
         ((C.Grid)((C.StackPanel)PlacementChoice.Parent).Parent).Visibility=W.Visibility.Collapsed;
-        OverlayEnabled.Content="Enable this bar in its container";
+        OverlayEnabled.Content="Enable this column in its dock";
     }
     private void RestoreContainers()
     {
@@ -47,7 +47,7 @@ public partial class SpellOverlayManagerWindow
     private void CreateContainer()
     {
         if(containers.Count>=128) throw new InvalidDataException("Use up to 128 containers.");
-        var value=new SpellBarContainer(Guid.NewGuid().ToString("N"),"Container "+(containers.Count+1),[]);
+        var value=new SpellBarContainer(Guid.NewGuid().ToString("N"),"Dock "+(containers.Count+1),[]);
         containers.Add(value); selectedContainerId=value.Id; containerList.SelectedItem=value; ShowContainerEditor(); Dirty();
     }
     private void ChangeContainer(SpellBarContainer value, bool redraw=false)
@@ -61,45 +61,74 @@ public partial class SpellOverlayManagerWindow
         if(SelectedContainer is not { } value) return;
         loadingContainers=true;containerList.SelectedItem=value;loadingContainers=false;
         Editor.Visibility=W.Visibility.Collapsed; containerEditor.Visibility=W.Visibility.Visible; containerBody.Children.Clear();
-        containerBody.Children.Add(new C.TextBlock { Text="Spell bar container", FontSize=24, FontWeight=W.FontWeights.SemiBold });
-        containerBody.Children.Add(new C.TextBlock { Text="One frame and toolbar, with a dedicated column for each character. Shared buttons surround the whole container.", TextWrapping=W.TextWrapping.Wrap, Margin=new(0,8,0,18) });
-        var name=new C.TextBox { Text=value.Name, MaxLength=60 }; W.Automation.AutomationProperties.SetName(name,"Container name");
+        var name=new C.TextBox { Text=value.Name, MaxLength=60 }; W.Automation.AutomationProperties.SetName(name,"Dock name");
         name.TextChanged+=(_,_)=> { if(SelectedContainer is {} c && !string.IsNullOrWhiteSpace(name.Text)) ChangeContainer(c with { Name=name.Text.Trim() }); };
-        var nameLabel=new C.Label { Content="Container name",Target=name };nameLabel.SetResourceReference(C.Control.ForegroundProperty,"Text");
+        var nameLabel=new C.Label { Content="Dock name",Target=name };nameLabel.SetResourceReference(C.Control.ForegroundProperty,"Text");
         containerBody.Children.Add(nameLabel); containerBody.Children.Add(name);
-        var enabled=new C.CheckBox { Content="Show this container", IsChecked=value.Enabled, Margin=new(0,14,0,14) };
+        var enabled=new C.CheckBox { Content="Show this dock", IsChecked=value.Enabled, Margin=new(0,14,0,14) };
         enabled.Checked+=(_,_)=> { if(SelectedContainer is {} c) ChangeContainer(c with { Enabled=true }); };
         enabled.Unchecked+=(_,_)=> { if(SelectedContainer is {} c) ChangeContainer(c with { Enabled=false }); }; containerBody.Children.Add(enabled);
         var placement=new C.ComboBox { ItemsSource=new[]{"Free placement", "Follow first active bar's character"}, SelectedIndex=value.FollowCharacterWindow?1:0,MinHeight=34 };
         placement.SelectionChanged+=(_,_)=> { if(SelectedContainer is {} c) ChangeContainer(c with { FollowCharacterWindow=placement.SelectedIndex==1 }); };
-        W.Automation.AutomationProperties.SetName(placement,"Container placement"); containerBody.Children.Add(placement);
-        containerBody.Children.Add(new C.TextBlock { Text="BARS · LEFT TO RIGHT",FontWeight=W.FontWeights.SemiBold,Margin=new(0,24,0,8) });
+        W.Automation.AutomationProperties.SetName(placement,"Dock placement"); containerBody.Children.Add(placement);
+        var appearance=new C.WrapPanel { Margin=new(0,12,0,0) };
+        var members=definitions.Where(b=>value.BarIds.Contains(b.Id)).ToArray();
+        void Option(string text, bool? state, Action<bool> apply)
+        {
+            var option=new C.CheckBox { Content=text, IsChecked=state, Margin=new(0,4,18,0) };
+            option.Click+=(_,_)=>Act(()=>apply(option.IsChecked==true));
+            appearance.Children.Add(option);
+        }
+        void Bulk(string label,Func<SpellOverlayDefinition,bool> read,Func<SpellOverlayDefinition,bool,SpellOverlayDefinition> write)
+        {
+            if(members.Length==0) return;
+            Option(label,members.All(read)?true:members.Any(read)?null:false,on=>
+            {
+                loading=true;
+                try
+                {
+                    for(int i=0;i<definitions.Count;i++) if(value.BarIds.Contains(definitions[i].Id))
+                    {
+                        var updated=write(definitions[i],on);
+                        definitions[i]=updated;
+                        if(selected?.Id==updated.Id) { selected=updated; OverlayList.SelectedItem=updated; }
+                    }
+                }
+                finally { loading=false; }
+                LoadEditor(); Dirty();
+            });
+        }
+        Option("Tighter spacing",value.TightSpacing,on=>ChangeContainer(SelectedContainer! with { TightSpacing=on }));
+        Bulk("HP, mana and endurance",b=>b.ShowNameplateResources,(b,on)=>b with { ShowNameplateResources=on });
+        Bulk("Show target nameplate",b=>b.ShowTargetNameplate,(b,on)=>b with { ShowTargetNameplate=on });
+        containerBody.Children.Add(appearance);
+        containerBody.Children.Add(new C.TextBlock { Text="CHARACTER COLUMNS",FontWeight=W.FontWeights.SemiBold,Margin=new(0,24,0,8) });
         foreach(var id in value.BarIds)
         {
             var bar=definitions.Single(b=>b.Id==id); int index=Array.IndexOf(value.BarIds,id);
             var row=new C.DockPanel { Margin=new(0,3,0,3) };
             void Tool(string text,Action action,bool active=true) { var b=ContainerButton(text,action); b.IsEnabled=active; C.DockPanel.SetDock(b,C.Dock.Right); row.Children.Add(b); }
             Tool("Remove",()=>RemoveContainerBar(id)); Tool("→",()=>MoveContainerBar(id,1),index<value.BarIds.Length-1); Tool("←",()=>MoveContainerBar(id,-1),index>0);
-            row.Children.Add(ContainerButton(bar.EditorName+" · "+bar.CharacterPersona,()=> { ShowBarEditor(); OverlayList.SelectedItem=bar; selected=bar; LoadEditor(); }));
+            row.Children.Add(ContainerButton(bar.EditorName+" · "+bar.CharacterPersona,()=> { ShowBarEditor(); OverlayList.SelectedItem=definitions.Single(b=>b.Id==id); LoadEditor(); }));
             containerBody.Children.Add(row);
         }
-        if(value.BarIds.Length==0) containerBody.Children.Add(new C.TextBlock { Text="This container is empty. Add an existing spell bar with +.", Margin=new(0,10,0,10) });
-        containerBody.Children.Add(ContainerButton("+ Add spell bar",()=>ShowContainerEditor(true)));
+        if(value.BarIds.Length==0) containerBody.Children.Add(new C.TextBlock { Text="This dock is empty. Add an existing column with +.", Margin=new(0,10,0,10) });
+        containerBody.Children.Add(ContainerButton("+ Add column",()=>ShowContainerEditor(true)));
         if(picker)
         {
             var choices=definitions.Where(b=>!value.BarIds.Contains(b.Id)).ToArray();
-            containerBody.Children.Add(new C.TextBlock { Text="CHOOSE A SAVED SPELL BAR", Margin=new(0,15,0,6),FontWeight=W.FontWeights.SemiBold });
+            containerBody.Children.Add(new C.TextBlock { Text="CHOOSE A SAVED COLUMN", Margin=new(0,15,0,6),FontWeight=W.FontWeights.SemiBold });
             foreach(var bar in choices)
             {
                 var previous=containers.FirstOrDefault(c=>c.BarIds.Contains(bar.Id));
                 containerBody.Children.Add(ContainerButton("+ "+bar.EditorName+" · "+bar.CharacterPersona+(previous is null?"":" · Move from "+previous.Name),()=>AddContainerBar(bar.Id)));
             }
-            if(choices.Length==0) containerBody.Children.Add(new C.TextBlock { Text="All saved bars are already here. Create a saved spell bar to add another.", TextWrapping=W.TextWrapping.Wrap });
+            if(choices.Length==0) containerBody.Children.Add(new C.TextBlock { Text="All saved columns are already here. Create a saved column to add another.", TextWrapping=W.TextWrapping.Wrap });
         }
-        containerBody.Children.Add(new C.TextBlock { Text="Removing a bar here preserves it in Saved spell bars. Columns automatically hide when their character or persona is unavailable.",TextWrapping=W.TextWrapping.Wrap,Margin=new(0,20,0,12) });
-        containerBody.Children.Add(new C.TextBlock { Text="SHARED OUTSIDE BUTTONS",FontWeight=W.FontWeights.SemiBold,Margin=new(0,16,0,10) });
+        containerBody.Children.Add(new C.TextBlock { Text="Removing a column here preserves it in Saved columns. Columns automatically hide when their character or persona is unavailable.",TextWrapping=W.TextWrapping.Wrap,Margin=new(0,20,0,12) });
+        containerBody.Children.Add(new C.TextBlock { Text="TEAM STRIP & SIDE GROUPS",FontWeight=W.FontWeights.SemiBold,Margin=new(0,16,0,10) });
         LoadSharedDockEditor(value);
-        containerBody.Children.Add(ContainerButton("Remove container",()=> { if(SelectedContainer is {} c) containers.Remove(c); selectedContainerId=containers.FirstOrDefault()?.Id; if(selectedContainerId is null) ShowBarEditor(); else ShowContainerEditor(); Dirty(); }));
+        containerBody.Children.Add(ContainerButton("Remove dock",()=> { if(SelectedContainer is {} c) containers.Remove(c); selectedContainerId=containers.FirstOrDefault()?.Id; if(selectedContainerId is null) ShowBarEditor(); else ShowContainerEditor(); Dirty(); }));
     }
     private void AddContainerBar(string id)
     {

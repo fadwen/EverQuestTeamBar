@@ -4,23 +4,27 @@ namespace TeamBar;
 
 internal sealed partial class SpellOverlayWindow
 {
-    private readonly C.Grid targetHealth = new() { Height = 18, Margin = new(0, 0, 0, 10) };
-    private readonly C.ProgressBar targetHealthFill = new() { Minimum = 0, Maximum = 100, IsHitTestVisible = false };
-    private readonly C.TextBlock targetHealthText = new() { FontSize = 11, HorizontalAlignment = W.HorizontalAlignment.Center, VerticalAlignment = W.VerticalAlignment.Center, IsHitTestVisible = false };
+    private readonly C.Border targetNameplate = new() { CornerRadius = new(6), BorderThickness = new(1), Margin = new(0, 0, 0, 10) };
+    private readonly CharacterNameplateResources targetHealthFill = new(healthOnly: true);
+    private readonly C.TextBlock targetHealthText = new() { FontSize = 13, FontWeight = W.FontWeights.SemiBold,
+        Margin = new(8, 0, 0, 0), VerticalAlignment = W.VerticalAlignment.Center };
     internal Action<string, int, SpellTargetKind>? OpenSpellSettings;
-    private void InitializeTargetHealth()
-    { targetHealth.Children.Add(targetHealthFill); targetHealth.Children.Add(targetHealthText); }
-    private void UpdateTargetHealth(SpellOverlayDefinition definition, SpellOverlayState state)
+
+    private void UpdateTargetNameplate(SpellOverlayDefinition definition, SpellOverlayState state)
     {
-        var visibility = definition.ShowTargetHealth ? W.Visibility.Visible : W.Visibility.Collapsed;
-        if (targetHealth.Visibility != visibility) { targetHealth.Visibility = visibility; measureNeeded = true; }
-        double? hp = state.TargetHealthPercent is >= 0 and <= 100 ? state.TargetHealthPercent : null;
-        targetHealthFill.Value = hp ?? 0;
-        targetHealthFill.Foreground = Brush(hp is < 25 ? "#D3656C" : theme.Accent);
-        targetHealthFill.Background = Brush(theme.Button); targetHealthFill.BorderThickness = new(0);
-        targetHealthText.Foreground = Brush(theme.Text);
-        targetHealthText.Background = Brush(theme.Bar); targetHealthText.Padding = new(4, 0, 4, 0);
-        targetHealthText.Text = hp is { } value ? $"{value:0}% HP" : "HP unavailable";
-        targetHealth.ToolTip = hp is null ? "A verified target HP reading is not available." : "Current target health";
+        var visibility = definition.ShowTargetNameplate || state.TargetDisplay == SpellTargetDisplay.Status
+            ? W.Visibility.Visible : W.Visibility.Collapsed;
+        if (targetNameplate.Visibility != visibility) { targetNameplate.Visibility = visibility; measureNeeded = true; }
+        bool named = state.TargetDisplay == SpellTargetDisplay.Name;
+        double? hp = named && state.TargetHealthPercent is >= 0 and <= 100 ? state.TargetHealthPercent : null;
+        targetHealthFill.SetValues(hp, null, null, null);
+        if (target.Text != state.Target) { target.Text = state.Target; measureNeeded = true; }
+        string detail = !named ? "" : hp is { } value ? $"{value:0}% HP" : "HP —";
+        if (targetHealthText.Text != detail) targetHealthText.Text = detail;
+        targetHealthText.Visibility = named ? W.Visibility.Visible : W.Visibility.Collapsed;
+
+        // Preserve the full name on narrow columns and the reason for any read failure.
+        string tip = named ? $"{state.Target} · {targetHealthFill.Description}\n{state.Message}".TrimEnd() : state.Message;
+        if (!Equals(target.ToolTip, tip)) target.ToolTip = targetNameplate.ToolTip = tip;
     }
 }

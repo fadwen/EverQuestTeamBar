@@ -83,6 +83,16 @@ public partial class SpellOverlayManagerWindow
             check(manager.Editor.Visibility==W.Visibility.Visible && manager.selected?.Id=="saved2","Opening a placed bar's settings returns to the original spell editor.");
             manager.RemoveBarReferences("saved2");check(manager.containers.All(c=>!c.BarIds.Contains("saved2")),"Deleting a saved bar removes stale container references.");
             manager.selectedContainerId="team";manager.ShowContainerEditor(true);manager.Show();manager.UpdateLayout();
+            check(manager.containerBody.Children[0] is C.Label { Content:"Dock name", Target:C.TextBox },
+                "The selected dock starts with its name field without a second page heading.");
+            var options=OverlayTestControls(manager.containerBody).OfType<C.CheckBox>().ToArray();
+            check(options.Length>=4 && options.All(option=>ReferenceEquals(option.Template, manager.columnTargetNameplateInput.Template)),
+                "Generated dock settings use the same checkboxes as Bar Appearance.");
+            var mixed=options.Single(option=>option.Content as string=="Show target nameplate");
+            mixed.IsChecked=null;
+            check(mixed.Template.FindName("Tick",mixed) is C.TextBlock { Text:"−", Visibility:W.Visibility.Visible },
+                "Mixed column values show a dash, distinct from unchecked.");
+            mixed.IsChecked=true;
             GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content,output+".containers.png");
         }
         finally{manager.StopOverlays();manager.Close();}

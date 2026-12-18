@@ -144,6 +144,10 @@ internal partial class OverlayButtonEditor
             targetChoice.SelectedIndex = (int)value.TargetRequirement;
             check(targetOptions.Visibility == W.Visibility.Visible && ReferenceEquals(targetOptions.Parent, targetChoice.Parent),
                 "Filtered targets show the stop option grouped with the target dropdown.");
+            var stopCheck=Find<C.CheckBox>(editor,"Stop when target changes or dies");
+            stopCheck.ApplyTemplate();
+            check(stopCheck.Template.FindName("Box",stopCheck) is C.Border && stopCheck.Template.FindName("Tick",stopCheck) is C.TextBlock,
+                "Pencil target settings use the same rounded checkbox as the inline editor.");
             Press(EditPersona(editor).Record);
             var modifiers = I.ModifierKeys.Control | I.ModifierKeys.Shift | I.ModifierKeys.Alt;
             long scanY = InputKeys.Scan("Y") << 16;
@@ -190,7 +194,30 @@ internal partial class OverlayButtonEditor
             var sequences = Descendants(creating.PanelRoot).OfType<ButtonSequenceEditor>().Single();
             check(sequences.FindName("ClassKeyDefaults") == null && sequences.choices.Count == 3 &&
                 sequences.choices.All(c => c.Target.PersonaId != null || c.Target.CharacterId != null),
-                "The pencil offers only the two characters and one persona when creating a button.");
+                "The pencil offers individual character and persona overrides without class-wide choices.");
+            var shared = (InlineSequenceRow)sequences.AllEditor.Content;
+            shared.EnabledKey.IsChecked = true;
+            shared.EnabledKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, shared.EnabledKey));
+            check(!creating.Recording && sequences.Capture().Length == 0 && shared.Add.Visibility == W.Visibility.Visible,
+                "Checking All characters exposes + without recording or changing recipients.");
+            Press(shared.Add); Press(shared.NewKey);
+            long endScan = ((long)(InputKeys.Scan("End") & 0x7f) << 16) | (1L << 24);
+            check(creating.Recording && creating.ConsumeKey(0x100, 0x23, endScan, I.ModifierKeys.None)
+                && creating.ConsumeKey(0x101, 0x23, endScan, I.ModifierKeys.None)
+                && sequences.Capture().Single() is { Target.Audience: TeamAudience.AllCharacters, Key: "End" },
+                "Recording End creates exactly one shared step in the pencil.");
+            sequences.SkipActive.IsChecked = true;
+            sequences.SkipActive.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, sequences.SkipActive));
+            var captured = sequences.Capture();
+            sequences.LoadButton(value.AsTeam(), value.Id, captured);
+            check(sequences.SkipActive.IsChecked == true && captured.Single().Target.Audience == TeamAudience.AllOtherCharacters
+                && sequences.Capture().SequenceEqual(captured) && Persona(creating).SequenceStatus.Text == "Uses all characters",
+                "All other characters reloads with muted inherited persona steps.");
+            shared = (InlineSequenceRow)sequences.AllEditor.Content;
+            shared.EnabledKey.IsChecked = false;
+            shared.EnabledKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, shared.EnabledKey));
+            check(sequences.Capture().Length == 0 && sequences.SkipActive.IsChecked == false,
+                "Removing the shared sequence also clears its skip option.");
             Click(creating, "Add to bar"); Find<C.TextBox>(creating, "Button name").Text = "Test";
             Click(creating, "Add to bar");
             check(saves == 0 && creating.ErrorMessage.Text.Contains("record a key or target a group member"), "Incomplete in-overlay drafts stay open and never reach persistence.");

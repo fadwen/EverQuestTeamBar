@@ -458,15 +458,17 @@ internal sealed partial class FloatingWorkspace : Form
             var saved = appliedButtons;
             status = DispatchGroupButton(trigger, downForeground, () => ReferenceEquals(saved, appliedButtons) &&
                 !live.FloatingHotkeysCleared && surfaces.Contains(surface) && surface.Visible)
-                ? "Group action requested" : "Connect hot keys and select a character.";
+                ? "Group action requested" : "Select a character in Action Buttons.";
             return;
         }
+        var taps = Routing.ForForeground(surface.Taps[action], current, downForeground.ToInt64());
+        if (taps.Length == 0) { status = "Select a connected EQ window with another character connected."; return; }
         busy = true;
         try
         {
-            BeginTapSequence(surface.Taps[action], actionKey: ActionKey(surface, action), repeat: repeat);
+            BeginTapSequence(taps, actionKey: ActionKey(surface, action), repeat: repeat);
             Write("tap_requested", new { id = sequence, button = surface.Actions[action].Id,
-                targets = surface.Taps[action] });
+                targets = taps });
         }
         catch (InvalidOperationException error) { busy = false; FailSession("Controller unavailable · " + error.Message); }
     }

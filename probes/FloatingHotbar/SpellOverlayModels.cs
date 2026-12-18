@@ -4,7 +4,7 @@ namespace TeamBar;
 
 internal enum OverlayButtonView { Compact, SpellList, IconOnly }
 
-internal enum SpellTargetKind { Npc, Player, Either }
+internal enum SpellTargetKind { Npc, Player, Either, Cooldown, AlternateAbility }
 internal enum SpellCasterKind { Mine, Anyone }
 internal sealed record SpellAlternative(int SpellId, string Name, int? IconId = null);
 internal sealed record OverlayDesktopPosition(int X, int Y);
@@ -14,6 +14,16 @@ internal sealed record SpellWatch(int SpellId, string Name, SpellTargetKind Targ
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RepeatInterval? RepeatInterval { get; init; }
+    public bool AutoKey { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActionId { get; init; }
+    public bool ShowCooldown { get; init; } = true;
+    public bool ShowCompactName { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? HiddenEffects { get; init; }
+    [JsonIgnore] internal bool TimerOnly => Target is SpellTargetKind.Cooldown or SpellTargetKind.AlternateAbility;
+    [JsonIgnore] internal bool HasAction => AutoKey || ClickKey is not null;
+    [JsonIgnore] internal string KeyLabel => AutoKey ? "Auto" : ClickKey ?? "Display only";
     public OverlayButtonView View { get; init; } = OverlayButtonView.SpellList;
     [JsonIgnore] public string DisplayName => string.IsNullOrWhiteSpace(Alias) ? Name : Alias.Trim();
 }
@@ -22,21 +32,40 @@ internal sealed record SpellOverlayDefinition(string Id, string Name, string Cha
     ScreenPosition[]? Screens = null, bool Locked = true, double Scale = 1, string? PersonaClass = null, SpellDockGroup[]? DockGroups = null,
     bool FollowCharacterWindow = true, OverlayDesktopPosition? FreePosition = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ActionOrder { get; init; }
+    [JsonIgnore] internal bool TightSpacing { get; init; }
     public string? ColumnGroup { get; init; }
     public int ColumnOrder { get; init; }
-    public bool ShowTargetHealth { get; init; } = true;
+    public bool ShowNameplateResources { get; init; } = true;
+    // Read older columns with separate toggles. Only the combined setting is saved.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    private bool ShowTargetName { get; init; } = true;
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+    private bool ShowTargetHealth { get; init; } = true;
+    private bool? targetNameplate;
+    public bool ShowTargetNameplate
+    {
+        get => targetNameplate ?? (ShowTargetName || ShowTargetHealth);
+        init => targetNameplate = value;
+    }
     public string CharacterPersona => PersonaClass is null ? Character : $"{Character} · {PersonaClass}";
     [JsonIgnore] public string EditorName => string.IsNullOrWhiteSpace(Name) ? $"Unnamed bar · {Id[^Math.Min(6, Id.Length)..]}" : Name;
     internal bool MatchesPersona(string? value) => PersonaClass is null || string.Equals(PersonaClass, value, StringComparison.OrdinalIgnoreCase);
-    [JsonIgnore] internal bool HasClickMappings => Spells.Any(s => s.ClickKey is not null) || DockGroups?.Any(g => g.ButtonIds.Length > 0) == true;
+    [JsonIgnore] internal bool HasClickMappings => Spells.Any(s => s.HasAction) || DockGroups?.Any(g => g.ButtonIds.Length > 0) == true;
 }
 internal sealed record SpellOverlayLibrary(int Version, SpellOverlayDefinition[] Overlays)
 {
     public SpellBarContainer[]? Containers { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SpellWatch[]? ActionButtons { get; init; }
 }
 internal sealed record WatchedSpellRow(int Priority, SpellWatch Rule, string State, int? RemainingMilliseconds, int? IconId,
     WatchedSpellRow[]? Children = null, string? CasterName = null, string? MatchedSpellName = null)
 {
+    internal AbilityAction? Action { get; init; }
+    internal string? EffectiveKey => Rule.AutoKey ? Action?.Key : Rule.ClickKey;
+    internal string? SourceToken => Rule.HasAction ? Action?.Identity : null;
     public int? DisplayPriority { get; init; }
     public int HiddenParts { get; init; }
     public string Name => Rule.DisplayName;
@@ -49,8 +78,11 @@ internal sealed record WatchedSpellRow(int Priority, SpellWatch Rule, string Sta
         : RemainingMilliseconds is not { } ms ? State : ms < 0 ? "No timer"
         : ms >= 3600000 ? $"{ms / 3600000}h {ms / 60000 % 60:00}m {ms / 1000 % 60:00}s" : $"{ms / 60000}:{ms / 1000 % 60:00}";
 }
+internal enum SpellTargetDisplay { Name, None, Status }
 internal sealed record SpellOverlayState(string Target, string Message, WatchedSpellRow[] Rows)
 {
+    internal Dictionary<int,WatchedSpellRow> Tracked { get; init; } = [];
+    public SpellTargetDisplay TargetDisplay { get; init; }
     public double? TargetHealthPercent { get; init; }
     public string? CharacterClass { get; init; }
     public double? CharacterHealthPercent { get; init; }
@@ -68,7 +100,16 @@ internal static class SpellOverlayRules
             && capture.CharacterName.Equals(definition.Character, StringComparison.OrdinalIgnoreCase)
             && definition.MatchesPersona(capture.CharacterClass);
         var resources = matches ? capture!.CharacterResources : null;
-        return result with { CharacterClass = matches ? capture!.CharacterClass : null,
+        if (matches && definition.Spells.Any(s => s.TimerOnly))
+        {
+            var timers = definition.Spells.Select((s,i) => (s,i)).Where(p => p.s.TimerOnly &&
+                (p.s.PersonaClasses is null || p.s.PersonaClasses.Contains(capture!.CharacterClass, StringComparer.OrdinalIgnoreCase)))
+                .Select(p => new WatchedSpellRow(p.i + 1, p.s, "Cooldown", null, p.s.IconId));
+            result = result with { Rows = timers.Concat(result.Rows).Select((row,i) => row with { DisplayPriority = i + 1 }).ToArray() };
+        }
+        return result with {
+            TargetDisplay = !matches ? SpellTargetDisplay.Status : capture!.Target is null ? SpellTargetDisplay.None : SpellTargetDisplay.Name,
+            CharacterClass = matches ? capture!.CharacterClass : null,
             TargetHealthPercent = matches && capture!.Target is not null ? capture.TargetHealthPercent : null,
             CharacterHealthPercent = ValidPercent(resources?.HealthPercent),
             CharacterManaPercent = ValidPercent(resources?.ManaPercent),
@@ -88,7 +129,7 @@ internal static class SpellOverlayRules
         if (!MyTargetSpells.Matches(capture)) return new(capture.Target.Name, "Waiting for target spell data", []);
         var personaRules = definition.Spells.Select((r, i) => (Rule: r, Priority: i + 1)).Where(r =>
             r.Rule.PersonaClasses is null || r.Rule.PersonaClasses.Contains(capture.CharacterClass, StringComparer.OrdinalIgnoreCase)).ToArray();
-        var rules = personaRules.Where(r => capture.Target.RawType is 0 or 1 && (r.Rule.Target == SpellTargetKind.Either
+        var rules = personaRules.Where(r => !r.Rule.TimerOnly && capture.Target.RawType is 0 or 1 && (r.Rule.Target == SpellTargetKind.Either
             || (r.Rule.Target == SpellTargetKind.Player ? capture.Target.RawType == 0 : capture.Target.RawType == 1))).ToArray();
         var rows = new List<WatchedSpellRow>();
         foreach (var (rule, priority) in rules)
@@ -109,10 +150,12 @@ internal static class SpellOverlayRules
             if (plan?.Error is { } problem) { rows.Add(new(priority, rule, problem, null, rule.IconId)); continue; }
             if (plan?.Children.Length > 0)
             {
-                var children = plan.Children.Select(child => Match(rule with { SpellId = child.SpellIds[0], Name = child.Name,
+                var families = plan.Children.Where(child => rule.HiddenEffects?.Contains(child.SpellIds[0]) != true).ToArray();
+                if (families.Length == 0) { rows.Add(new(priority, rule, "No tracked effects", null, rule.IconId)); continue; }
+                var children = families.Select(child => Match(rule with { SpellId = child.SpellIds[0], Name = child.Name,
                     IconId = child.Icon, Alias = null }, priority, child.SpellIds)).OfType<WatchedSpellRow>().ToArray();
                 var group = new WatchedSpellRow(priority, rule, "Group", null, rule.IconId, children)
-                    { HiddenParts = plan.Children.Length - children.Length };
+                    { HiddenParts = families.Length - children.Length };
                 if (children.Length > 0) rows.Add(group.Applied ? group with { CasterName = Casters(children), MatchedSpellName = Names(children) } : group);
             }
             else if (Match(rule, priority, catalog?.MatchingSpellIds(rule.SpellId) ?? [rule.SpellId]) is { } row) rows.Add(row);
@@ -213,6 +256,8 @@ internal static class SpellOverlayStore
                         || classes.Any(c => !Identity.Classes.Contains(c, StringComparer.OrdinalIgnoreCase))
                         || classes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != classes.Length)
                     || !spells.Add((rule.SpellId, rule.Target))) throw new InvalidDataException("Choose valid spells and at least one class for persona-specific rules; avoid duplicate spell/target entries.");
+                if (rule.AutoKey && rule.ClickKey is not null || rule.TimerOnly && rule.Alternatives is { Length: > 0 })
+                    throw new InvalidDataException("Choose one shortcut mode and use alternative spells only for target effects.");
                 if (rule.ClickKey is not null) SpellOverlayKey.Parse(rule.ClickKey);
                 ActionSequenceSettings.ValidateRepeatInterval(rule.RepeatInterval);
                 if (rule.Alias is { } alias && (alias.Length > 80 || alias.Any(char.IsControl)))
@@ -234,6 +279,7 @@ internal static class SpellOverlayStore
                 throw new InvalidDataException("Invalid desktop placement.");
         }
         SpellContainers.Validate(library);
+        ActionDocks.Validate(library);
     }
     private static bool ValidPosition(double x, double y) => double.IsFinite(x) && double.IsFinite(y) && x is >= 0 and <= 1 && y is >= 0 and <= 1;
     internal static (SpellOverlayLibrary Library, byte[]? Bytes) Load(string path)
@@ -262,6 +308,7 @@ internal static class SpellOverlayStore
         library=SpellContainers.Normalize(library);
         Validate(library);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(library, Json);
+        if(bytes.Length>16*1024*1024) throw new InvalidDataException("Action library exceeds 16 MB. Remove unused actions before saving.");
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try { using (var stream = new FileStream(temp, FileMode.CreateNew)) { stream.Write(bytes); stream.Flush(true); } File.Move(temp, path, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }

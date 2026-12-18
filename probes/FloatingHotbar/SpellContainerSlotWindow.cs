@@ -19,15 +19,15 @@ internal sealed class SpellContainerSlotWindow : W.Window
     private readonly C.Grid surface=new();
     internal SpellContainerSlotWindow(FloatingTheme theme, string location, Action<SpellContainerSlotWindow> choose)
     {
-        Title="Team Bar · Add spell bar"; ShowActivated=false;ShowInTaskbar=false;Topmost=TeamBarApplication.OverlayTopmost;
+        Title="Team Bar · Add column"; ShowActivated=false;ShowInTaskbar=false;Topmost=TeamBarApplication.OverlayTopmost;
         WindowStyle=W.WindowStyle.None;AllowsTransparency=true;ResizeMode=W.ResizeMode.NoResize;
         Background=M.Brushes.Transparent;FontFamily=new("Segoe UI");UseLayoutRounding=true;
         M.Brush Brush(string color)=>new M.SolidColorBrush((M.Color)M.ColorConverter.ConvertFromString(color));
         Resources["Surface"]=Brush(theme.Bar);
         LocationLabel=location;
-        action=new C.TextBlock { Text="+ Add Spell Bar",FontSize=12,FontWeight=W.FontWeights.Normal,Foreground=Brush(theme.DetailText ?? theme.Text),
+        action=new C.TextBlock { Text="+ Add Column",FontSize=12,FontWeight=W.FontWeights.Normal,Foreground=Brush(theme.DetailText ?? theme.Text),
             TextAlignment=W.TextAlignment.Center,LayoutTransform=new M.RotateTransform(-90) };
-        Add=new C.Button { Content=action,Cursor=System.Windows.Input.Cursors.Hand,Background=Brush(theme.Button),BorderBrush=Brush(theme.ButtonBorder),BorderThickness=new(1),Padding=new(0),Margin=new(6,4,6,4),ToolTip="Choose a preconfigured spell bar · "+location };
+        Add=new C.Button { Content=action,Cursor=System.Windows.Input.Cursors.Hand,Background=Brush(theme.Button),BorderBrush=Brush(theme.ButtonBorder),BorderThickness=new(1),Padding=new(0),Margin=new(6,4,6,4),ToolTip="Choose a preconfigured column · "+location };
         normalBorder=Add.BorderBrush;Done.Background=Brush(theme.Button);Done.Foreground=Brush(theme.Accent);Done.BorderBrush=normalBorder;
         Add.Template=(C.ControlTemplate)W.Markup.XamlReader.Parse("""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="Button">
@@ -36,7 +36,7 @@ internal sealed class SpellContainerSlotWindow : W.Window
               </Border>
             </ControlTemplate>
             """);
-        W.Automation.AutomationProperties.SetName(Add,"Add spell bar here · "+location);
+        W.Automation.AutomationProperties.SetName(Add,"Add column here · "+location);
         W.Automation.AutomationProperties.SetName(Done,"Done editing empty container");
         Add.Click+=(_,_)=>choose(this);
         surface.Children.Add(Add);surface.Children.Add(Done);
@@ -53,9 +53,9 @@ internal sealed class SpellContainerSlotWindow : W.Window
         { bool valid=canDrop(e.Data);e.Effects=valid?W.DragDropEffects.Move:W.DragDropEffects.None;ShowDropHint(valid);e.Handled=true; }
     }
     internal void ShowDropHint(bool active)
-    { Add.BorderThickness=new(active?3:1);Add.BorderBrush=active?action.Foreground:normalBorder;action.Text=active?"Drop Spell Bar Here":"+ Add Spell Bar"; }
+    { Add.BorderThickness=new(active?3:1);Add.BorderBrush=active?action.Foreground:normalBorder;action.Text=active?"Drop Column Here":"+ Add Column"; }
     internal void SetLocation(string location)
-    { LocationLabel=location;Add.ToolTip="Choose a preconfigured spell bar · "+location;W.Automation.AutomationProperties.SetName(Add,"Add spell bar here · "+location); }
+    { LocationLabel=location;Add.ToolTip="Choose a preconfigured column · "+location;W.Automation.AutomationProperties.SetName(Add,"Add column here · "+location); }
     internal void Place(D.Rectangle bounds)
     {
         Bounds=bounds;Width=bounds.Width;Height=bounds.Height;

@@ -114,6 +114,33 @@ internal static class ActionSequenceModelTests
         StandaloneButtons.Save(savedPath, saved, null);
         var savedRead = StandaloneButtons.Load(profile).Single();
         DetectedClient[] detected = [new(11, 101, 111, 0, new("Ash", 10, 130)), new(22, 202, 222, 0, new("Elm", 10, 130))];
+        var all = new TargetSelector { Audience = TeamAudience.AllCharacters };
+        var others = all with { Audience = TeamAudience.AllOtherCharacters };
+        var shared = saved with { Rules = [new(all, "End")] };
+        shared = JsonSerializer.Deserialize<StandaloneButton>(JsonSerializer.Serialize(shared, Program.Json), Program.Json)!;
+        StandaloneButtons.Validate(shared);
+        DetectedClient[] expanded = [detected[0] with { Character = new("Ash", 2, 130) }, detected[1], new(33, 303, 333, 0, new("Oak", 1, 130))];
+        var sharedTaps = StandaloneButtons.Resolve(shared, expanded);
+        Check(sharedTaps.Select(t => t.ProcessId).SequenceEqual(new[] { 11, 22, 33 }) &&
+            sharedTaps.All(t => t.Key == "End" && t.Scan == 0xcf) && Routing.ForForeground(sharedTaps, expanded, 111).Length == 3,
+            "All characters survives saving, persona changes and new connections and includes the active character.");
+        var mixed = shared with { Rules = [new(others, "End") { PauseAfterMilliseconds = 500 }, new(others, "Home"),
+            .. button.Rules, new(new(PersonaId: "ash-cleric"), "F4")] };
+        StandaloneButtons.Validate(mixed);
+        var mixedTaps = StandaloneButtons.Resolve(mixed, expanded);
+        Check(StandaloneButtons.Conflicts(mixed, expanded).Length == 0 &&
+            mixedTaps.Select(t => t.Key).SequenceEqual(new[] { "F4", "Alt+9", "End", "Home" }) &&
+            mixedTaps[2].PauseAfterMilliseconds == 500 &&
+            StandaloneButtons.Resolve(mixed, detected).Select(t => t.Key).SequenceEqual(new[] { "Alt+1", "Alt+2", "Alt+2", "Alt+9" }),
+            "Persona, character and legacy class sequences replace the entire shared sequence without conflicts.");
+        Check(Routing.ForForeground(mixedTaps, expanded, 111).Select(t => t.Key).SequenceEqual(new[] { "Alt+9", "End", "Home" }) &&
+            Routing.ForForeground(mixedTaps, expanded, 333).Select(t => t.Key).SequenceEqual(new[] { "F4", "Alt+9" }) &&
+            Routing.ForForeground(mixedTaps, expanded, 999).Length == 0,
+            "Skip active applies to overrides and all steps, and requires a recognized foreground character.");
+        Reject(() => StandaloneButtons.Validate(shared with { Rules = [new(new(), "End")] }), "A blank recipient cannot broadcast.");
+        Reject(() => StandaloneButtons.Validate(shared with { Rules = [new(all with { Class = "Warrior" }, "End")] }), "Mixed selectors cannot broadcast.");
+        Reject(() => StandaloneButtons.Validate(shared with { Rules = [new(all, "End"), new(others, "Home")] }), "Shared steps require a consistent audience.");
+        Reject(() => StandaloneButtons.Validate(shared with { Rules = [new(all with { Audience = (TeamAudience)91 }, "End")] }), "Unknown audiences fail validation.");
         Check(StandaloneButtons.Resolve(savedRead.Value, detected).SequenceEqual(routed),
             "Standalone and docked saved-button routing retain the same sequence settings as team buttons.");
         Reject(() => StandaloneButtons.Save(savedPath, saved with { Rules = [button.Rules[0] with { PauseAfterMilliseconds = -1 }] }, savedRead.Bytes),

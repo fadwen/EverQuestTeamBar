@@ -135,12 +135,10 @@ public partial class SetupWindow
             && HotKeysTab.IsEnabled && ScreensTab.IsEnabled && ScreensTab.IsVisible,
             "Hot Keys and Screens remain available with all memory features off.");
         RenderSettings(Path.Combine(folder, "hotkeys-memory-off-dark.png"));
-        WindowLayoutActions.IsExpanded = true; Settle();
-        check(ReviewRoot.RowDefinitions[0].ActualHeight >= WindowLayoutActions.ActualHeight,
-            "Expanded game-window actions fit above the editor.");
-        WindowLayoutActions.IsExpanded = false;
+        check(EditorBody.TranslatePoint(new(), ReviewRoot).Y == 14 && EditorBody.IsVisible && TeamCards.IsVisible,
+            "Action Buttons starts with the team and reserves no space for the old heading or toolbar.");
         OpenAppSettings(); Settle();
-        check(GeneralSettingsView.IsVisible && GeneralPreferencePanel.IsVisible && !MemoryPreferencePanel.IsVisible,
+        check(GeneralSettingsView.TranslatePoint(new(), ReviewRoot).Y == 14 && GeneralSettingsView.IsVisible && GeneralPreferencePanel.IsVisible && !MemoryPreferencePanel.IsVisible,
             "The Settings button opens General.");
         ShowFloatingPreferences(true); Settle();
         check(FloatingPreferencePanel.IsVisible && !MemoryPreferencePanel.IsVisible,
@@ -148,6 +146,9 @@ public partial class SetupWindow
         OpenMemorySettings(); Settle();
         check(MemoryPreferencePanel.IsVisible && ScreenDetectionChoice.IsVisible && SpellBarDataChoice.IsVisible && DataCollectionChoice.IsVisible,
             "Memory Reading presents three independent checkboxes.");
+        check(new[] { ScreenDetectionChoice, SpellBarDataChoice, DataCollectionChoice, OverlayTopmostChoice, AutoCheckUpdates,
+            FloatingHideHeaders, FloatingLocked, FollowPanel.Restore }.All(box => ReferenceEquals(box.Template, FloatButton.Template)),
+            "Settings checkboxes share the action button checkbox template.");
         RenderSettings(Path.Combine(folder, "settings-memory-off-dark.png"));
 
         SetChoice(ScreenDetectionChoice, true);

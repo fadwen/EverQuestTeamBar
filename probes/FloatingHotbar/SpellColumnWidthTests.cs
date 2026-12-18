@@ -17,8 +17,8 @@ public partial class SpellOverlayManagerWindow
         check(Math.Abs(middle.ColumnBounds.Left-host.CharacterFrameBounds.Right-expectedGap)<=2
             && Math.Abs(floating["shared2"].ColumnBounds.Left-middle.ColumnBounds.Right-expectedGap)<=2,
             "The configured gap separates the framed character columns at their displayed scale.");
-        check(containerSlots.Values.All(s=>s.Bounds.Width<50 && s.Add.Content is C.TextBlock { Text:"+ Add Spell Bar",LayoutTransform:M.RotateTransform { Angle:-90 } }),
-            "Insertion controls are thin vertical strips with sideways Add Spell Bar text.");
+        check(containerSlots.Values.All(s=>s.Bounds.Width<50 && s.Add.Content is C.TextBlock { Text:"+ Add Column",LayoutTransform:M.RotateTransform { Angle:-90 } }),
+            "Insertion controls are thin vertical strips with sideways Add Column text.");
         byte[] before=File.ReadAllBytes(path);var original=savedLibrary;double scale=original.Containers![0].Scale;
         check(BeginFloatingColumnWidth(host,100),"The first column can begin an independent width gesture.");
         var factor=columnWidthEdit!.Factor;

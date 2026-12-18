@@ -85,7 +85,7 @@ public partial class SetupWindow
         var edit = editing ? W.Visibility.Visible : W.Visibility.Collapsed;
         var browse = editing ? W.Visibility.Collapsed : W.Visibility.Visible;
         InlineNameRow.Visibility = InlineTools.Visibility = edit;
-        ScreenPresetActions.Visibility = ScreenLayoutSlots.Visibility = NewScreenLayout.Visibility = browse;
+        ScreenPresetActions.Visibility = ScreenAssignments.Visibility = NewScreenLayout.Visibility = browse;
         ScreenLayoutDescription.Visibility = browse;
         ScreenEditorHeading.Text = editing ? (inlineOriginal is null ? "New layout" : "Edit layout") : "Saved layouts";
         SavedScreenMap.IsEditing = InlineOfflineMap.IsEditing = editing;

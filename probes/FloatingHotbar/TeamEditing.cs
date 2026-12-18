@@ -83,6 +83,7 @@ internal static class TeamEditing
     internal static string SelectorKey(TargetSelector target) => JsonSerializer.Serialize(target);
     internal static string SelectorLabel(TeamDefinition team, TargetSelector target)
     {
+        if (target.Audience is { } scope) return scope == TeamAudience.AllOtherCharacters ? "All other characters" : "All characters";
         if (target.PersonaId is not null)
         {
             var p = team.Personas.Single(p => Eq(p.Id, target.PersonaId));

@@ -110,10 +110,12 @@ public partial class SetupWindow
 
     private void ScreenLayoutSelection_Changed(object sender, C.SelectionChangedEventArgs e)
     {
-        if (ScreenUiSummary is not null)
-            ScreenUiSummary.Text = ScreenLayoutPicker.SelectedItem is GameViewLayout { UiLayouts.Length: > 0 } withUis
-                ? $"{withUis.UiLayouts.Length} saved UI assignment(s) · Apply loads them after resizing. End layout also loads synced copies."
-                : "No saved EQ UIs assigned. Use EQ UI layouts to preview and attach one.";
+        if (ScreenUiAssignments is not null && ScreenUiSummary is not null)
+        {
+            int count = (ScreenLayoutPicker.SelectedItem as GameViewLayout)?.UiLayouts?.Length ?? 0;
+            ScreenUiAssignments.Visibility = count > 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
+            ScreenUiSummary.Text = count > 0 ? $"{count} saved UI {(count == 1 ? "assignment" : "assignments")} · Applied after resizing. End layout loads synced copies." : "";
+        }
         ShowSelectedScreenLayout();
         RefreshScreenWindowedWarning();
     }

@@ -49,7 +49,7 @@ public partial class SetupWindow
         StandaloneTests.Check(clients.Count == 2 && conflicted.HasConflict && Sequences.rows.All(row => row.HasConflict)
             && ButtonConflictMessage.IsVisible && ButtonConflictMessage.Text.Contains("selected characters"),
             "A saved tied-selector conflict must open normally and explain the disabled button and affected Sequences.rows.");
-        StandaloneTests.Check(SaveControl.IsEnabled && ApplyControl.IsEnabled && !conflicted.Dirty
+        StandaloneTests.Check(SaveControl.IsEnabled && CanConnectHotkeys && !conflicted.Dirty
             && !standaloneDrafts.Single(draft => draft.Id == "normal").HasConflict,
             "A conflict must keep editing, save, and connect available without flagging an unrelated ordered sequence.");
         var errorColor = ((M.SolidColorBrush)FindResource("Error")).Color;
@@ -60,7 +60,7 @@ public partial class SetupWindow
             "The rendered library name and both conflicting mapping borders must use the red error color.");
         RenderSettings(Path.Combine(directory, "conflict-dark.png"));
         clients.Single(client => client.Name == "Maple").Included = false; Settle();
-        StandaloneTests.Check(conflicted.HasConflict && ButtonConflictMessage.Text.Contains("saved persona") && ApplyControl.IsEnabled
+        StandaloneTests.Check(conflicted.HasConflict && ButtonConflictMessage.Text.Contains("saved persona") && CanConnectHotkeys
             && !conflicted.Dirty && persisted.SequenceEqual(File.ReadAllBytes(StandaloneButtons.PathFor(profilePath, conflicted.Id))),
             "An inactive conflict remains visible without disabling other clients, rewriting mappings, or marking diagnostic refreshes dirty.");
         var legacy = SettingsDescendants(Sequences.CharacterKeyRows).OfType<InlineSequenceRow>().Single(v => v.Actions.Contains(Sequences.rows[1]));
@@ -101,10 +101,10 @@ public partial class SetupWindow
             "Selecting several recipients does not modify the saved sequence.");
         RenderSettings(Path.Combine(directory, "inline-first-key.png"));
         Click(Find("maple-ranger").Add); Click(Find("maple-ranger").NewKey);
-        CompleteKeyRecording("Alt+5"); Settle();
+        KeyRecorder.Complete("Alt+5"); Settle();
         StandaloneTests.Check(Find("maple").Add.IsVisible && Find("maple").EnabledKey.IsChecked == true &&
             Find("maple-ranger").Actions.Single().Chord == "Alt+5", "Adding the first key preserves other checked Sequences.rows.");
-        Click(Find("maple-ranger").Add); Click(Find("maple-ranger").NewKey); CompleteKeyRecording("2"); Settle();
+        Click(Find("maple-ranger").Add); Click(Find("maple-ranger").NewKey); KeyRecorder.Complete("2"); Settle();
         var recipient = Find("maple-ranger");
         Click(SettingsDescendants(recipient.Steps).OfType<C.Button>().First(b => b.DataContext == recipient.Actions[0]));
         recipient.Pause.Text = "1.25"; Settle();
@@ -155,10 +155,10 @@ public partial class SetupWindow
         var any = Find("maple");
         any.Edit(any.Actions[0]); Settle();
         any.Pause.Text = "2.5"; Settle();
-        Click(any.Record); CompleteKeyRecording("Alt+1"); Settle();
+        Click(any.Record); KeyRecorder.Complete("Alt+1"); Settle();
         StandaloneTests.Check(Preview("maple-ranger").SequenceEqual(["Alt+1", " · 2.5 s", "2"])
             && Keys("maple-berserker").SequenceEqual(["3", "4"]), "Default edits update inherited chips without changing overrides.");
-        Click(ranger.Add); Click(ranger.NewKey); CompleteKeyRecording("Ctrl+5"); Settle();
+        Click(ranger.Add); Click(ranger.NewKey); KeyRecorder.Complete("Ctrl+5"); Settle();
         StandaloneTests.Check(Keys("maple-ranger").SequenceEqual(["Ctrl+5"]) && Maple().Summary.Text == "2 overrides"
             && FlushAutoSave() && StandaloneButtons.Load(profilePath).Single(d => d.Value.Id == "defaults").Value.Rules.Length == 6,
             "Only explicit keys are saved and counted as overrides.");
@@ -177,8 +177,10 @@ public partial class SetupWindow
             "An existing class-wide key stays accessible without offering a class selector or add button.");
         var berserker = Find("maple-berserker");
         berserker.Edit(berserker.Actions[0]); Settle(); Click(berserker.MoveTo);
-        StandaloneTests.Check(berserker.Options.Items.Cast<RecipientChoice>().All(c =>
-            c.Target.CharacterId != null || c.Target.PersonaId != null), "Move key never offers a class-wide destination.");
+        var destinations = berserker.Options.Items.Cast<RecipientChoice>().ToArray();
+        StandaloneTests.Check(destinations.Count(c => c.Target.Audience == TeamAudience.AllCharacters) == 1 &&
+            destinations.All(c => c.Target.Audience != null || c.Target.CharacterId != null || c.Target.PersonaId != null),
+            "Move key offers All characters once and never offers a legacy class-wide destination.");
         oldKeys.Edit(oldKeys.Actions.Single()); Settle(); Click(oldKeys.MoveTo);
         oldKeys.Options.SelectedItem = Find("maple-shaman").Recipient;
         Click(oldKeys.Confirm);
@@ -186,5 +188,19 @@ public partial class SetupWindow
             StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == "defaults").Value.Rules
                 .All(r => r.Target.PersonaId != null || r.Target.CharacterId != null),
             "A legacy key can be reassigned to a persona without leaving a class-wide mapping.");
+        var shared = (InlineSequenceRow)Sequences.AllEditor.Content;
+        Enable(shared); Click(shared.Add); Click(shared.NewKey); KeyRecorder.Complete("End"); Settle();
+        StandaloneTests.Check(FlushAutoSave() && Keys("maple-ranger").SequenceEqual(["End"])
+            && Preview("maple-ranger").SequenceEqual(["End"]) && Keys("maple-shaman").SequenceEqual(["6"])
+            && Keys("maple-berserker").SequenceEqual(["3", "4"]) && !selected.Dirty,
+            "Hot Keys saves All characters and previews inherited steps without replacing individual sequences.");
+        Sequences.SkipActive.IsChecked = true;
+        Sequences.SkipActive.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, Sequences.SkipActive));
+        Settle();
+        StandaloneTests.Check(FlushAutoSave() && StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == "defaults")
+            .Value.Rules.Single(r => r.Target.Audience != null).Target.Audience == TeamAudience.AllOtherCharacters,
+            "Hot Keys saves the active-window exclusion with the shared sequence.");
+        Sequences.AllEditor.BringIntoView(); Settle();
+        RenderSettings(Path.Combine(directory, "all-characters.png"));
     }
 }

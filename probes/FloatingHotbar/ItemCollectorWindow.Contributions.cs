@@ -55,29 +55,44 @@ public partial class ItemCollectorWindow
         if (!initialized || closed) return;
         if (review)
         {
-            CollectorBrand.Text = "TEAM BAR · PREVIEW";
-            ContributionState.Text = "Preview only · Contribution settings and uploads are disabled.";
+            CollectorBrand.Text = "PREVIEW";
+            CollectorBrand.ToolTip = "Preview only · Contribution settings and uploads are disabled.";
+            ContributionFooter.Visibility = W.Visibility.Collapsed;
             RetryContributionsControl.IsEnabled = false;
             return;
         }
         var destinations = contributionClient?.All ?? [];
         bool enabled = destinations.Any(d => d.Client.Settings.Enabled);
-        CollectorBrand.Text = enabled ? "TEAM BAR · CONTRIBUTING" : "TEAM BAR · LOCAL ONLY";
-        ContributionState.Text = contributionIssue ?? (destinations.Length == 0 ? contributionStarting ? "Loading contribution settings…" : "Contributions are off. Collection stays on this computer."
-            : string.Join("\n", destinations.Select(d => $"{d.Name}: {(d.Client.Settings.Enabled ? "on" : "off")} · {d.Client.Status.PendingCount:N0} pending · {d.Client.Status.Message}")));
-        string skipped = SkippedDefinitionsMessage(skippedItemDefinitions, skippedSpellDefinitions, skippedRecipeDefinitions);
-        if (enabled && skipped.Length > 0) ContributionState.Text += $"\n{skipped}";
-        foreach (var destination in destinations.Where(d => d.Client.Settings.Enabled))
+        CollectorBrand.Text = enabled ? "CONTRIBUTING" : "LOCAL ONLY";
+        string Summary(ContributionDestination d) =>
+            $"{d.Name}: {(d.Client.Settings.Enabled ? "on" : "off")} · {d.Client.Status.PendingCount:N0} pending · {d.Client.Status.Message}";
+        CollectorBrand.ToolTip = destinations.Length == 0
+            ? contributionStarting ? "Loading contribution settings…" : "Collection stays on this computer."
+            : string.Join("\n", destinations.Select(Summary));
+
+        var messages = new List<string>();
+        if (contributionIssue is not null) messages.Add(contributionIssue);
+        foreach (var destination in destinations)
         {
+            var status = destination.Client.Status;
+            if (status.NeedsAttention || status.IsSending || status.PendingCount > 0)
+                messages.Add(Summary(destination));
+            if (!destination.Client.Settings.Enabled) continue;
             bool stats = destination.Client.ExtendedItemDetailsNeedReceiverUpdate;
             bool effects = destination.Id == "dkp" && destination.Client.ItemEffectsNeedReceiverUpdate;
             if (!stats && !effects) continue;
             string details = stats && effects ? "Extended item details and item effect links" : stats ? "Extended item details" : "Item effect links";
-            ContributionState.Text += $"\n{destination.Name}: {details} stay local until this website supports them. Existing sharing continues.";
+            messages.Add($"{destination.Name}: {details} stay local until this website supports them. Existing sharing continues.");
         }
+        string skipped = SkippedDefinitionsMessage(skippedItemDefinitions, skippedSpellDefinitions, skippedRecipeDefinitions);
+        if (enabled && skipped.Length > 0) messages.Add(skipped);
+        ContributionState.Text = string.Join("\n", messages);
         ContributionState.SetResourceReference(C.TextBlock.ForegroundProperty,
             contributionIssue is not null || destinations.Any(d => d.Client.Status.NeedsAttention) ? "Error" : enabled && skipped.Length > 0 ? "WarningText" : "Muted");
-        RetryContributionsControl.IsEnabled = destinations.Any(d => d.Client.Settings.Enabled && d.Client.Status is { IsSending: false, PendingCount: > 0 });
+        bool retry = destinations.Any(d => d.Client.Settings.Enabled && d.Client.Status is { IsSending: false, PendingCount: > 0 });
+        RetryContributionsControl.IsEnabled = retry;
+        RetryContributionsControl.Visibility = retry ? W.Visibility.Visible : W.Visibility.Collapsed;
+        ContributionFooter.Visibility = messages.Count > 0 || retry ? W.Visibility.Visible : W.Visibility.Collapsed;
     }
 
     private async void Contributions_Click(object sender, W.RoutedEventArgs e)

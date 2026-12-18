@@ -7,6 +7,11 @@
      <TextBlock x:Name="Tick" Text="✓" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource OnAccent}" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border><ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/></StackPanel>
     <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+     <Trigger Property="IsChecked" Value="{x:Null}">
+      <Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}"/>
+      <Setter TargetName="Tick" Property="Text" Value="−"/>
+      <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+     </Trigger>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Box" Property="BorderThickness" Value="2"/></Trigger>
     </ControlTemplate.Triggers>

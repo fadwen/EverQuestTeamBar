@@ -8,7 +8,7 @@ namespace TeamBar;
 internal sealed record SpellClickRequest(string Kind, long Window = 0, string? OverlayId = null,
     int SpellId = 0, SpellTargetKind Target = SpellTargetKind.Npc, long Foreground = 0,
     int ProcessId = 0, long Started = 0, uint TargetId = 0, string? TargetName = null, string? Class = null, int ZoneId = 0, string? Key = null,
-    string? GroupId = null, string? ButtonId = null, string? ButtonRevision = null, string? Recipients = null, bool Repeat = false);
+    string? GroupId = null, string? ButtonId = null, string? ButtonRevision = null, string? Recipients = null, bool Repeat = false, string? AbilitySource = null);
 internal sealed record SpellClickReply(bool Ok, string Message, bool Paused = true, string? Session = null, bool ReconnectRequired = false,
     bool RefreshCharactersRequired = false, string? RepeatingActionKey = null);
 

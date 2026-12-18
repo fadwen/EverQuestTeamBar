@@ -8,9 +8,7 @@ public partial class SpellOverlayManagerWindow
     internal Func<D.Rectangle[]> ReadDesktopAreas = () => System.Windows.Forms.Screen.AllScreens.Select(s => s.WorkingArea).ToArray();
     private readonly C.TextBox columnGroupInput = new() { MaxLength = 60, MinWidth = 130 };
     private readonly C.TextBox columnOrderInput = new() { Width = 65, MaxLength = 3 };
-    private readonly C.TextBox columnWidthInput = new() { Width = 65, MaxLength = 3 };
-    private readonly C.CheckBox columnHealthInput = new() { Content = "Show target HP bar", Margin = new(0, 10, 0, 0) };
-    private readonly C.ComboBox spellViewChoice = new() { ItemsSource = new[] { "Compact · three per row", "Spell list · full row", "Icon only · color shows status" }, MinHeight = 32, Margin = new(0, 6, 0, 0) };
+
     private readonly Dictionary<string, D.Point> columnOffsets = [];
     private readonly Dictionary<string, D.Size> columnSizes = [];
     private sealed record ColumnGroupLayout(SpellOverlayDefinition[] Members, SpellOverlayDefinition[] Visible,
@@ -30,44 +28,33 @@ public partial class SpellOverlayManagerWindow
     }
     private void InitializeColumnSettings()
     {
-        var host = (C.StackPanel)BarSettingsPanel.Child;
-        host.Children.Add(new C.TextBlock { Text = "BAR APPEARANCE", Margin = new(0, 14, 0, 5), FontWeight = W.FontWeights.SemiBold });
-        var fields = new C.WrapPanel();
-        void Field(string label, C.Control input)
+        foreach (var input in new[] { columnResourcesInput, columnTargetNameplateInput })
         {
-            var stack = new C.StackPanel { Margin = new(0, 0, 12, 0) };
-            stack.Children.Add(new C.Label { Content = label, Target = input }); stack.Children.Add(input); fields.Children.Add(stack);
-            W.Automation.AutomationProperties.SetName(input, label);
+            input.Checked += (_, _) => SaveColumnSettings();
+            input.Unchecked += (_, _) => SaveColumnSettings();
         }
-        Field("Width", columnWidthInput);
-        host.Children.Add(fields); host.Children.Add(columnHealthInput);
         columnGroupInput.LostKeyboardFocus += (_, _) => SaveColumnSettings();
         columnOrderInput.LostKeyboardFocus += (_, _) => SaveColumnSettings();
-        columnWidthInput.LostKeyboardFocus += (_, _) => SaveColumnSettings();
-        columnHealthInput.Checked += (_, _) => SaveColumnSettings(); columnHealthInput.Unchecked += (_, _) => SaveColumnSettings();
-        var rules = (C.StackPanel)ExpandTriggered.Parent;
-        rules.Children.Insert(rules.Children.IndexOf(ExpandTriggered), new C.TextBlock { Text = "Button view", Margin = new(0, 12, 0, 0) });
-        rules.Children.Insert(rules.Children.IndexOf(ExpandTriggered), spellViewChoice);
-        W.Automation.AutomationProperties.SetName(spellViewChoice, "Spell button view");
-        spellViewChoice.SelectionChanged += Rule_Changed;
     }
     private void LoadColumnSettings()
     {
         columnGroupInput.Text = selected?.ColumnGroup ?? ""; columnOrderInput.Text = ((selected?.ColumnOrder ?? 0) + 1).ToString();
-        columnWidthInput.Text = (selected?.Width ?? 390).ToString(); columnHealthInput.IsChecked = selected?.ShowTargetHealth ?? true;
+        columnResourcesInput.IsChecked = selected?.ShowNameplateResources ?? true;
+        columnTargetNameplateInput.IsChecked = selected?.ShowTargetNameplate ?? true;
     }
     private void SaveColumnSettings()
     {
         if (loading || !initialized || selected is null) return;
-        if (!int.TryParse(columnOrderInput.Text, out int order) || order is < 1 or > 128
-            || !int.TryParse(columnWidthInput.Text, out int width) || width is < 260 or > 700)
-        { Status("Column position must be 1–128 and width 260–700.", true); return; }
+        if (!int.TryParse(columnOrderInput.Text, out int order) || order is < 1 or > 128)
+        { Status("Column position must be 1–128.", true); return; }
         string? group = string.IsNullOrWhiteSpace(columnGroupInput.Text) ? null : columnGroupInput.Text.Trim();
-        var value = selected with { ColumnGroup = group, ColumnOrder = order - 1, Width = width, ShowTargetHealth = columnHealthInput.IsChecked == true };
+        var value = selected with { ColumnGroup = group, ColumnOrder = order - 1,
+            ShowNameplateResources = columnResourcesInput.IsChecked == true,
+            ShowTargetNameplate = columnTargetNameplateInput.IsChecked == true };
         if (SpellColumnLayout.Key(value) != SpellColumnLayout.Key(selected) && group is not null
             && SpellColumnLayout.Members(definitions, value).FirstOrDefault() is { } anchor)
             value = ShareColumnPlacement(value, anchor);
-        if (value != selected) Replace(value);
+        if (value != selected) { Replace(value); RefreshActionRows(); }
     }
     private static SpellOverlayDefinition ShareColumnPlacement(SpellOverlayDefinition value, SpellOverlayDefinition anchor) => value with
     { FollowCharacterWindow = anchor.FollowCharacterWindow, FreePosition = anchor.FreePosition, X = anchor.X, Y = anchor.Y,

@@ -130,9 +130,10 @@ internal partial class OverlayButtonEditor : W.Window
     }
 
     internal static W.Window CreatePicker(FloatingTheme theme, SavedButton[] saved, IEnumerable<string> placedIds,
-        Action<SavedButton> add, Action create, string title = "Add a button", Action<GroupCommand>? addPreset = null)
+        Action<SavedButton> add, Action create, string title = "Add a button", Action<GroupCommand>? addPreset = null,
+        SpellWatch[]? abilities = null, Action<SpellWatch>? linkAbility = null, Action? newAbility = null, Func<SpellWatch,string>? usage=null)
     {
-        var window = new OverlayButtonEditor(theme, title, 318);
+        var window = new OverlayButtonEditor(theme, title, linkAbility is null ? 318 : 390);
         var placed = placedIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var choices = saved.OrderBy(s => s.Value.ManagementName, StringComparer.CurrentCultureIgnoreCase)
             .Select(s => (Saved: s, Info: PickerButtonInfo.From(s.Value, placed.Contains(s.Value.Id)))).ToArray();
@@ -142,13 +143,31 @@ internal partial class OverlayButtonEditor : W.Window
             VerticalAlignment = W.VerticalAlignment.Center, IsHitTestVisible = false };
         searchGrid.Children.Add(search); searchGrid.Children.Add(placeholder); window.Body.Children.Add(searchGrid);
         var list = new C.StackPanel();
-        window.Body.Children.Add(Scroll(list, 250));
+        var filter=new C.ComboBox { ItemsSource=new[]{"All actions","Spells","Alternate abilities","Key sequences","Group commands"},
+            SelectedIndex=0, Margin=new(0,0,0,6), MinHeight=32 };
+        NameControl(filter,"Action type");
+        if(linkAbility is not null) window.Body.Children.Add(filter);
+        window.Body.Children.Add(Scroll(list, linkAbility is null ? 250 : 320));
         void Filter()
         {
             list.Children.Clear();
             placeholder.Visibility = search.Text.Length == 0 ? W.Visibility.Visible : W.Visibility.Hidden;
+            foreach (var ability in abilities ?? [])
+            {
+                string kind = ability.Target == SpellTargetKind.AlternateAbility ? "AA" : "Spell";
+                if(filter.SelectedIndex!=0 && filter.SelectedIndex!=(kind=="AA"?2:1)) continue;
+                string name = $"{ability.DisplayName}   ·   {kind}   ·   {ability.KeyLabel}";
+                if(usage is not null) name+="\n"+usage(ability);
+                if (!(name+" "+ability.Name).Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)) continue;
+                var row = window.Button(name, () => window.Commit(() => linkAbility!(ability)));
+                row.Margin = new(0,2,0,2);
+                row.ToolTip = $"{ability.Name} · {ability.Target} · {ability.KeyLabel}\nUses this column’s character. Edits apply to linked copies.";
+                row.HorizontalContentAlignment = W.HorizontalAlignment.Left;
+                list.Children.Add(row);
+            }
             foreach (var choice in choices.Where(c => c.Info.SearchText.Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)))
             {
+                if(filter.SelectedIndex!=0 && filter.SelectedIndex!=(choice.Saved.Value.GroupAction is null ? 3 : 4)) continue;
                 var row = window.Button(choice.Info.Name, () => window.Commit(() => add(choice.Saved)));
                 var content = new C.StackPanel { Orientation = C.Orientation.Horizontal };
                 content.Children.Add(IconPreview(choice.Saved.Value.Icon, 23, artwork: window.currentArtwork?.Invoke()));
@@ -159,13 +178,20 @@ internal partial class OverlayButtonEditor : W.Window
                 row.ToolTip = !row.IsEnabled ? "Already in this group" : string.Join("\n", choice.Info.Mappings);
                 list.Children.Add(row);
             }
-            if (list.Children.Count == 0) list.Children.Add(new C.TextBlock { Text = choices.Length == 0 ? "No saved buttons yet." : "No matching buttons.", Margin = new(4, 6, 4, 8) });
+            if (list.Children.Count == 0) list.Children.Add(new C.TextBlock { Text = choices.Length == 0 && abilities?.Length is not >0 ? "No saved buttons yet." : "No matching buttons.", Margin = new(4, 6, 4, 8) });
         }
+        filter.SelectionChanged+=(_,_)=>Filter();
         search.TextChanged += (_, _) => Filter();
         Filter();
         var createButton = window.Button("+  Create button…", () => window.Commit(create));
         createButton.Margin = new(0, 9, 0, 0); createButton.SetResourceReference(C.Control.BorderBrushProperty, "Accent");
         window.Body.Children.Add(createButton);
+        if (newAbility is not null)
+        {
+            var spell = window.Button("+  Choose spell or AA…", () => window.Commit(newAbility));
+            spell.Margin = new(0,6,0,0);
+            window.Body.Children.Add(spell);
+        }
         if (addPreset is not null)
         {
             var presets = new C.WrapPanel { Margin = new(0, 6, 0, 0) };
@@ -183,11 +209,11 @@ internal partial class OverlayButtonEditor : W.Window
     }
 
     internal static W.Window CreateEditor(FloatingTheme theme, StandaloneButton draft, bool creating, int placements,
-        Action<StandaloneButton> save, Action? remove = null)
+        Action<StandaloneButton> save, Action? remove = null, IReadOnlyDictionary<int,string>? effects=null)
     {
         var window = new OverlayButtonEditor(theme, creating ? "Create button" : "Edit shortcuts", 544, shortcutEditor: !creating);
         window.SourceInitialized += window.AttachRecorder;
-        window.BuildEditor(draft, creating, placements, save, remove);
+        window.BuildEditor(draft, creating, placements, save, remove,effects);
         return window;
     }
 
@@ -198,7 +224,7 @@ internal partial class OverlayButtonEditor : W.Window
         return window;
     }
 
-    private void BuildEditor(StandaloneButton draft, bool creating, int placements, Action<StandaloneButton> save, Action? remove)
+    private void BuildEditor(StandaloneButton draft, bool creating, int placements, Action<StandaloneButton> save, Action? remove,IReadOnlyDictionary<int,string>? effects)
     {
         var team = draft.AsTeam();
         var info = new C.DockPanel();
@@ -280,6 +306,32 @@ internal partial class OverlayButtonEditor : W.Window
         void UpdateTargetOptions() => targetOptions.Visibility = targetRequirement.SelectedIndex > 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
         targetRequirement.SelectionChanged += (_, _) => UpdateTargetOptions();
         UpdateTargetOptions();
+        var tracked=draft.TrackedEffect;
+        if(effects is not null)
+        {
+            var tracking=new C.Expander { Header="Track an effect on this column’s target", Margin=new(0,10,0,0), IsExpanded=tracked!=null };
+            var panel=new C.StackPanel { Margin=new(3,6,3,0) }; tracking.Content=panel; Body.Children.Add(tracking);
+            var label=new C.TextBlock { Margin=new(0,4,0,6), TextWrapping=W.TextWrapping.Wrap };
+            var query=new C.TextBox { MaxLength=100 };
+            NameControl(query,"Find target effect");
+            var results=new C.StackPanel();
+            void Update()
+            {
+                label.Text=tracked?.Name ?? (effects.Count==0 ? "Spell catalog unavailable" : "Enter at least three letters. Only this character’s casts count.");
+                query.Text="";results.Children.Clear();
+            }
+            query.TextChanged+=(_,_)=>{
+                results.Children.Clear();
+                var text=query.Text.Trim();
+                if(text.Length<3) return;
+                foreach(var pair in effects.Where(p=>p.Value.Contains(text,StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(p=>p.Value.Equals(text,StringComparison.OrdinalIgnoreCase)).ThenBy(p=>p.Value.Length).Take(8))
+                    results.Children.Add(Button(pair.Value+" · "+pair.Key,()=>{ tracked=new(pair.Key,pair.Value); Update(); }));
+            };
+            panel.Children.Add(label); panel.Children.Add(query); panel.Children.Add(Scroll(results,130));
+            panel.Children.Add(Button("Clear effect",()=>{ tracked=null; Update(); }));
+            Update();
+        }
         AddFooter(() =>
         {
             var rules = sequences.Capture();
@@ -289,7 +341,7 @@ internal partial class OverlayButtonEditor : W.Window
             var interval = ActionSequenceSettings.ParseRepeatInterval(repeatMinimum.Text, repeatMaximum.Text);
             var edited = draft with
             {
-                // This attached-button editor changes shortcuts, not saved placement/display preferences.
+                TrackedEffect=tracked,
                 Label = name.Text.Trim(), Icon = icon,
                 Rules = rules,
                 TargetRequirement = (TargetRequirement)targetRequirement.SelectedIndex,

@@ -14,14 +14,14 @@ internal sealed partial class SpellOverlayWindow
     private void InitializeContainerBarControls(C.StackPanel stack)
     {
         C.DockPanel.SetDock(RemoveContainerBarButton,C.Dock.Right);containerBarTools.Children.Add(RemoveContainerBarButton);
-        ContainerBarGrip.Child=new C.TextBlock { Text="⠿  Drag spell bar",FontSize=12 };
+        ContainerBarGrip.Child=new C.TextBlock { Text="⠿  Drag column",FontSize=12 };
         containerBarTools.Children.Add(ContainerBarGrip);stack.Children.Add(containerBarTools);
         InitializeColumnWidthGrip();
         RemoveContainerBarButton.Template=EditControlTemplate();
         RemoveContainerBarButton.ToolTip="Remove this bar from the container · keep its saved spells and buttons";
-        W.Automation.AutomationProperties.SetName(RemoveContainerBarButton,"Remove spell bar from container");
-        W.Automation.AutomationProperties.SetName(ContainerBarGrip,"Reorder spell bar");
-        ContainerBarGrip.ToolTip="Drag to reveal reorder positions in this container. Esc cancels.";
+        W.Automation.AutomationProperties.SetName(RemoveContainerBarButton,"Remove column from container");
+        W.Automation.AutomationProperties.SetName(ContainerBarGrip,"Reorder column");
+        ContainerBarGrip.ToolTip="Drag to reveal reorder positions in this dock. Esc cancels.";
         RemoveContainerBarButton.Click+=(_,e)=> { e.Handled=true; if(editingButtons) RemoveContainerBar?.Invoke(this); };
         ContainerBarGrip.MouseLeftButtonDown+=(_,e)=>
         { if(!editingButtons || DragContainerBar is null) return; containerBarPress=e.GetPosition(ContainerBarGrip);ContainerBarGrip.CaptureMouse();e.Handled=true; };

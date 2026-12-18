@@ -98,7 +98,5 @@ public partial class ItemCollectorWindow
             : targetCapture.BuffsError is not null ? "Spell data is temporarily unavailable. Waiting for the next reading…"
             : targetCapture.Buffs?.Status == "waiting-for-target-data" || targetCapture.Buffs is null ? "Waiting for the game to load target spells…"
             : $"No spells attributed to {character} on this target.";
-        MySpellNote.Text = paused ? "Paused · Timers show the last reading."
-            : $"Only spells whose caster is {character}. Timers follow the game; unknown casters are hidden.";
     }
 }

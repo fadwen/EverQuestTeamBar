@@ -75,7 +75,7 @@ public partial class SetupWindow
     }
     private StandaloneButton DocumentFor(ButtonDraft draft) => new(1, draft.Id, draft.Label, team.Characters, team.Personas, draft.Build().Rules, draft.ShowFor, draft.FollowCharacterId, draft.Floating)
     {
-        GroupAction = draft.Document?.GroupAction, Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
+        GroupAction = draft.Document?.GroupAction, TrackedEffect = draft.Document?.TrackedEffect, Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
         TargetRequirement = draft.TargetRequirement, StopOnTargetChange = draft.StopOnTargetChange, RepeatInterval = draft.RepeatInterval
     };
     private void Library_Changed(object sender, W.RoutedEventArgs e)
@@ -131,7 +131,10 @@ public partial class SetupWindow
     private void SaveStandaloneDraft(ButtonDraft draft)
     {
         var doc = ValidateStandaloneDraft(draft);
+        bool isNew = draft.SavedBytes is null;
         draft.SavedBytes = StandaloneButtons.Save(StandaloneButtons.PathFor(profilePath, draft.Id), doc, draft.SavedBytes);
+        // A new button starts checked. Existing buttons request connection from the checkbox itself.
+        if (isNew && doc.Floating) pendingFloatingButtons.Add(draft.Id);
         draft.Document = doc; draft.Dirty = false;
     }
     private StandaloneButton ValidateStandaloneDraft(ButtonDraft draft)
@@ -147,18 +150,18 @@ public partial class SetupWindow
     {
         ButtonValidationMessage.Text = "";
         ButtonValidationMessage.Visibility = W.Visibility.Collapsed;
-        SaveControl.IsEnabled = ApplyControl.IsEnabled = false;
-        if (selected is null) { ApplyControl.IsEnabled = !refreshing && !applying && (!HasButtonDrafts || SelectedClients().Length is > 0 and <= 6); return; }
+        SaveControl.IsEnabled = CanConnectHotkeys = false;
+        if (selected is null) { CanConnectHotkeys = !refreshing && !applying && (!HasButtonDrafts || SelectedClients().Length is > 0 and <= 6); return; }
         try
         {
             ValidateStandaloneDraft(selected); var doc = DocumentFor(selected); var active = SelectedClients();
             // Keep route validation even though the redundant send-preview UI is gone.
             _ = StandaloneButtons.Resolve(doc, active);
             SaveControl.IsEnabled = !refreshing && !applying;
-            ApplyControl.IsEnabled = SaveControl.IsEnabled && active.Length is > 0 and <= 6;
+            CanConnectHotkeys = SaveControl.IsEnabled && active.Length is > 0 and <= 6;
         }
         catch (Exception error) { ButtonValidationMessage.Text = error.Message; ButtonValidationMessage.Visibility = W.Visibility.Visible; }
-        SaveState.Text = review ? "REVIEW COPY · No game input" : selected.Dirty ? "Saving button changes…" : "All changes saved automatically";
+
         if (review) Status("Review copy. Your saved buttons are unchanged.");
     }
 #if !TEAMBAR_PUBLIC_RELEASE
@@ -195,7 +198,7 @@ public partial class SetupWindow
         selected.ShowFor = savedVisibility; MarkChanged(); SaveStandalone();
 
         foreach (var client in clients) client.Included = false;
-        StandaloneTests.Check(SaveControl.IsEnabled && !ApplyControl.IsEnabled, "Offline standalone save should work without enabling Apply.");
+        StandaloneTests.Check(SaveControl.IsEnabled && !CanConnectHotkeys, "Offline standalone save should work without enabling Apply.");
         SaveStandalone(); RemoveSelectedLibraryItem();
         StandaloneTests.Check(StandaloneButtons.Load(profilePath).Length == 0 && !File.Exists(StandaloneButtons.PathFor(profilePath, id)),
             "Deleting the last standalone must leave an empty library without restoring archived buttons.");

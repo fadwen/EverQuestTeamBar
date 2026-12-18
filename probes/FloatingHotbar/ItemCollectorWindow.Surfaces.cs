@@ -26,6 +26,7 @@ public partial class ItemCollectorWindow
     }
     private void ShowInspection(InspectedObservation? item)
     {
+        InspectionReviewHint.Visibility = item is null ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
         InspectionTitle.Text = item?.Name ?? "No inspected items match";
         InspectionMeta.Text = item is null ? "Open an item link in EverQuest to collect its available properties."
             : $"Item {item.ItemId}\nFirst seen {item.FirstSeenUtc.ToLocalTime():g} · Last seen {item.LastSeenUtc.ToLocalTime():HH:mm:ss}\nRetained in this viewer session; not evidence of ownership.";
@@ -67,6 +68,7 @@ public partial class ItemCollectorWindow
     private async void Tab_Changed(object sender, C.SelectionChangedEventArgs e)
     {
         if (!initialized || !ReferenceEquals(e.Source, DataTabs)) return;
+        SaveHint.Visibility = System.Windows.Visibility.Collapsed;
         if (DataTabs.SelectedItem != BazaarTab) ResetBazaar();
         UpdateSummary();
         if (DataTabs.SelectedItem == BazaarTab && runtimeInitialized && !review) await ReadNow();
@@ -119,13 +121,13 @@ public partial class ItemCollectorWindow
             Counts.Text = $"{history.Merchants.Length:N0} unlimited item / merchant / zone associations";
             ComparisonHint.Text = merchantCapture is { IsOpen: true, Merchant: { } merchant }
                 ? $"{merchant.Name} · {merchantCapture.Items.Length:N0} unlimited items · {merchantCapture.ExcludedLimitedStock:N0} limited-stock entries excluded"
-                : "Open a merchant to collect unlimited stock. Previous observations stay in this viewer session.";
+                : "Open a merchant to collect unlimited stock. This session may show only part of a merchant’s inventory.";
         }
         else if (DataTabs.SelectedItem == TargetTab)
         {
             error = targetError; time = targetCapture?.ObservedAtUtc; character = targetCapture?.CharacterName;
-            Counts.Text = "Current target · Polls every 500 ms";
-            ComparisonHint.Text = "Your spells on the selected target, with game-reported timers. Refreshes twice per second.";
+            Counts.Text = "Current target";
+            ComparisonHint.Text = "Game timers include only spells attributed to the selected character.";
         }
         else if (DataTabs.SelectedItem == InspectedTab)
         {
@@ -137,7 +139,7 @@ public partial class ItemCollectorWindow
         {
             error = lootError; time = lootCapture?.ObservedAtUtc; character = lootCapture?.CharacterName;
             Counts.Text = $"{history.Drops.Length:N0} drop associations · {history.Drops.Count(d => d.Level is not null):N0} with NPC level · {history.Drops.Count(d => d.Zone is null):N0} with unknown zone";
-            ComparisonHint.Text = "Observations stay here after looting. This does not record every kill or measure drop rates.";
+            ComparisonHint.Text = "Max qty is the largest stack observed. Zone and level depend on available source evidence.";
         }
         else if (DataTabs.SelectedItem == RecipesTab)
         {
@@ -156,17 +158,17 @@ public partial class ItemCollectorWindow
             ComparisonHint.Text = baseline is null ? "The first successful reading becomes your comparison baseline."
                 : $"Compared with {baseline.ObservedAtUtc.ToLocalTime():HH:mm:ss}. Choose a new baseline to clear the change markers.";
         }
-        string latest = time is null ? "No successful reading yet" : $"Last successful read {time.Value.ToLocalTime():g} ({time.Value.ToLocalTime():HH:mm:ss})";
+        string latest = time is null ? "No successful reading yet" : $"Last read {time.Value.ToLocalTime():G}";
         SourceState.Text = latest + (DataTabs.SelectedItem == DropsTab && lootCapture?.ContextError is { } contextError
             ? " · NPC context unavailable: " + contextError : "");
         string source = SelectedProvenance();
         if (source.Length > 0) SourceState.Text = source + " · " + SourceState.Text;
-        if (review) Status($"SAVED SNAPSHOT · {character} · {latest}");
+        if (review) Status(string.IsNullOrEmpty(character) ? "" : $"Saved snapshot · {character}");
         else if (paused) Status($"Paused · {character ?? (ClientChoice.SelectedItem as DetectedClient)?.Character.Name ?? "Select a character"} · Showing the last reading");
         else if (waitingForClient is not null) Status(waitingForClient);
         else if (error is not null) Status("Reading unavailable for this tab; retained data may be stale. " + error, true);
-        else Status((time is null ? "Waiting" : "Reading") + $" · {character ?? (ClientChoice.SelectedItem as DetectedClient)?.Character.Name ?? "Select a character"}"
-            + (source.Length == 0 ? "" : " · " + source) + " · Read only");
+        else Status("");
+        BaselineControl.Visibility = DataTabs.SelectedItem == InventoryTab ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
         BaselineControl.IsEnabled = DataTabs.SelectedItem == InventoryTab && current is not null && itemError is null;
         ExportControl.Content = DataTabs.SelectedItem == CollectionDepotTab ? "Export depot" : "Save snapshot";
         ExportControl.IsEnabled = DataTabs.SelectedItem == CollectionDepotTab ? depotReady : SelectedSnapshot() is not null;

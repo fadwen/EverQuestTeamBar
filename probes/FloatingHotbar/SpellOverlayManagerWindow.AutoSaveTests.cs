@@ -46,7 +46,7 @@ public partial class SpellOverlayManagerWindow
             preferences.FailReads = false;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             while (manager.savedRefreshPending) await Task.Delay(20, timeout.Token);
-            check(!manager.autoSaveTimer.IsEnabled && !manager.dirty && manager.StatusLabel.Text.StartsWith("All changes saved", StringComparison.Ordinal)
+            check(!manager.autoSaveTimer.IsEnabled && !manager.dirty && manager.StatusLabel.Visibility == System.Windows.Visibility.Collapsed
                 && File.ReadAllBytes(path).SequenceEqual(bytes) && File.GetLastWriteTimeUtc(path) == timestamp,
                 "Automatic refresh recovery clears pending state without rewriting the saved library.");
 

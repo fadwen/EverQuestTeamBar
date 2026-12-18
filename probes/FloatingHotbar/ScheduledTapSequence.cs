@@ -46,6 +46,14 @@ internal sealed class ScheduledTapSequence
         ScheduleNextCycle(now);
     }
 
+    internal void SkipCoolingSpell(long now)
+    {
+        if (InFlight || recipients.Length != 1 || recipients[0].Steps.Length != 1 || NextReadyAt > now)
+            throw new InvalidOperationException("Only a due single spell can skip a cooldown cycle.");
+        recipients[0].Next = 1;
+        ScheduleNextCycle(now);
+    }
+
     internal RoutedTap[] TakeReady(long now, Dictionary<int,RoutedTap>? selections = null)
     {
         if (InFlight) throw new InvalidOperationException("Wait for release acknowledgement before the next action.");

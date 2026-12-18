@@ -35,7 +35,7 @@ internal sealed partial class SpellOverlayWindow
         foreach(var edge in new[]{ColumnLeftBorder,ColumnWidthGrip})
         {
             bool left=ReferenceEquals(edge,ColumnLeftBorder);edge.Template=template;
-            W.Automation.AutomationProperties.SetName(edge,"Resize spell bar from "+(left?"left":"right")+" border");
+            W.Automation.AutomationProperties.SetName(edge,"Resize column from "+(left?"left":"right")+" border");
             edge.ToolTip="Drag this border to resize only this character column · Esc cancels";
             columnSurface.Children.Add(edge);
             edge.DragStarted+=(_,e)=>

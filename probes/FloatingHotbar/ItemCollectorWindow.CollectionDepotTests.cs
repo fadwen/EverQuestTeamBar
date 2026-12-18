@@ -37,6 +37,17 @@ public partial class ItemCollectorWindow
                 && window.Counts.Text.Contains("851 distinct")
                 && window.SelectedSnapshot() is CollectionDepotExportDocument { Items.Length: 851 },
                 $"{theme}: all 851 distinct stock rows render and verified full stock enables export without server setup.");
+            window.ShowContributionStatus();
+            check(!window.StatusText.IsVisible && !window.SaveHint.IsVisible && !window.ContributionFooter.IsVisible
+                && window.CollectorBrand.IsVisible && window.ContributionsControl.IsVisible,
+                $"{theme}: healthy local readings have no duplicate status or inactive upload footer.");
+            window.contributionIssue = "Test upload error"; window.ShowContributionStatus();
+            check(window.ContributionFooter.IsVisible && window.ContributionState.Text.Contains("Test upload error"),
+                $"{theme}: an upload problem remains visible even when no uploads are queued.");
+            window.contributionIssue = null; window.ShowContributionStatus();
+            window.ShowSavedFile("Saved test snapshot");
+            check(window.SaveHint.IsVisible, $"{theme}: successful exports show the saved path.");
+            window.SaveHint.Visibility = W.Visibility.Collapsed;
             window.DepotSearch.Text = "Fixture collectible 0001"; await Layout();
             check(window.DepotList.Items.Count == 1 && window.SelectedSnapshot() is CollectionDepotExportDocument full
                 && full.Items.Length == 851 && full.Items.Single(item => item.ItemId == 100001).Quantity == 44,
@@ -92,7 +103,7 @@ public partial class ItemCollectorWindow
                 && window.ExportControl.TranslatePoint(new W.Point(window.ExportControl.ActualWidth, window.ExportControl.ActualHeight), window.CollectorRoot).X <= window.CollectorRoot.ActualWidth
                 && window.DepotList.TranslatePoint(new W.Point(0, window.DepotList.ActualHeight), window.CollectorRoot).Y <= window.CollectorRoot.ActualHeight,
                 $"{theme}: the depot grid and export control stay reachable at minimum viewer size (root {window.CollectorRoot.ActualHeight:N0}, grid {window.DepotList.ActualHeight:N0}).");
-            window.review = true; window.UpdateSummary();
+            window.review = true; window.ShowContributionStatus(); window.UpdateSummary();
             check(!window.ExportControl.IsEnabled, $"{theme}: saved-snapshot preview cannot certify current depot stock.");
             window.ResetDepot(); window.UpdateSummary();
             check(window.depotCapture is null && window.DepotList.Items.Count == 0 && window.DepotSearch.Text.Length == 0,
@@ -102,6 +113,7 @@ public partial class ItemCollectorWindow
         finally
         {
             window.review = previousReview; window.paused = previousPaused; window.DepotClock = previousClock;
+            window.ShowContributionStatus();
             window.Width = width; window.Height = height; window.ResetDepot();
             window.preservingClient = true;
             try { window.ClientChoice.ItemsSource = previousSource; window.ClientChoice.SelectedItem = previousSelection; }
@@ -140,6 +152,10 @@ public partial class ItemCollectorWindow
             GroupEditorTests.Screenshot((W.FrameworkElement)host.Content, Path.Combine(directory, "normal.png"));
             host.Width = host.MinWidth; host.Height = host.MinHeight; await Layout();
             GroupEditorTests.Screenshot((W.FrameworkElement)host.Content, Path.Combine(directory, "minimum.png"));
+            check(depot.ContributionsControl.IsVisible && depot.ContributionsControl.TranslatePoint(
+                new W.Point(depot.ContributionsControl.ActualWidth, 0), depot.CollectorRoot).X <= depot.CollectorRoot.ActualWidth
+                && depot.CharacterPanel.TranslatePoint(new(), depot.CollectorRoot).Y == depot.CollectorRoot.Padding.Top,
+                $"{theme}: character and contribution controls share the top row at minimum settings size.");
             check(depot.DepotList.ActualHeight > 80
                 && depot.ExportControl.TranslatePoint(new W.Point(depot.ExportControl.ActualWidth, depot.ExportControl.ActualHeight), depot.CollectorRoot).X <= depot.CollectorRoot.ActualWidth
                 && depot.DepotList.TranslatePoint(new W.Point(0, depot.DepotList.ActualHeight), depot.CollectorRoot).Y <= depot.CollectorRoot.ActualHeight,

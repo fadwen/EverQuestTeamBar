@@ -4,10 +4,10 @@ A group holds references to your saved buttons. Adding a saved button to another
 
 ## Build a floating group
 
-1. In **Hot Keys**, switch to **Groups** and choose **+ Add group**. Use the pencil to rename the group, or leave its title blank.
+1. In **Action Buttons**, switch to **Groups** and choose **+ Add group**. Use the pencil to rename the group, or leave its title blank.
 2. Select **+ Button** in a column. Search for a saved button and check its recipients and shortcut. Use **+ Column** to add another column.
 3. Drag a button’s dotted grip to reorder it or move it between columns. You can also select a row and use **Alt** with an arrow key.
-4. Open **Position** to choose free placement or follow a character’s game window. Set size, opacity, and movement locking in **Settings → Floating controls**.
+4. Right-click a button or group in the list and choose **Floating placement** to choose free placement or follow a character’s game window. Set size, opacity, and movement locking in **Settings → Floating controls**.
 
 ![Position settings with the floating control set to follow Rowan’s window and separate saved monitor positions](images/window-placement.png)
 

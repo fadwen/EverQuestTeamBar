@@ -15,7 +15,11 @@ public partial class SetupWindow
     private void FloatButton_Changed(object sender, W.RoutedEventArgs e)
     {
         if (!initialized || loading || selected is null) return;
-        selected.Floating = FloatButton.IsChecked == true; selected.VisibilityChanged(); MarkChanged();
+        selected.Floating = FloatButton.IsChecked == true;
+        if (selected.Floating) pendingFloatingButtons.Add(selected.Id);
+        else pendingFloatingButtons.Remove(selected.Id);
+        selected.VisibilityChanged();
+        MarkChanged();
     }
     private void AddGroup()
     {
@@ -36,6 +40,7 @@ public partial class SetupWindow
         loadingGroup = true;
         try
         {
+            if (group.Buttons.Length > selectedGroup.Buttons.Length) floatingConnectionPending = true;
             int index = groupDrafts.IndexOf(selectedGroup);
             groupDrafts[index] = group; selectedGroup = group; ButtonList.SelectedItem = group;
         }
@@ -48,10 +53,10 @@ public partial class SetupWindow
         {
             Routing.Validate(CurrentTeam(), [], requireClients: false);
             SaveControl.IsEnabled = !refreshing && !applying;
-            ApplyControl.IsEnabled = SaveControl.IsEnabled && (!HasButtonDrafts || SelectedClients().Length is > 0 and <= 6);
-            SaveState.Text = review ? "REVIEW COPY · No game input" : changed ? "Saving group changes…" : "All changes saved automatically";
+            CanConnectHotkeys = SaveControl.IsEnabled && (!HasButtonDrafts || SelectedClients().Length is > 0 and <= 6);
+
         }
-        catch (Exception error) { SaveControl.IsEnabled = ApplyControl.IsEnabled = false; Status(error.Message, true); }
+        catch (Exception error) { SaveControl.IsEnabled = CanConnectHotkeys = false; Status(error.Message, true); }
     }
     private void LoadGroupEditor()
     {

@@ -16,7 +16,7 @@ public partial class SpellOverlayManagerWindow
     private void UpdateAlternativeAction()
     {
         var rule = (WatchList.SelectedItem as SpellWatchChoice)?.Rule;
-        AddAlternativeButton.IsEnabled = rule is not null && SearchResults.SelectedItem is SpellSearchChoice;
+        AddAlternativeButton.IsEnabled = rule is { TimerOnly: false } && SpellSourceChoice.SelectedIndex != 3 && SearchResults.SelectedItem is SpellSearchChoice;
         AlternativeTarget.Text = rule is null ? "Select a watched spell to add an alternative." : "Alternative for: " + rule.Name;
         AlternativeTarget.ToolTip = AlternativeTarget.Text;
         AddAlternativeButton.ToolTip = rule is null ? AlternativeTarget.Text : "Add the selected result as an alternative for " + rule.Name;
@@ -29,7 +29,7 @@ public partial class SpellOverlayManagerWindow
 
     private void AddAlternative_Click(object sender, W.RoutedEventArgs e) => Act(() =>
     {
-        if (!initialized || loading || selected is null || CurrentRuleIndex < 0
+        if (!initialized || loading || selected is null || CurrentRuleIndex < 0 || SpellSourceChoice.SelectedIndex == 3 || selected.Spells[CurrentRuleIndex].TimerOnly
             || SearchResults.SelectedItem is not SpellSearchChoice choice) return;
         int index = CurrentRuleIndex;
         var rule = selected.Spells[index];

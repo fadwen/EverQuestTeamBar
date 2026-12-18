@@ -11,6 +11,7 @@
     <ResourceDictionary Source="/TeamBar;component/SpellOverlayStyles.xaml"/>
     <ResourceDictionary Source="/TeamBar;component/SequenceStyles.xaml"/>
    </ResourceDictionary.MergedDictionaries>
+   <Style TargetType="CheckBox" BasedOn="{StaticResource FloatingToggle}"/>
    <Style TargetType="Button">
     <Setter Property="Padding" Value="9,5"/><Setter Property="MinHeight" Value="28"/>
     <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{DynamicResource Text}"/>

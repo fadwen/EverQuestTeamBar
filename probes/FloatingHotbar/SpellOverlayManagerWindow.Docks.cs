@@ -36,15 +36,22 @@ public partial class SpellOverlayManagerWindow
         try
         {
             var buttons = await Task.Run(ReadDockButtons);
-            if (revision == dockReadGeneration) { savedDockButtons = buttons; dockLibraryError = null; }
+            if (revision == dockReadGeneration)
+            {
+                bool changed=savedDockButtons.Length!=buttons.Length || savedDockButtons.Zip(buttons)
+                    .Any(p=>!ReferenceEquals(p.First,p.Second) && !p.First.Bytes.SequenceEqual(p.Second.Bytes));
+                savedDockButtons = buttons; dockLibraryError = null;
+                if(changed) RefreshActionRows();
+            }
         }
         catch (InputSettingsPendingException) { /* Keep the roster while an atomic save is being published. */ }
         catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException or UnauthorizedAccessException)
-        { if (revision == dockReadGeneration) { savedDockButtons = []; dockLibraryError = e.Message; } }
+        { if (revision == dockReadGeneration) { savedDockButtons = []; dockLibraryError = e.Message; RefreshActionRows(); } }
     }
     private void LoadDockEditor()
     {
         if (DockHost is null) return;
+        RefreshActionRows();
         loadingDock = true; DockHost.Children.Clear();
         var groups = DockContextGroups;
         dockSelection = groups.FirstOrDefault(g => g.Id == dockSelection)?.Id ?? groups.FirstOrDefault()?.Id;
@@ -54,7 +61,7 @@ public partial class SpellOverlayManagerWindow
         tools.Children.Add(Button("+ Group", () => Act(() =>
         {
             if (DockContextId is null) return;
-            var group = new SpellDockGroup(Guid.NewGuid().ToString("N"), "Button group", dockContainerId is not null || !containers.Any(c=>c.BarIds.Contains(selected?.Id ?? "")) ? SpellDockSide.Bottom : SpellDockSide.Inline, []);
+            var group = new SpellDockGroup(Guid.NewGuid().ToString("N"), "Button group", dockContainerId is not null || !containers.Any(c=>c.BarIds.Contains(selected?.Id ?? "")) ? (dockContainerId is null ? SpellDockSide.Bottom : SpellDockSide.Top) : SpellDockSide.Inline, []);
             dockSelection = group.Id; ReplaceDockContext([.. DockContextGroups, group]); LoadDockEditor();
         })));
         tools.Children.Add(Button("Manage saved buttons", () => { if (review) Status("Preview only"); else TeamBarApplication.Current?.ShowStandaloneLibrary(); }));
@@ -66,7 +73,7 @@ public partial class SpellOverlayManagerWindow
         {
             if (DockContextId is null || SelectedDock is not { } group) return;
             string overlayId = DockContextId!;
-            if (!ConfirmGroupDeletion((W.Window?)settingsOwner ?? this, new("Delete docked group?", group.EditorName, "This removes the group from this spell overlay. Its saved buttons remain in your library and in other groups."))) return;
+            if (!ConfirmGroupDeletion((W.Window?)settingsOwner ?? this, new("Delete docked group?", group.EditorName, "This removes the group from this character column. Its saved buttons remain in your library and in other groups."))) return;
             if (DockContextId != overlayId) return;
             ReplaceDockContext(DockContextGroups.Where(g => g.Id != group.Id).ToArray()); LoadDockEditor();
         });
@@ -85,7 +92,7 @@ public partial class SpellOverlayManagerWindow
         W.Automation.AutomationProperties.SetName(dockSideChoice, "Dock edge");
         dockSideChoice.SelectionChanged += (_, _) => { if (!loadingDock && SelectedDock is { } group && dockSideChoice.SelectedItem is SpellDockSide side) UpdateDock(group with { Side = side }); };
         edge.Children.Add(dockSideChoice); DockHost.Children.Add(edge);
-        if (current.Side == SpellDockSide.Inline) DockHost.Children.Add(Hint("Inside this character column: compact buttons pack three per row; spell-list buttons fill a row. Set each button's display in its editor. Order runs left to right, then down."));
+        if (current.Side == SpellDockSide.Inline) DockHost.Children.Add(Hint("Set the view and final order in Action buttons. Compact buttons fit three per row."));
         dockOrder = new ButtonColumnsEditor { PreserveRowAlignment = true };
         dockOrder.Changed += entries => { if (SelectedDock is { } group) UpdateDock(group.WithLayout(entries)); };
         dockOrder.ColumnAdded += AddDockColumn;
@@ -135,6 +142,7 @@ public partial class SpellOverlayManagerWindow
     {
         if (DockContextId is null) return;
         ReplaceDockContext(DockContextGroups.Select(g => g.Id == group.Id ? group : g).ToArray());
+        RefreshActionRows();
         RefreshDockChoices();
     }
     private void RefreshDockChoices(string? renamedGroupId = null)

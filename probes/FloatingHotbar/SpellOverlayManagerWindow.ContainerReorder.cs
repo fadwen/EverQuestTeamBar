@@ -80,13 +80,13 @@ public partial class SpellOverlayManagerWindow
         if(current is null || !current.BarIds.SequenceEqual(expected)) throw new InvalidDataException("The container changed. Try editing it again.");
         if(ids.SequenceEqual(expected)) return;
         var emptyBounds=containerSlots.Where(p=>p.Key.Container==containerId).OrderBy(p=>p.Value.Bounds.Left).Select(p=>p.Value.Bounds).FirstOrDefault();
-        if(!FlushAutoSave()) throw new IOException("Finish saving settings before changing this container.");
+        if(!FlushAutoSave()) throw new IOException("Finish saving settings before changing this dock.");
         var library=DraftLibrary() with { Containers=containers.Select(c=>c.Id==containerId?c with { BarIds=ids }:c).ToArray() };
         savedBytes=SpellOverlayStore.Save(path,library,savedBytes);savedLibrary=library;dirty=false;RestoreContainers();
         if(ids.Length==0 && !emptyBounds.IsEmpty) emptyContainerBounds[containerId]=emptyBounds;
         if(!review) ReconcileSaved();
         var active=ActiveBars().Where(d=>floating.ContainsKey(d.Id) && lastColumnFrames.ContainsKey(d.Id)).ToArray();
         PlaceCharacterColumns(active,lastColumnFrames);
-        Status(ids.Length<expected.Length?"Bar removed from container · saved spells and buttons kept":"Spell bars reordered");
+        Status(ids.Length<expected.Length?"Bar removed from container · saved spells and buttons kept":"Columns reordered");
     }
 }

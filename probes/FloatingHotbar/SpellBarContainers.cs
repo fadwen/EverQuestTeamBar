@@ -6,6 +6,7 @@ internal sealed record SpellBarContainer(string Id, string Name, string[] BarIds
     double X = .5, double Y = .2, double Scale = 1, bool Locked = true, ScreenPosition[]? Screens = null)
 {
     public SpellDockGroup[]? DockGroups { get; init; }
+    public bool TightSpacing { get; init; }
 }
 
 internal static class SpellContainers
@@ -21,7 +22,7 @@ internal static class SpellContainers
     internal static SpellOverlayDefinition[] Active(SpellOverlayLibrary library) => From(library).Where(c=>c.Enabled)
         .SelectMany(c=>c.BarIds.Select((id,index)=>Project(library.Overlays.Single(b=>b.Id==id), c,index))).Where(b=>b.Enabled).ToArray();
     internal static SpellOverlayDefinition Project(SpellOverlayDefinition bar, SpellBarContainer container, int index) => bar with
-    { ColumnGroup = container.Id, ColumnOrder = index, FollowCharacterWindow = container.FollowCharacterWindow,
+    { TightSpacing=container.TightSpacing, ColumnGroup = container.Id, ColumnOrder = index, FollowCharacterWindow = container.FollowCharacterWindow,
         FreePosition = container.FreePosition, X = container.X, Y = container.Y, Scale = container.Scale, Locked = container.Locked, Screens = container.Screens,
         DockGroups = container.DockGroups is null ? bar.DockGroups : [..bar.DockGroups ?? [], ..container.DockGroups] };
     internal static SpellOverlayLibrary Normalize(SpellOverlayLibrary library)

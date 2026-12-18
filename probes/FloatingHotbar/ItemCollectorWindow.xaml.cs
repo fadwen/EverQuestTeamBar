@@ -61,7 +61,16 @@ public partial class ItemCollectorWindow : W.Window
         if (!closed && DataCollectionAccess.CanCollect) { timer.Start(); targetTimer.Start(); }
     }
     private void Status(string value, bool error = false)
-    { StatusText.Text = value; StatusText.SetResourceReference(C.TextBlock.ForegroundProperty, error ? "Error" : "Muted"); }
+    {
+        StatusText.Text = value;
+        StatusText.Visibility = value.Length == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
+        StatusText.SetResourceReference(C.TextBlock.ForegroundProperty, error ? "Error" : "Muted");
+    }
+    private void ShowSavedFile(string message)
+    {
+        SaveHint.Text = message;
+        SaveHint.Visibility = W.Visibility.Visible;
+    }
     private async Task WatchWindows()
     {
         if (closed || paused || review || loadingClients || checkingWindows || ClientChoice.IsDropDownOpen || !DataCollectionAccess.CanCollect) return;
@@ -238,6 +247,7 @@ public partial class ItemCollectorWindow : W.Window
     }
     private void ShowItem(CollectionRow? row)
     {
+        ItemReviewHint.Visibility = row is null ? W.Visibility.Collapsed : W.Visibility.Visible;
         if (row is null) { ItemTitle.Text = rows.Length == 0 ? "Waiting for items" : "No matching items"; ItemSubtitle.Text = ""; ItemLocations.Text = ""; Properties.ItemsSource = null; return; }
         ItemTitle.Text = row.Name; ItemSubtitle.Text = $"Item {row.ItemId} · {row.Change}";
         ItemLocations.Text = row.Slots.Length == 0 ? "No longer in this inventory." : string.Join("\n", row.Slots.Select(ItemCollection.Location));
@@ -315,6 +325,7 @@ public partial class ItemCollectorWindow : W.Window
     }
     private void ChangeSelectedClient()
     {
+        SaveHint.Visibility = W.Visibility.Collapsed;
         generation++; baseline = current = null; currentFingerprint = null; rows = []; Filter();
         recipeSnapshot = null; recipeFingerprint = null; FilterRecipes();
         history = new(); inspectionCapture = null; lootCapture = null;
@@ -346,7 +357,7 @@ public partial class ItemCollectorWindow : W.Window
         string prefix = DataTabs.SelectedItem == MerchantsTab ? "merchants" : DataTabs.SelectedItem == GatheringTab ? "gathering" : DataTabs.SelectedItem == TargetTab ? "target" : DataTabs.SelectedItem == RecipesTab ? "recipes" : DataTabs.SelectedItem == InspectedTab ? "inspected-items" : DataTabs.SelectedItem == DropsTab ? "npc-drops" : "inventory";
         var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "JSON snapshot (*.json)|*.json", FileName = $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss}.json", OverwritePrompt = true };
         if (dialog.ShowDialog(DialogOwner) != true) return;
-        try { CollectorFormat.WriteNew(dialog.FileName, snapshot); SaveHint.Text = "Saved locally: " + dialog.FileName; }
+        try { CollectorFormat.WriteNew(dialog.FileName, snapshot); ShowSavedFile("Saved locally: " + dialog.FileName); }
         catch (Exception error) { Status("Snapshot was not saved: " + error.Message, true); }
     }
     internal static void Review(string capturePath, string imagePath, AppearanceTheme theme = AppearanceTheme.Light)

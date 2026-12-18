@@ -15,12 +15,14 @@ internal sealed partial class SpellOverlayWindow
             var entry = entries[placement.ButtonId];
             if (!entry.Visible && !editingButtons) continue;
             var saved = dockButtons.FirstOrDefault(b => b.Value.Id == entry.Id)?.Value;
-            bool compact = saved?.View != OverlayButtonView.SpellList;
+            var view=placement.View ?? saved?.View;
+            bool compact = view != OverlayButtonView.SpellList;
             if (!compact && column > 0) { column = 0; row++; }
             while (grid.RowDefinitions.Count <= row) grid.RowDefinitions.Add(new() { Height = W.GridLength.Auto });
             var border = new C.Border { MinHeight = 43, Background = Brush(theme.Button), BorderBrush = Brush(theme.ButtonBorder),
                 BorderThickness = new(1), CornerRadius = new(5), Margin = new(0, 0, 4, 5), Padding = new(5),
                 Opacity = entry.Available || editingButtons ? 1 : .55, ToolTip = dockError ?? entry.Hint };
+            if(definition.TightSpacing) { border.Padding=new(3); border.MinHeight=34; border.Margin=new(0,0,2,2); }
             if (entry.HasConflict)
             {
                 var conflict = FloatingPainter.ConflictColor(theme);
@@ -28,7 +30,17 @@ internal sealed partial class SpellOverlayWindow
                 border.BorderThickness = new(2); border.Opacity = 1;
             }
             W.Automation.AutomationProperties.SetName(border, saved?.ManagementName ?? entry.Label);
-            var face = DockButtonFace(entry.Label, saved?.Icon, artwork, Brush(theme.Text));
+            bool iconOnly = view==OverlayButtonView.IconOnly && (artwork.Get(saved?.Icon)!=null || OverlayButtonIcons.Glyph(saved?.Icon).Length>0);
+            var face = DockButtonFace(iconOnly ? "" : entry.Label, saved?.Icon, artwork, Brush(theme.Text), theme);
+            if(saved?.TrackedEffect is { } effect)
+            {
+                var panel=new C.DockPanel();
+                var timer=new C.TextBlock { FontSize=11,VerticalAlignment=W.VerticalAlignment.Center,
+                    HorizontalAlignment=W.HorizontalAlignment.Center,Margin=new(3,0,0,0),ToolTip=effect.Name };
+                C.DockPanel.SetDock(timer,compact ? C.Dock.Bottom : C.Dock.Right);
+                panel.Children.Add(timer); panel.Children.Add(face); face=panel;
+                trackedLabels.Add((effect.SpellId,timer));
+            }
             if (editingButtons)
             {
                 var editButton = new C.Button { Content = face, Template = EditControlTemplate(), Background = System.Windows.Media.Brushes.Transparent,
@@ -36,6 +48,7 @@ internal sealed partial class SpellOverlayWindow
                 W.Automation.AutomationProperties.SetName(editButton, "Edit " + (saved?.ManagementName ?? entry.Label));
                 editButton.Click += (_, _) => RequestButtonEditor(border, SpellDockSide.Inline, group.Id, entry.Id, placement.Column);
                 border.Child = editButton;
+                EnableReorder(border,definition,ActionDocks.ButtonKey(group.Id,entry.Id));
             }
             else border.Child = face;
             C.Grid.SetRow(border, row); C.Grid.SetColumn(border, column); C.Grid.SetColumnSpan(border, compact ? 1 : 3);

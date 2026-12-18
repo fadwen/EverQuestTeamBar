@@ -8,16 +8,21 @@ public partial class SetupWindow
     private void MonitorOpenWindows()
     {
         var timer = new W.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        // Keep the existing discovery timer alive in the tray only while a saved
+        // floating button is waiting for the first detectable character.
+        bool ShouldScan() => !closed && (IsVisible || (!review && (restoreFloatingPending || pendingFloatingButtons.Count > 0) &&
+            !incompleteSave && clients.Count == 0 && GameDataAccess.IsEnabled(MemoryFeature.ScreenDetection)));
         bool polling = false;
         long nextIdentityAttempt = 0;
         timer.Tick += async (_, _) =>
         {
-            if (!IsVisible || closed || applying || refreshing || polling) return;
+            if (!ShouldScan()) { timer.Stop(); return; }
+            if (applying || refreshing || polling) return;
             polling = true;
             try
             {
                 var windows = await Task.Run(layoutWindows);
-                if (closed || !IsVisible || applying || refreshing) return;
+                if (!ShouldScan() || applying || refreshing) return;
                 var keys = windows.Select(GameViewWindow.From).OrderBy(w => w.ProcessId).ToArray();
                 bool changed = !keys.SequenceEqual(openWindowKeys);
                 openWindowKeys = keys;
@@ -41,7 +46,7 @@ public partial class SetupWindow
             catch (Exception error) { if (!closed) Status(error.Message, true); }
             finally { polling = false; }
         };
-        IsVisibleChanged += (_, _) => { if (IsVisible) timer.Start(); else timer.Stop(); };
+        IsVisibleChanged += (_, _) => { if (ShouldScan()) timer.Start(); else timer.Stop(); };
         Closed += (_, _) => timer.Stop();
     }
     private void UpdateRosterCaption()
@@ -86,7 +91,7 @@ public partial class SetupWindow
             ManualAssignments.Save(profilePath, dialog.Result);
             if (reconnect) AppInputSession.Stop();
             assignedClients = dialog.Result; ApplyMemoryPreference(); await RefreshClients();
-            if (reconnect && SelectedClients().Length > 0) await OpenBar();
+            if (!applying) { floatingConnectionPending = true; TryConnectFloating(); }
         }
         catch (Exception error) { Status(error.Message, true); }
     }

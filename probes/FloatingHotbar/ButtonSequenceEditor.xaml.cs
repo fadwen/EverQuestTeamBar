@@ -14,12 +14,23 @@ public partial class ButtonSequenceEditor : C.UserControl
     internal readonly ObservableCollection<RuleRow> rows = [];
     internal readonly List<RecipientChoice> choices = [];
 
-    public ButtonSequenceEditor() => InitializeComponent();
+    private static readonly TargetSelector AllTarget = new() { Audience = TeamAudience.AllCharacters };
+    private static readonly RecipientChoice AllChoice = new(TeamEditing.SelectorKey(AllTarget), "All characters",
+        "Default for every connected character", AllTarget);
+
+    public ButtonSequenceEditor()
+    {
+        InitializeComponent();
+        SkipActive.Click += (_, _) => Changed?.Invoke();
+    }
 
     internal void ClearButton()
     {
         CancelRecording?.Invoke();
         sequenceButtonId = null;
+        AllEditor.Content = null;
+        SkipActive.Visibility = System.Windows.Visibility.Collapsed;
+        SkipActive.IsChecked = false;
         pendingRecipients.Clear();
         rows.Clear();
         choices.Clear();
@@ -34,7 +45,8 @@ public partial class ButtonSequenceEditor : C.UserControl
         if (sequenceButtonId != id) pendingRecipients.Clear();
         var selectors = team.Characters.Select(c => new TargetSelector(CharacterId: c.Id))
             .Concat(team.Personas.Where(p => p.Class is not null).Select(p => new TargetSelector(PersonaId: p.Id))).ToList();
-        selectors.AddRange(rules.Select(r => r.Target));
+        selectors.AddRange(rules.Select(r => r.Target).Where(t => t.Audience is null));
+        SkipActive.IsChecked = rules.Any(r => r.Target.Audience == TeamAudience.AllOtherCharacters);
         rows.Clear(); choices.Clear();
         // Keep older class-wide steps in their original sequence, but never offer
         // their selectors when recording or moving a key.
@@ -49,7 +61,7 @@ public partial class ButtonSequenceEditor : C.UserControl
         }
         foreach (var rule in rules)
         {
-            var choice = savedRecipients[TeamEditing.SelectorKey(rule.Target)];
+            var choice = rule.Target.Audience is not null ? AllChoice : savedRecipients[TeamEditing.SelectorKey(rule.Target)];
             // A new overlay button starts with the bar's character checked, awaiting +.
             if (rule.Key.Length == 0) pendingRecipients.Add(choice.Id);
             else AddRow(choice, rule.Key, rule.PauseAfterMilliseconds);
@@ -57,7 +69,12 @@ public partial class ButtonSequenceEditor : C.UserControl
         ShowButtonKeys();
     }
 
-    internal ButtonRule[] Capture() => rows.Select(r => new ButtonRule(r.Target.Target, r.Chord) { PauseAfterMilliseconds = r.PauseAfterMilliseconds }).ToArray();
+    internal ButtonRule[] Capture()
+    {
+        var shared = SkipActive.IsChecked == true ? AllTarget with { Audience = TeamAudience.AllOtherCharacters } : AllTarget;
+        return rows.Select(r => new ButtonRule(r.Target == AllChoice ? shared : r.Target.Target, r.Chord)
+            { PauseAfterMilliseconds = r.PauseAfterMilliseconds }).ToArray();
+    }
 
     internal void SetConflicts(RoutingConflict[] selectedConflicts)
     {
@@ -99,7 +116,12 @@ public partial class ButtonSequenceEditor : C.UserControl
         CharacterKeyRows.Children.Clear();
         var assigned = rows.ToLookup(row => row.Target);
         foreach (var group in assigned) pendingRecipients.Remove(group.Key.Id);
-        var legacy = assigned.Where(group => group.Key.Target is { CharacterId: null, PersonaId: null }).ToArray();
+        var shared = assigned[AllChoice].ToArray();
+        bool hasAll = shared.Length != 0;
+        AllEditor.Content = Editor(AllChoice, AllChoice.Label, "");
+        SkipActive.Visibility = hasAll ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        if (!hasAll) SkipActive.IsChecked = false;
+        var legacy = assigned.Where(group => group.Key.Target is { CharacterId: null, PersonaId: null, Class: not null }).ToArray();
         EmptyRoster.Visibility = team.Characters.Length == 0 ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
         var profiles = team.Personas.ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
         var byCharacter = choices.ToLookup(c => c.Target.PersonaId is { } id ? profiles[id].CharacterId : c.Target.CharacterId,
@@ -112,9 +134,9 @@ public partial class ButtonSequenceEditor : C.UserControl
             var personas = recipients.Where(c => c != any).OrderBy(c => c.Label).ToArray();
             int count = personas.Count(c => assigned.Contains(c));
             bool hasDefault = assigned.Contains(any);
-            var group = new PersonaKeyAccordion(character.Name, personas.Length, count, hasDefault)
+            var group = new PersonaKeyAccordion(character.Name, personas.Length, count, hasDefault || hasAll)
                 { IsExpanded = same ? expanded.Contains(character.Name) : count > 0 };
-            group.DefaultEditor.Content = Editor(any, "Any class", "");
+            group.DefaultEditor.Content = Editor(any, "Any class", hasAll && hasDefault ? "Override" : "", hasDefault ? [] : shared);
             foreach (var persona in personas)
             {
                 var profile = persona.Target.PersonaId is { } id ? profiles[id]
@@ -126,7 +148,7 @@ public partial class ButtonSequenceEditor : C.UserControl
                 if (assigned.Contains(persona))
                 {
                     bool classDefault = legacy.Any(g => Routing.ClassKey(g.Key.Target.Class) == Routing.ClassKey(profile.Class));
-                    status = hasDefault || classDefault ? "Override" : "";
+                    status = hasAll || hasDefault || classDefault ? "Override" : "";
                 }
                 else
                 {
@@ -136,6 +158,7 @@ public partial class ButtonSequenceEditor : C.UserControl
                     status = inherited.FirstOrDefault()?.Target.Target switch
                     {
                         null => "Off",
+                        { Audience: not null } => "Uses all characters",
                         { CharacterId: null } => "Uses legacy keys",
                         { Class: null } => "Uses default",
                         _ => "Uses legacy keys"
@@ -254,8 +277,8 @@ public partial class ButtonSequenceEditor : C.UserControl
             int next = Array.IndexOf(steps, step) + direction;
             if (next >= 0 && next < steps.Length) MoveRule(step, rows.IndexOf(steps[next]) + (direction > 0 ? 1 : 0));
         }
-        view.MoveTo.IsEnabled = choices.Any(c => c != target);
-        view.MoveTo.Click += (_, _) => view.ChooseDestination(choices.Where(c => c != target).ToArray());
+        view.MoveTo.IsEnabled = target != AllChoice || choices.Count > 0;
+        view.MoveTo.Click += (_, _) => view.ChooseDestination(choices.Append(AllChoice).Where(c => c != target).ToArray());
         view.Options.SelectionChanged += (_, _) => view.Confirm.IsEnabled = view.Options.SelectedItem is RecipientChoice;
         view.Confirm.Click += (_, _) =>
         {

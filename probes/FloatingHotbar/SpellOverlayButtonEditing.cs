@@ -83,7 +83,7 @@ internal static class SpellOverlayButtonEditing
     // data owned by the original document when changing only its visible fields.
     private static StandaloneButton Edit(StandaloneButton saved, StandaloneButton draft) => saved with
     {
-        Label = draft.Label, Icon = draft.Icon, Rules = draft.Rules,
+        Label = draft.Label, Icon = draft.Icon, Rules = draft.Rules, TrackedEffect = draft.TrackedEffect,
         TargetRequirement = draft.TargetRequirement, StopOnTargetChange = draft.StopOnTargetChange,
         RepeatInterval = draft.RepeatInterval,
         Characters = draft.Characters, Personas = draft.Personas

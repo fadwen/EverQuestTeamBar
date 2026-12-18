@@ -31,12 +31,12 @@ public partial class SpellOverlayManagerWindow
             if (TeamBarApplication.Current is null)
             {
                 trayMenu = new();
-                trayMenu.Items.Add("Open spell overlay settings", null, (_, _) => ReopenSettings());
+                trayMenu.Items.Add("Open character column settings", null, (_, _) => ReopenSettings());
                 trayMenu.Items.Add("Show saved overlays", null, (_, _) => Act(ApplySaved));
                 trayMenu.Items.Add("Hide overlays", null, (_, _) => Hide_Click(this, new()));
                 trayMenu.Items.Add(new F.ToolStripSeparator());
-                trayMenu.Items.Add("Exit spell overlays", null, async (_, _) => await ExitOverlays());
-                tray = new() { Icon = AppBranding.TrayIcon, Text = "Team Bar · Spell overlays", ContextMenuStrip = trayMenu, Visible = true };
+                trayMenu.Items.Add("Exit action docks", null, async (_, _) => await ExitOverlays());
+                tray = new() { Icon = AppBranding.TrayIcon, Text = "Team Bar · Action docks", ContextMenuStrip = trayMenu, Visible = true };
                 tray.DoubleClick += (_, _) => ReopenSettings();
             }
             current = this;

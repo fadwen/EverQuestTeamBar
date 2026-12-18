@@ -1,3 +1,4 @@
+using System.Text.Json;
 using W = System.Windows;
 using C = System.Windows.Controls;
 using M = System.Windows.Media;
@@ -59,6 +60,24 @@ internal sealed partial class SpellOverlayWindow
         check(ResourcePixel(melee, 200, 150, 38).A == 0 && !resources.Description.Contains("Mana"),
             "Switching to Berserker removes the mana track and its stale value.");
 
+        SpellOverlayDefinition ReadColumn(string settings) =>
+            JsonSerializer.Deserialize<SpellOverlayDefinition>("{\"id\":\"test\",\"name\":\"Test\",\"character\":\"Alder\",\"spells\":[]" + settings + "}", SpellOverlayStore.Json)!;
+        check(ReadColumn("").ShowTargetNameplate, "Older columns default to a visible target nameplate.");
+        foreach (var name in new[] { true, false })
+        foreach (var health in new[] { true, false })
+        {
+            string legacy = $",\"showTargetName\":{JsonSerializer.Serialize(name)},\"showTargetHealth\":{JsonSerializer.Serialize(health)}";
+            var column = ReadColumn(legacy);
+            check(column.ShowTargetNameplate == (name || health), "The combined plate preserves either previously enabled target option.");
+            string saved = JsonSerializer.Serialize(column with { ShowTargetNameplate = false }, SpellOverlayStore.Json);
+            using var json = JsonDocument.Parse(saved);
+            check(!json.RootElement.GetProperty("showTargetNameplate").GetBoolean()
+                && !json.RootElement.TryGetProperty("showTargetName", out _) && !json.RootElement.TryGetProperty("showTargetHealth", out _)
+                && !JsonSerializer.Deserialize<SpellOverlayDefinition>(saved, SpellOverlayStore.Json)!.ShowTargetNameplate
+                && !ReadColumn(",\"showTargetNameplate\":false" + legacy).ShowTargetNameplate,
+                "Only the new target option is saved and its explicit value takes precedence over old settings.");
+        }
+
         var fixture = SpellOverlayTests.Fixture();
         var definition = fixture.Definition with { Character = "Alder", PersonaClass = "Shaman" };
         var state = new SpellOverlayState("No target", "", []) { CharacterClass = "Shaman",
@@ -66,6 +85,42 @@ internal sealed partial class SpellOverlayWindow
         var window = new SpellOverlayWindow(FloatingThemes.ForAppTheme(AppearanceTheme.Dark));
         try
         {
+            var minimal = fixture.Definition with { ShowNameplateResources = false, ShowTargetNameplate = false };
+            var named = SpellOverlayRules.Evaluate(minimal, fixture.Capture with { TargetHealthPercent = 70 });
+            window.Render(minimal, named);
+            check(window.targetNameplate.Visibility == W.Visibility.Collapsed && window.nameplateResources.Visibility == W.Visibility.Collapsed
+                && window.rows.Count > 0 && window.heading.Text == minimal.Character && window.classBadgeText.Text == "SHM",
+                "Hiding both resource displays preserves the badge and spell rows.");
+            var empty = SpellOverlayRules.Evaluate(minimal, fixture.Capture with { Target = null });
+            window.Render(minimal, empty);
+            check(window.targetNameplate.Visibility == W.Visibility.Collapsed && window.hint.Visibility == W.Visibility.Collapsed && window.rows.Count == 0,
+                "A hidden target nameplate leaves no empty row or selection prompt.");
+            window.Render(minimal, SpellOverlayRules.Evaluate(minimal, null, "Test read failed"));
+            check(window.targetNameplate.Visibility == W.Visibility.Visible && window.target.Text == "Reading unavailable"
+                && window.targetHealthText.Visibility == W.Visibility.Collapsed, "Reading errors remain visible without a health label.");
+            window.Render(minimal, SpellOverlayRules.Evaluate(minimal, null));
+            check(window.targetNameplate.Visibility == W.Visibility.Visible && window.target.Text == "Waiting for character",
+                "Waiting for a character remains visible even when the target nameplate is hidden.");
+            window.Render(fixture.Definition, named);
+            check(window.targetNameplate.Visibility == W.Visibility.Visible && window.nameplateResources.Visibility == W.Visibility.Visible
+                && window.target.Text == named.Target && window.targetHealthText.Text == "70% HP"
+                && window.target.Parent == window.targetHealthText.Parent && window.targetHealthFill.Description == "HP 70%",
+                "The target name and percentage share one row over a health-only fill.");
+            var longTarget = named with { Target = new string('W', 50), TargetHealthPercent = 100 };
+            window.Render(fixture.Definition, longTarget);
+            window.targetNameplate.Measure(new(160, double.PositiveInfinity));
+            window.targetNameplate.Arrange(new(0, 0, 160, window.targetNameplate.DesiredSize.Height));
+            check(window.target.TextTrimming == W.TextTrimming.CharacterEllipsis && window.target.ToolTip.ToString()!.Contains(longTarget.Target)
+                && window.targetHealthText.ActualWidth >= window.targetHealthText.DesiredSize.Width - 8 && window.targetHealthText.Text == "100% HP"
+                && window.targetHealthFill.ActualWidth == 158, "Narrow plates reserve the percentage and keep the full name on hover.");
+            window.Render(fixture.Definition, named with { TargetHealthPercent = 0 });
+            check(window.targetHealthText.Text == "0% HP", "Zero target HP is a valid reading.");
+            window.Render(fixture.Definition, named with { TargetHealthPercent = 101 });
+            check(window.targetHealthText.Text == "HP —" && window.targetHealthFill.Description == "HP unavailable",
+                "Unverified HP clears the fill while preserving the target name.");
+            window.Render(fixture.Definition, empty);
+            check(window.target.Text == "No target" && window.targetHealthText.Visibility == W.Visibility.Collapsed
+                && window.targetHealthFill.Description == "HP unavailable", "Clearing the target leaves no stale HP.");
             window.UpdateNameplate(definition, state);
             double? height = null;
             foreach (int width in new[] { 200, 320, 440 })

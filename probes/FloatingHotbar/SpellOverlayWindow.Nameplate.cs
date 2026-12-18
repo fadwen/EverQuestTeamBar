@@ -13,22 +13,30 @@ internal sealed partial class SpellOverlayWindow
         VerticalAlignment = W.VerticalAlignment.Center, TextAlignment = W.TextAlignment.Center };
     private void InitializeNameplate()
     {
+        classBadge.Child = classBadgeText;
+        nameplate.Child = NameplateContent(nameplateResources, heading, classBadge);
+        targetNameplate.Child = NameplateContent(targetHealthFill, target, targetHealthText);
+        InitializeCharacterFocus();
+        UpdateNameplateTheme();
+    }
+    private static C.Grid NameplateContent(CharacterNameplateResources fill, C.TextBlock name, W.FrameworkElement detail)
+    {
         var row = new C.Grid { Margin = new(10, 7, 10, 7) };
         row.ColumnDefinitions.Add(new() { Width = new(1, W.GridUnitType.Star) });
         row.ColumnDefinitions.Add(new() { Width = W.GridLength.Auto });
-        heading.FontSize = 16; heading.FontWeight = W.FontWeights.SemiBold;
-        heading.VerticalAlignment = W.VerticalAlignment.Center; heading.TextTrimming = W.TextTrimming.CharacterEllipsis;
-        row.Children.Add(heading); classBadge.Child = classBadgeText;
-        C.Grid.SetColumn(classBadge, 1); row.Children.Add(classBadge);
+        name.FontSize = 16; name.FontWeight = W.FontWeights.SemiBold;
+        name.VerticalAlignment = W.VerticalAlignment.Center; name.TextTrimming = W.TextTrimming.CharacterEllipsis;
+        row.Children.Add(name); C.Grid.SetColumn(detail, 1); row.Children.Add(detail);
         var plate = new C.Grid();
-        plate.Children.Add(nameplateResources); plate.Children.Add(row); nameplate.Child = plate;
-        InitializeCharacterFocus();
-        UpdateNameplateTheme();
+        plate.Children.Add(fill); plate.Children.Add(row);
+        return plate;
     }
     private void UpdateNameplateTheme()
     {
         nameplate.Background = Brush(theme.Button); nameplate.BorderBrush = Brush(theme.ButtonBorder);
-        nameplateResources.SetTheme(theme);
+        targetNameplate.Background = nameplate.Background; targetNameplate.BorderBrush = nameplate.BorderBrush;
+        nameplateResources.SetTheme(theme); targetHealthFill.SetTheme(theme);
+        target.Foreground = targetHealthText.Foreground = Brush(theme.Text);
         heading.Foreground = Brush(theme.Text); classBadgeText.Foreground = Brush(theme.Accent);
         UpdateCharacterFocusAppearance();
     }
@@ -40,10 +48,11 @@ internal sealed partial class SpellOverlayWindow
         heading.Text = definition.Character;
         // Only the live class decides whether to draw mana. A saved persona is
         // useful for the badge while disconnected, but is not a resource reading.
+        nameplateResources.Visibility = definition.ShowNameplateResources ? W.Visibility.Visible : W.Visibility.Collapsed;
         nameplateResources.SetValues(state.CharacterHealthPercent, state.CharacterManaPercent,
             state.CharacterEndurancePercent, state.CharacterClass);
-        string resourceHint = nameplateResources.Description;
-        heading.ToolTip = definition.Character + "\n" + resourceHint;
+        string resourceHint = definition.ShowNameplateResources ? nameplateResources.Description : "";
+        heading.ToolTip = definition.ShowNameplateResources ? definition.Character + "\n" + resourceHint : definition.Character;
         nameplate.ToolTip = heading.ToolTip;
         if (classBadgeText.Text != badge)
         {

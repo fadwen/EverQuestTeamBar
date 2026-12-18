@@ -137,7 +137,7 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
         };
     }
 
-    private static string? Decode(int code)
+    internal static string? Decode(int code)
     {
         int scan = code & 0xff;
         if ((code & 0x0fffff00) != 0 || !KeyboardShortcuts.KeysByScan.TryGetValue(scan, out var key)) return null;

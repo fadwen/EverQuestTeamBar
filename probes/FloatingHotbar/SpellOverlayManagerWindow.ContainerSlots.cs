@@ -87,6 +87,6 @@ public partial class SpellOverlayManagerWindow
         savedBytes=SpellOverlayStore.Save(path,library,savedBytes);savedLibrary=library;dirty=false;RestoreSavedDraft();
         emptyContainerBounds.Remove(containerId);
         if(!review) ReconcileSaved();
-        Status("Spell bar added to container");
+        Status("Column added to container");
     }
 }

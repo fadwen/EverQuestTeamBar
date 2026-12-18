@@ -6,6 +6,20 @@ namespace TeamBar;
 internal sealed partial class SpellOverlayWindow
 {
     private readonly List<(C.Border Border, SpellWatch Parent)> clickRows = [];
+    private readonly Dictionary<C.Border, string?> abilityTokens = [];
+    private readonly HashSet<(int Id, SpellTargetKind Target)> coolingSpells = [];
+    private bool CanClickSpell(SpellWatch spell) => IsRepeatingSpell(spell) ||
+        (spell.ClickKey is not null && !coolingSpells.Contains((spell.SpellId,spell.Target)));
+
+    private void UpdateCooldowns(SpellOverlayState state)
+    {
+        // Child effect rows use the parent's cast key. Visibility of the timer is cosmetic.
+        coolingSpells.Clear();
+        foreach (var row in state.Rows)
+            if (row.Action?.OnCooldown == true) coolingSpells.Add((row.Rule.SpellId,row.Rule.Target));
+        if (pressedSpell is { Request.Kind: "tap" } held &&
+            coolingSpells.Contains((held.Request.SpellId,held.Request.Target))) CancelSpellClick();
+    }
     private MouseShield? clickShield;
     private bool clickConnected, clickBusy, clickPaused = true;
     private long clickLeaseUntil;
@@ -70,7 +84,7 @@ internal sealed partial class SpellOverlayWindow
         hint.TextWrapping = W.TextWrapping.NoWrap; hint.TextTrimming = W.TextTrimming.CharacterEllipsis;
         hint.Text = value; hint.ToolTip = value;
         foreach (var row in clickRows) row.Border.Cursor = editingButtons ? System.Windows.Input.Cursors.Hand : CanEdit ? System.Windows.Input.Cursors.SizeAll
-            : row.Parent.ClickKey is not null || IsRepeatingSpell(row.Parent) ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
+            : CanClickSpell(row.Parent) ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
     }
     private void UpdateClickShield()
     {
@@ -131,7 +145,7 @@ internal sealed partial class SpellOverlayWindow
             if (!ClickSurface || clickPaused || clickBusy || clickShield?.PostFault != false
                 || Environment.TickCount64 >= clickLeaseUntil) { CancelSpellClick(); return; }
             var point = PointFromScreen(new(screen.X, screen.Y));
-            var row = clickRows.FirstOrDefault(r => (r.Parent.ClickKey is not null || IsRepeatingSpell(r.Parent)) && RowBounds(r.Border).Contains(point));
+            var row = clickRows.FirstOrDefault(r => CanClickSpell(r.Parent) && RowBounds(r.Border).Contains(point));
             var dock = dockRows.FirstOrDefault(r => (r.Button.Available || IsRepeatingDock(r.Button.Id)) && RowBounds(r.Border).Contains(point));
             C.Border? hit = dock.Border ?? row.Border;
             if (message == 0x201)
@@ -141,14 +155,18 @@ internal sealed partial class SpellOverlayWindow
                 // A stop gesture never depends on a readable or unchanged target.
                 // Its distinct kind cannot accidentally start a stale sequence.
                 bool repeating = dock.Border is not null ? IsRepeatingDock(dock.Button.Id) : IsRepeatingSpell(row.Parent);
-                var context = repeating
-                    ? new SpellClickRequest("stop-repeat") : dock.Border is not null ? dockClickContext : clickContext;
+                SpellClickRequest? context;
+                if (repeating) context = new("stop-repeat");
+                else if (dock.Border is not null) context = dockClickContext;
+                else if (row.Parent.TimerOnly) context = dockClickContext is { } snapshot ? snapshot with { Kind = "tap" } : null;
+                else context = clickContext;
                 if (context is null) return;
                 var request = context with { Window = new WindowInteropHelper(this).Handle.ToInt64(), OverlayId = currentDefinition.Id,
                     Foreground = Native.GetForegroundWindow().ToInt64() };
                 request = dock.Border is not null ? request with { GroupId = dock.Group, ButtonId = dock.Button.Id,
                         ButtonRevision = repeating ? null : dock.Button.Revision, Recipients = repeating ? null : dock.Button.Recipients }
-                    : request with { SpellId = row.Parent.SpellId, Target = row.Parent.Target, Key = repeating ? null : row.Parent.ClickKey };
+                    : request with { SpellId = row.Parent.SpellId, Target = row.Parent.Target, Key = repeating ? null : row.Parent.ClickKey,
+                        AbilitySource = repeating ? null : abilityTokens.GetValueOrDefault(row.Border) };
                 pressedSpell = (hit, RowBounds(hit), request, ClickGestureClock()); hit.Opacity = .7;
                 heldSpellStarted = false;
                 if (repeatHoldTimer is null)

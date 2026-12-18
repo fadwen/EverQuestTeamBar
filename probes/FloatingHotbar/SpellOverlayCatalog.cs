@@ -11,6 +11,19 @@ internal sealed class SpellOverlayCatalog
     private readonly Dictionary<string, LocalSpellRecord[]> ungroupedNames;
     private readonly Dictionary<int, TriggeredSpellPlan> plans = [];
     private readonly Dictionary<int, int[]> rankFamilies = [];
+    private Dictionary<string,int>? abilityIcons;
+
+    // Cosmetic lookup only. An icon or matching name never authorizes input.
+    internal int? AbilityIcon(string name)
+    {
+        abilityIcons ??= (source.Records?.Values ?? []).GroupBy(s =>
+        {
+            int space = s.Name.LastIndexOf(' ');
+            return space > 0 && RomanRank.IsMatch(s.Name[(space + 1)..]) ? s.Name[..space] : s.Name;
+        }, StringComparer.OrdinalIgnoreCase).Where(g => g.Select(s => s.Icon).Distinct().Take(2).Count() == 1)
+            .ToDictionary(g => g.Key, g => g.First().Icon, StringComparer.OrdinalIgnoreCase);
+        return abilityIcons.TryGetValue(name, out int icon) ? icon : null;
+    }
     private static readonly TriggeredSpellPlan Ordinary = new([]);
     private const string NumberedBleedPrefix = "Languid Bite Bleed ";
     private static readonly Regex RomanRank = new(@"\AM{0,3}(CM|CD|D?C{0,3})(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})\z",
@@ -56,6 +69,18 @@ internal sealed class SpellOverlayCatalog
         foreach (int member in family) rankFamilies[member] = family;
         return family;
     }
+    internal bool CastsEffect(int sourceId, int effectId)
+    {
+        if (source.Records?.GetValueOrDefault(sourceId) is not { Target: 5, Duration: <= 1 } parent ||
+            source.Records.GetValueOrDefault(effectId) is not { PlayerSpell: true, Target: 5, Duration: > 0, Group: > 0 } effect)
+            return false;
+        // A guaranteed direct cast can identify the key even if other effects on
+        // the parent prevent treating the whole group as a single buff tracker.
+        return parent.Effects.Any(e => e is { Attribute: 470, Base: 100, Formula: 100, Maximum: 0 } && e.Limit == effect.Group)
+            && groups.TryGetValue(effect.Group, out var family)
+            && !family.SelectMany(r => r.Effects).Any(e => e.Attribute == 289 && e.Base == effectId);
+    }
+
     internal TriggeredSpellPlan Resolve(int spellId)
     {
         if (plans.TryGetValue(spellId, out var cached)) return cached;

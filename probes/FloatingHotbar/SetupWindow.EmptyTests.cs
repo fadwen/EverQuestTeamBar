@@ -6,7 +6,7 @@ public partial class SetupWindow
     {
         check(!HasButtonDrafts, "Empty apply fixture must have no bar or standalone buttons.");
         foreach (var client in clients) client.Included = false;
-        check(ApplyControl.IsEnabled, "Deleting every button must allow Apply without selected clients.");
+        check(CanConnectHotkeys, "Deleting every button must allow Apply without selected clients.");
         var expected = CurrentTeam();
         var originalClear = clearHotkeys;
         int clears = 0;

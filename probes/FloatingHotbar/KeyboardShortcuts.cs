@@ -48,7 +48,7 @@ internal static class KeyboardShortcuts
     [
         new(Master, "Toggle keyboard shortcuts"),
         new(Buttons, "Toggle saved-button shortcuts"),
-        new(Overlays, "Toggle spell overlays"),
+        new(Overlays, "Toggle action docks"),
         new(GroupCommand.Follow.Trigger, GroupCommand.Follow.Title),
         new(GroupCommand.Assist.Trigger, GroupCommand.Assist.Title)
     ];

@@ -73,6 +73,14 @@ public partial class SpellOverlayManagerWindow
         {
             expandedBarSettings.Clear(); ApplyBarSettingsExpansion(); UpdateLayout();
             double fullHeight = SpellWorkspace.ActualHeight;
+            var workspace = (C.Grid)Editor.Parent;
+            var visibilityButton = SaveButton.IsVisible ? SaveButton : HideOverlaysControl;
+            check(workspace.TranslatePoint(new(), OverlayReviewRoot).Y == OverlayReviewRoot.Padding.Top
+                && SaveButton.IsVisible != HideOverlaysControl.IsVisible
+                && Math.Abs(visibilityButton.TranslatePoint(new(), workspace).Y - BarSettingsToggle.TranslatePoint(new(), workspace).Y) <= 1
+                && Math.Abs(visibilityButton.TranslatePoint(new(visibilityButton.ActualWidth, 0), workspace).X - workspace.ActualWidth) <= 1
+                && Editor.TranslatePoint(new(0, Editor.ActualHeight), workspace).Y == workspace.ActualHeight,
+                "The visibility control is at the top right alongside Bar settings and the editor reaches the bottom.");
             check(BarSettingsPanel.Visibility == W.Visibility.Collapsed, "bar-wide settings start collapsed");
             static IEnumerable<W.DependencyObject> Descendants(W.DependencyObject root)
             {
@@ -90,6 +98,16 @@ public partial class SpellOverlayManagerWindow
             toggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent)); UpdateLayout();
             check(BarSettingsPanel.IsVisible && toggle.Content.ToString() == "⌄  Bar settings" && fullHeight - SpellWorkspace.ActualHeight > 160,
                 "expanding reveals general settings and collapsing can return that height to the spell editor");
+            var appearance = BarAppearanceOptions.Children.OfType<C.CheckBox>().ToArray();
+            check(appearance.Length == 2 && appearance.All(input => input.IsVisible
+                && input.Template.FindName("Box", input) is C.Border && input.Template.FindName("Tick", input) is C.TextBlock)
+                && !Descendants(BarSettingsPanel).OfType<C.TextBox>().Any(input =>
+                    W.Automation.AutomationProperties.GetName(input) == "Width"),
+                "Bar appearance uses two themed checkboxes and no width field.");
+            var template=columnTargetNameplateInput.Template;
+            check(new[] { OverlayEnabled, ShowActionCooldown, AutoSpellKey, ShowMissing, ExpandTriggered }
+                .All(box => ReferenceEquals(box.Template,template)),
+                "Column visibility, tracking and shortcut checkboxes use the appearance template.");
             toggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent)); UpdateLayout();
             check(SpellWorkspace.ActualHeight == fullHeight && selected == original && dirty == oldDirty,
                 "collapsing reclaims all panel space without changing or saving the overlay");

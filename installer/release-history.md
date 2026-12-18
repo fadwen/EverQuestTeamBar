@@ -1,5 +1,14 @@
 # Team Bar release history
 
+## 0.1.0-beta.36
+
+- Action Buttons and Action Docks replace Hot Keys and Spell Overlays. Team Bar backs up your existing overlay file and carries your settings forward.
+- Reuse actions across character columns. Switch between NPC and Player in Dock preview, drag actions to reorder them and choose a List, Compact or Icon view for each button.
+- Show or hide character resource bars and target nameplates for a whole dock or individual columns. Compact buttons can show a spell name or alias beside the icon.
+- Team Bar can detect shortcuts and cooldowns for memorized spells and alternate abilities on supported EQ Live builds. A green check means the reuse timer has expired. Team Bar skips actions still on cooldown. Some timers are unavailable.
+- Use All characters to share a button sequence across your team. You can skip the active EQ window and keep character or persona overrides.
+- Floating buttons and groups reconnect automatically when a character becomes available. General UI improvements simplify Settings, Data Collection and Screens.
+
 ## 0.1.0-beta.35
 
 - Choose Button view → Icon only on a watched spell to fit more spells in a column. Icons wrap to the available width. Green means active, red means missing, and a plain frame means unconfirmed. Hover for the time or status. Thanks to @fadwen for the design and implementation in PR #15.

@@ -116,11 +116,11 @@ public partial class SetupWindow
     {
         int unfinished = standaloneDrafts.Count(d => d.Dirty);
         bool pending = changed || libraryChanged || unfinished > 0;
-        SaveState.Text = review ? "REVIEW COPY · No game input" : !pending ? "All changes saved automatically"
-            : autoSaveTimer.IsEnabled && !incompleteSave ? "Saving changes…" : "Incomplete changes not saved";
+        bool unfinishedDraft = pending && (!autoSaveTimer.IsEnabled || incompleteSave);
+        SaveState.Text = review ? "REVIEW COPY · No game input" : unfinishedDraft ? "Incomplete changes not saved" : "";
         if (!review && !pending && savedInputRefreshPending) SaveState.Text = "Changes saved · live update pending";
         SaveState.SetResourceReference(C.TextBlock.ForegroundProperty, pending || savedInputRefreshPending ? "Unsaved" : "Success");
-        ReviewDraftControl.Visibility = pending && (!autoSaveTimer.IsEnabled || incompleteSave) && !review ? W.Visibility.Visible : W.Visibility.Collapsed;
+        ReviewDraftControl.Visibility = unfinishedDraft && !review ? W.Visibility.Visible : W.Visibility.Collapsed;
         // Selection must never make another unfinished draft look saved or ready.
         bool invalid = standaloneDrafts.Any(d =>
         {
@@ -129,10 +129,8 @@ public partial class SetupWindow
         });
         try { Routing.Validate(CurrentTeam(), [], requireClients: false); }
         catch (InvalidDataException) { invalid = true; }
-        if (invalid) ApplyControl.IsEnabled = false;
-        ApplyControl.ToolTip = invalid ? "Finish or remove the incomplete button or group. Use Review unfinished to find it."
-            : SelectedClients().Length == 0 && HasButtonDrafts ? "Assign your game windows and select at least one character first."
-            : "Show your floating controls for the selected characters. Future edits save and update automatically.";
+        if (invalid) CanConnectHotkeys = false;
+
         DuplicateButtonControl.IsEnabled = IsStandalone ? selected is not null : selectedGroup is not null;
         if (DuplicateButtonControl.IsEnabled)
             try { if (IsStandalone) ValidateStandaloneDraft(selected!); else ButtonGroups.Validate([selectedGroup!], team.Characters); }

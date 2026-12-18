@@ -18,6 +18,8 @@ public partial class SpellOverlayManagerWindow
     {
         autoSaveTimer.Stop();
         if (review || closed) return true;
+        if (dirty && upgradeBlocked)
+        { Status("Reopen Action Docks to finish upgrading your settings.",true); return false; }
         if (dirty)
         {
             try
@@ -40,7 +42,7 @@ public partial class SpellOverlayManagerWindow
             if (!overlaysHidden) ReconcileSaved();
             savedRefreshPending = false; savedRefreshRetryMilliseconds = 500;
             autoSaveTimer.Interval = TimeSpan.FromMilliseconds(500);
-            Status("All changes saved automatically" + (overlaysHidden ? " · overlays hidden" : ""));
+            Status("");
         }
         catch (Exception error)
         {

@@ -40,9 +40,9 @@ internal sealed partial class SpellOverlayWindow
     {
         var groups = (definition.DockGroups ?? []).Where(g => g.ButtonIds.Length > 0 && (!UnifiedMember || g.Side==SpellDockSide.Inline)).ToArray();
         var entries = groups.SelectMany(g => g.ButtonIds).Distinct().ToDictionary(id => id, id => SpellDockRules.Describe(id, dockButtons, dockClients));
-        var facesById = dockButtons.Where(b => entries.ContainsKey(b.Value.Id)).ToDictionary(b => b.Value.Id, b => new { b.Value.Icon, b.Value.ManagementName, b.Value.View });
+        var facesById = dockButtons.Where(b => entries.ContainsKey(b.Value.Id)).ToDictionary(b => b.Value.Id, b => new { b.Value.Icon, b.Value.ManagementName, b.Value.TrackedEffect, b.Value.View });
         var artwork = EqIconArtwork.Shared;
-        string key = System.Text.Json.JsonSerializer.Serialize(new { groups, definition.Scale, definition.Width, edit = CanEdit, editingButtons, dockError, entries, facesById });
+        string key = System.Text.Json.JsonSerializer.Serialize(new { groups, definition.TightSpacing, definition.ActionOrder, definition.Scale, definition.Width, edit = CanEdit, editingButtons, dockError, entries, facesById });
         if (key == dockLayoutKey && ReferenceEquals(dockArtwork, artwork)) return;
         if (editingButtons && IsMouseCaptureWithin) return;
         if (dockTitleEdit is { } active)
@@ -52,6 +52,8 @@ internal sealed partial class SpellOverlayWindow
             FinishDockTitle(save: false);
         }
         dockArtwork = artwork;
+        if(definition.ActionOrder is not null) layoutKey="";
+        trackedLabels.Clear();
         dockLayoutKey = key; CancelSpellClick(); dockRows.Clear(); dockPanels.Clear(); dockDropGrids.Clear();
         foreach (var stack in dockSides.Values) stack.Children.Clear();
         foreach (var old in dockRoot.Children.OfType<C.Button>().ToArray()) dockRoot.Children.Remove(old);
@@ -103,7 +105,7 @@ internal sealed partial class SpellOverlayWindow
                     BorderBrush = entry.HasConflict ? conflictBrush : Brush(theme.ButtonBorder), BorderThickness = new(entry.HasConflict ? 2 : 1),
                     CornerRadius = new(5), Padding = new(8), Margin = new(3), MinHeight = 42, Opacity = editingButtons || entry.HasConflict || entry.Available && dockError is null ? 1 : .5,
                     ToolTip = editingButtons ? $"Click to edit {managementName} · Drag to move" : dockError ?? entry.Hint, Cursor = editingButtons || entry.Available ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow };
-                var face = DockButtonFace(entry.Label, savedFace?.Icon, artwork, entry.HasConflict ? conflictBrush : Brush(theme.Text));
+                var face = DockButtonFace(entry.Label, savedFace?.Icon, artwork, entry.HasConflict ? conflictBrush : Brush(theme.Text), theme);
                 if (editingButtons)
                 {
                     var editButton = new C.Button { Content = face, Template = EditControlTemplate(), Background = M.Brushes.Transparent,
@@ -213,7 +215,7 @@ internal sealed partial class SpellOverlayWindow
         return saved;
     }
 
-    private W.FrameworkElement DockButtonFace(string name, string? icon, EqIconArtwork artwork, M.Brush foreground)
+    internal static W.FrameworkElement DockButtonFace(string name, string? icon, EqIconArtwork artwork, M.Brush foreground, FloatingTheme theme)
     {
         bool hasName = !string.IsNullOrWhiteSpace(name);
         var label = new C.TextBlock { Foreground = foreground, FontWeight = W.FontWeights.SemiBold, TextWrapping = W.TextWrapping.Wrap,

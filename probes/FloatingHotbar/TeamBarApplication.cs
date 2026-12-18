@@ -56,16 +56,20 @@ internal sealed partial class TeamBarApplication : IDisposable
         endGameViewMenu = layoutMenu.DropDownItems.Add("End window layout", null, (_, _) => OpenSafely(EndGameViewWithUi));
         endGameViewMenu.Visible = false;
         layoutMenu.DropDownOpening += (_, _) => PopulateLayoutMenu();
-        menu.Items.Add("Spell overlays", null, (_, _) => OpenSafely(ShowSpells));
+        menu.Items.Add("Action docks", null, (_, _) => OpenSafely(ShowSpells));
         dataCollectionMenu = menu.Items.Add("Data collection", null, (_, _) => OpenSafely(ShowData));
         UpdateDataCollectionMenu();
         menu.Items.Add(new F.ToolStripSeparator());
         menu.Items.Add("Close floating buttons", null, async (_, _) =>
         {
-            try { if (AppInputSession.ActiveProfile is { } activeProfile) await AppInputSession.Clear(activeProfile); }
+            try
+            {
+                foreach (var setup in setups.Values) setup.CancelFloatingConnection();
+                if (AppInputSession.ActiveProfile is { } activeProfile) await AppInputSession.Clear(activeProfile);
+            }
             catch (Exception error) { ShowError(error); }
         });
-        menu.Items.Add("Exit spell overlays", null, async (_, _) =>
+        menu.Items.Add("Exit action docks", null, async (_, _) =>
         {
             try { if (SpellOverlayManagerWindow.CurrentManager is { } manager) await manager.ExitOverlays(); }
             catch (Exception error) { ShowError(error); }
@@ -184,6 +188,8 @@ internal sealed partial class TeamBarApplication : IDisposable
         if (!setups.TryGetValue(file, out var window))
         {
             window = createSetup(file, controllerPath); setups.Add(file, window);
+            // The same setup is reused when opening the tray or forwarding a second launch.
+            window.QueueSavedFloatingControls();
             window.Closed += (_, _) => { setups.Remove(file); CheckIdle(); };
         }
         return window;

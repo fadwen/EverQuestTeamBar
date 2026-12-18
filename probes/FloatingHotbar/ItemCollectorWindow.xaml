@@ -61,26 +61,32 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
  </Window.Resources>
- <Border x:Name="CollectorRoot" Background="{DynamicResource AppBackground}" Padding="24" SizeChanged="CollectorRoot_SizeChanged"><Grid>
-  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <DockPanel x:Name="CollectorHeading" Margin="0,0,0,20">
-   <Button x:Name="ContributionsControl" Content="Contributions" DockPanel.Dock="Right" Click="Contributions_Click" VerticalAlignment="Center" Margin="12,0,0,0"/>
-   <Border DockPanel.Dock="Right" Background="{DynamicResource BrandSurface}" CornerRadius="8" Padding="12,7" VerticalAlignment="Center"><TextBlock x:Name="CollectorBrand" Text="TEAM BAR · LOCAL ONLY" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold"/></Border>
-   <StackPanel><TextBlock Text="Data Collection" FontSize="26" FontWeight="SemiBold"/><TextBlock Text="Items, recipes, NPCs and item sources observed as you play." Style="{StaticResource Hint}" Margin="0,5,0,0"/></StackPanel>
-  </DockPanel>
-  <Border x:Name="CharacterPanel" Grid.Row="1" Background="{DynamicResource Surface}" CornerRadius="10" Padding="16" Margin="0,0,0,14">
+ <Border x:Name="CollectorRoot" Background="{DynamicResource AppBackground}" Padding="26,14,26,16" SizeChanged="CollectorRoot_SizeChanged"><Grid>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Border x:Name="CharacterPanel" Background="{DynamicResource Surface}" CornerRadius="10" Padding="14" Margin="0,0,0,12">
    <StackPanel>
    <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-     <Button x:Name="PauseControl" Content="Pause reading" Click="Pause_Click" Margin="8,0"/>
-     <Button x:Name="BaselineControl" Content="Inventory baseline" Click="Baseline_Click" IsEnabled="False"/>
-     <Button x:Name="ExportControl" Content="Save snapshot" Click="Export_Click" Margin="8,0,0,0" IsEnabled="False"/>
+     <Button x:Name="PauseControl" Content="Pause reading" Click="Pause_Click" Margin="8,0" Padding="10,8" ToolTip="Target updates every 500 ms. Other readings update every 2 seconds. Pausing freezes this view."/>
+     <Button x:Name="BaselineControl" Content="Inventory baseline" Click="Baseline_Click" Padding="10,8" IsEnabled="False"/>
+     <Button x:Name="ExportControl" Content="Save snapshot" Click="Export_Click" Margin="8,0,0,0" Padding="10,8" IsEnabled="False" ToolTip="Save a local copy. Switching characters or closing clears viewer history."/>
+     <Border Background="{DynamicResource BrandSurface}" CornerRadius="7" Padding="9,7" VerticalAlignment="Center" Margin="14,0,8,0">
+      <TextBlock x:Name="CollectorBrand" Text="LOCAL ONLY" Foreground="{DynamicResource Accent}" FontSize="11" FontWeight="SemiBold"/>
+     </Border>
+     <Button x:Name="ContributionsControl" Content="Contributions" Click="Contributions_Click" Padding="10,8"/>
     </StackPanel>
-    <StackPanel><TextBlock x:Name="CharacterCaption" Text="CHARACTER" Style="{StaticResource Hint}" FontSize="10" Margin="0,0,0,5"/>
-     <DockPanel><Button x:Name="RefreshControl" Content="↻" DockPanel.Dock="Right" Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh the character list"/>
-      <ComboBox x:Name="ClientChoice" MinHeight="34" MinWidth="200" MaxWidth="360" DisplayMemberPath="CollectorLabel" SelectionChanged="Client_Changed" AutomationProperties.Name="Character and channel to collect"/>
-     </DockPanel>
-    </StackPanel>
+    <DockPanel>
+     <Button x:Name="RefreshControl" Content="↻" DockPanel.Dock="Right" Click="Refresh_Click" Padding="10,5" Margin="8,0,0,0" ToolTip="Refresh the character list"/>
+     <Grid>
+      <ComboBox x:Name="ClientChoice" MinHeight="34" MinWidth="140" DisplayMemberPath="CollectorLabel" SelectionChanged="Client_Changed" AutomationProperties.Name="Character and channel to collect"/>
+      <TextBlock Text="Select a character" VerticalAlignment="Center" Margin="13,0,35,0" Foreground="{DynamicResource Muted}" IsHitTestVisible="False">
+       <TextBlock.Style><Style TargetType="TextBlock">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=ClientChoice}" Value="-1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+       </Style></TextBlock.Style>
+      </TextBlock>
+     </Grid>
+    </DockPanel>
    </DockPanel>
    <Border x:Name="DiscoveryWarning" Visibility="Collapsed" Margin="0,12,0,0" Background="{DynamicResource WarningSurface}" CornerRadius="7" Padding="10,8">
     <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -89,13 +95,13 @@
    </Border>
    </StackPanel>
   </Border>
-  <Border Grid.Row="2" Background="{DynamicResource PreviewSurface}" BorderBrush="{DynamicResource PreviewBorder}" BorderThickness="1" CornerRadius="9" Padding="14,10" Margin="0,0,0,14">
+  <Border Grid.Row="1" Background="{DynamicResource PreviewSurface}" BorderBrush="{DynamicResource PreviewBorder}" BorderThickness="1" CornerRadius="9" Padding="14,10" Margin="0,0,0,14">
    <StackPanel><TextBlock x:Name="Counts" Text="Waiting for a client…" FontWeight="SemiBold"/><TextBlock x:Name="ComparisonHint" Text="The first successful reading becomes your comparison baseline." Style="{StaticResource Hint}" Margin="0,4,0,0"/>
     <TextBlock x:Name="SourceState" Text="Read-only collection · Selected character" Style="{StaticResource Hint}" Margin="0,6,0,0"/>
     <TextBlock x:Name="CapabilityNotice" TextWrapping="Wrap" Foreground="{DynamicResource WarningText}" FontSize="12" Margin="0,6,0,0" Visibility="Collapsed"/>
    </StackPanel>
   </Border>
-  <TabControl x:Name="DataTabs" Grid.Row="3" Background="Transparent" BorderThickness="0" Padding="0,10,0,0" SelectionChanged="Tab_Changed">
+  <TabControl x:Name="DataTabs" Grid.Row="2" Background="Transparent" BorderThickness="0" Padding="0,10,0,0" SelectionChanged="Tab_Changed">
 
    <TabItem x:Name="InventoryTab" Header="Inventory" IsSelected="True">
    <Grid>
@@ -114,7 +120,7 @@
      <TextBlock x:Name="ItemTitle" Text="Select an item" FontSize="21" FontWeight="SemiBold"/>
      <TextBlock x:Name="ItemSubtitle" Style="{StaticResource Hint}" Margin="0,6,0,0"/>
      <TextBlock x:Name="ItemLocations" Margin="0,14,0,0" FontSize="12"/>
-     <Border Background="{DynamicResource WarningSurface}" CornerRadius="7" Padding="11" Margin="0,16"><TextBlock Text="Property values are candidates for review against the game’s item display. Locations are separate item instances, not stack quantities." Foreground="{DynamicResource WarningText}" FontSize="12"/></Border>
+     <Border x:Name="ItemReviewHint" Visibility="Collapsed" Background="{DynamicResource WarningSurface}" CornerRadius="7" Padding="11" Margin="0,16"><TextBlock Text="Verify properties in game. Locations count item instances, not stack sizes." Foreground="{DynamicResource WarningText}" FontSize="12"/></Border>
      <ItemsControl x:Name="Properties"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,0,0,9"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.2*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Label}" Style="{StaticResource Hint}" Margin="0,0,12,0"/><TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
     </StackPanel></ScrollViewer>
    </Border>
@@ -129,7 +135,7 @@
      <Border Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="10" Padding="20"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <TextBlock x:Name="InspectionTitle" Text="Open an item link in EverQuest" FontSize="21" FontWeight="SemiBold"/>
       <TextBlock x:Name="InspectionMeta" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
-      <Border Background="{DynamicResource WarningSurface}" CornerRadius="7" Padding="11" Margin="0,16"><TextBlock Text="Includes items you do not own. Property values need item-display review. Closed item windows may retain cached records." Foreground="{DynamicResource WarningText}" FontSize="12"/></Border>
+      <Border x:Name="InspectionReviewHint" Visibility="Collapsed" Background="{DynamicResource WarningSurface}" CornerRadius="7" Padding="11" Margin="0,16"><TextBlock Text="Verify item properties against the in-game display." Foreground="{DynamicResource WarningText}" FontSize="12"/></Border>
       <ItemsControl x:Name="InspectionProperties"><ItemsControl.ItemTemplate><DataTemplate><Grid Margin="0,0,0,9"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.2*"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Label}" Style="{StaticResource Hint}" Margin="0,0,12,0"/><TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12"/></Grid></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
      </StackPanel></ScrollViewer></Border>
     </Grid>
@@ -147,16 +153,15 @@
      <Border Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="10" Padding="20"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <TextBlock x:Name="RecipeTitle" Text="Search in EverQuest to load recipes" FontSize="21" FontWeight="SemiBold"/>
       <TextBlock x:Name="RecipeMeta" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
-      <Border Background="{DynamicResource WarningSurface}" CornerRadius="7" Padding="11" Margin="0,16"><TextBlock Text="Partial recipe data. Result item ID, yield and restrictions are not decoded. A search returns up to 100 visible records, not every recipe." Foreground="{DynamicResource WarningText}" FontSize="12"/></Border>
+      <Border Background="{DynamicResource WarningSurface}" CornerRadius="7" Padding="11" Margin="0,16"><TextBlock Text="Up to 100 visible recipes. Ingredients are listed by slot. Quantities, returned tools, results and restrictions are unverified." Foreground="{DynamicResource WarningText}" FontSize="12"/></Border>
       <TextBlock x:Name="IngredientState" Text="Select a recipe in the game to load its ingredients. Selecting here only inspects data already read." Style="{StaticResource Hint}" Margin="0,0,0,12"/>
       <ItemsControl x:Name="IngredientList"><ItemsControl.ItemTemplate><DataTemplate><Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="0,10"><StackPanel><TextBlock Text="{Binding Name}" FontWeight="SemiBold"/><TextBlock Style="{StaticResource Hint}"><Run Text="Item "/><Run Text="{Binding ItemId, Mode=OneWay}"/><Run Text=" · Slot "/><Run Text="{Binding Slot, Mode=OneWay}"/><Run Text=" · Icon "/><Run Text="{Binding IconId, Mode=OneWay}"/></TextBlock></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-      <TextBlock Text="Each occupied ingredient slot is shown separately. Required quantities, output quantities and returned tools need further checks." Style="{StaticResource Hint}" Margin="0,16,0,0"/>
      </StackPanel></ScrollViewer></Border>
     </Grid>
    </TabItem>
    <TabItem x:Name="DropsTab" Header="NPC / Drops">
     <Border Background="{DynamicResource Surface}" CornerRadius="10" Padding="14"><Grid>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Margin="0,0,0,12"><TextBlock Text="Observed loot sources" DockPanel.Dock="Left" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,24,0"/><TextBox x:Name="DropSearch" TextChanged="DropFilter_Changed" Padding="12,9" Background="{DynamicResource Field}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Filter NPC drops by zone NPC or item" ToolTip="Filter by zone, NPC, item name or item ID"/></DockPanel>
      <DataGrid x:Name="DropList" Grid.Row="1" SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="Drop_Changed">
       <DataGrid.Columns>
@@ -164,12 +169,11 @@
        <DataGridTextColumn Header="NPC / Source" Binding="{Binding NpcName}" Width="1.4*"/>
        <DataGridTextColumn Header="Level" Binding="{Binding LevelLabel}" Width="78"/>
        <DataGridTextColumn Header="Drop" Binding="{Binding ItemName}" Width="1.55*"/>
-       <DataGridTextColumn Header="Qty*" Binding="{Binding QuantityLabel}" Width="62"/>
+       <DataGridTextColumn Header="Max qty" Binding="{Binding QuantityLabel}" Width="82"/>
        <DataGridTextColumn Header="Last seen" Binding="{Binding LastSeen}" Width="92"/>
       </DataGrid.Columns>
      </DataGrid>
      <TextBlock x:Name="DropDetails" Grid.Row="2" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="Loot entries appear here as the selected character receives them."/>
-     <Border Grid.Row="3" Background="{DynamicResource PreviewSurface}" CornerRadius="7" Padding="12" Margin="0,12,0,0"><TextBlock Text="Zone and level require a matching loaded corpse. Unknown means that evidence was unavailable. Qty* is the largest stack observed, not a drop-rate statistic. Repeated reads do not add quantities." Style="{StaticResource Hint}"/></Border>
     </Grid></Border>
    </TabItem>
    <TabItem x:Name="CollectionDepotTab" Header="Collection Depot">
@@ -217,7 +221,7 @@
    </TabItem>
    <TabItem x:Name="MerchantsTab" Header="Merchants">
     <Border Background="{DynamicResource Surface}" CornerRadius="10" Padding="14"><Grid>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Margin="0,0,0,10"><TextBlock Text="Search" DockPanel.Dock="Left" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,14,0"/><TextBox x:Name="MerchantSearch" TextChanged="MerchantFilter_Changed" Padding="10,7" Background="{DynamicResource Field}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Filter merchants by zone merchant or item" ToolTip="Filter by zone, merchant, item name or item ID"/></DockPanel>
      <Grid Grid.Row="1">
       <DataGrid x:Name="MerchantList" RowHeight="30" SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="Merchant_Changed" AutomationProperties.Name="Observed unlimited merchant items">
@@ -233,7 +237,6 @@
       <TextBlock x:Name="MerchantEmpty" Text="No unlimited-stock items observed yet" Style="{StaticResource Hint}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
      </Grid>
      <TextBlock x:Name="MerchantDetails" Grid.Row="2" Style="{StaticResource Hint}" Margin="0,12,0,0" Text="Open a merchant in EverQuest to collect its unlimited-stock items."/>
-     <Border Grid.Row="3" Background="{DynamicResource PreviewSurface}" CornerRadius="7" Padding="12" Margin="0,12,0,0"><TextBlock Text="Only unlimited stock is collected. Observations stay here after closing the merchant; they do not prove a complete catalog. Save snapshot exports locally. Merchant sharing is not enabled." Style="{StaticResource Hint}"/></Border>
     </Grid></Border>
    </TabItem>
    <TabItem x:Name="GatheringTab" Header="Foraging / Fishing">
@@ -250,11 +253,11 @@
    <TabItem x:Name="TargetTab" Header="Target">
     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.65*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
      <Border Background="{DynamicResource Surface}" CornerRadius="10" Padding="22"><Grid>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <StackPanel>
       <TextBlock Text="SELECTED IN EVERQUEST" Style="{StaticResource Hint}" FontSize="11"/>
       <TextBlock x:Name="TargetTitle" Text="Waiting for a target reading" FontSize="25" FontWeight="SemiBold" Margin="0,8,0,6"/>
-      <TextBlock x:Name="MySpellSummary" Text="Your spells on this target" Style="{StaticResource Hint}"/>
+      <TextBlock x:Name="MySpellSummary" ToolTip="Only spells attributed to the selected character are shown." Text="Your spells on this target" Style="{StaticResource Hint}"/>
       </StackPanel>
       <DockPanel Grid.Row="1" Margin="0,20,0,7"><TextBlock Text="REMAINING" Style="{StaticResource Hint}" FontSize="10" DockPanel.Dock="Right" Margin="10,0,12,0"/><TextBlock Text="YOUR SPELLS" Style="{StaticResource Hint}" FontSize="10" Margin="12,0,0,0"/></DockPanel>
       <Grid Grid.Row="2">
@@ -270,7 +273,6 @@
        </ListBox>
        <TextBlock x:Name="MySpellEmpty" Text="Waiting for the first reading…" Style="{StaticResource Hint}" VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="400" Margin="20" IsHitTestVisible="False"/>
       </Grid>
-      <TextBlock x:Name="MySpellNote" Grid.Row="3" Style="{StaticResource Hint}" Margin="0,16,0,0"/>
      </Grid></Border>
      <Border Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="10" Padding="22"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
       <TextBlock Text="Target details" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,20"/>
@@ -285,13 +287,17 @@
        <TextBlock x:Name="TargetZoneDetail" Style="{StaticResource Hint}" Margin="0,5,0,0"/>
       </StackPanel></Border>
       <Border Background="{DynamicResource PreviewSurface}" CornerRadius="8" Padding="14" Margin="0,20,0,12"><StackPanel><TextBlock Text="UPDATES EVERY 500 MS" Style="{StaticResource Hint}" FontSize="10" Margin="0,0,0,7"/><TextBlock x:Name="TargetTiming" Text="Waiting for the first successful read" FontSize="12"/></StackPanel></Border>
-      <TextBlock Text="Pause reading freezes this view. Save snapshot keeps your spells and the current target." Style="{StaticResource Hint}"/>
      </StackPanel></ScrollViewer></Border>
     </Grid>
    </TabItem>
   </TabControl>
-  <StackPanel Grid.Row="4" Margin="0,14,0,0"><TextBlock x:Name="StatusText" Text="Finding supported EverQuest clients…" Style="{StaticResource Hint}"/><TextBlock x:Name="SaveHint" Text="Supported target data: every 500 ms. Other supported data: every 2 seconds. Switching character or closing clears viewer history. No game input." Style="{StaticResource Hint}" Margin="0,4,0,0"/>
-   <DockPanel x:Name="ContributionFooter" Margin="0,8,0,0"><Button x:Name="RetryContributionsControl" Content="Retry upload" DockPanel.Dock="Right" Click="RetryContributions_Click" Padding="10,5" Margin="12,0,0,0" IsEnabled="False"/><TextBlock x:Name="ContributionState" Text="Contributions are off. Collection stays on this computer." Style="{StaticResource Hint}" VerticalAlignment="Center"/></DockPanel>
+  <StackPanel Grid.Row="3">
+   <TextBlock x:Name="StatusText" Visibility="Collapsed" Style="{StaticResource Hint}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+   <TextBlock x:Name="SaveHint" Visibility="Collapsed" Style="{StaticResource Hint}" Margin="0,8,0,0" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+   <DockPanel x:Name="ContributionFooter" Visibility="Collapsed" Margin="0,8,0,0">
+    <Button x:Name="RetryContributionsControl" Content="Retry upload" DockPanel.Dock="Right" Click="RetryContributions_Click" Padding="10,5" Margin="12,0,0,0" IsEnabled="False" Visibility="Collapsed"/>
+    <TextBlock x:Name="ContributionState" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+   </DockPanel>
   </StackPanel>
  </Grid></Border>
 </Window>

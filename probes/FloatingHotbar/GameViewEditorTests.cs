@@ -129,10 +129,10 @@ internal sealed partial class TeamBarApplication
                     catch (Exception ex) { failure = ex; }
                     finally { if (dialog.IsVisible) dialog.Close(); }
                 }, DispatcherPriority.ApplicationIdle);
-                if (open is null) setup.GameViewLayoutsButton.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+                if (open is null) setup.GameViewLayoutsButton.RaiseEvent(new W.RoutedEventArgs(C.MenuItem.ClickEvent));
                 else open();
                 if (failure is not null) throw new InvalidOperationException("Layout editor UI check failed.", failure);
-                if (!found) throw new InvalidOperationException("Game windows did not open the layout editor.");
+                if (!found) throw new InvalidOperationException("The Screens shortcut did not open the layout editor.");
             }
             static void Click(C.Button button) => button.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
             static void WaitForWindowPoll(Func<bool> complete)
@@ -296,6 +296,15 @@ internal sealed partial class TeamBarApplication
                 setup.ScreenSwappingSwitch.IsChecked == false && setup.ScreenMatchMasterResolutionSwitch.IsChecked == false && setup.ScreenHideTitleBarsSwitch.IsChecked == true &&
                 setup.ScreenLayoutSlots.Text.Split(Environment.NewLine).Length == 4 && setup.ScreenLayoutSlots.Text.Contains("3   Bard"),
                 "Screens shows the selected preset's switches and assigned and empty seats.");
+            setup.UpdateLayout();
+            check(setup.ScreenAssignments.IsVisible && !setup.ScreenLayoutSlots.IsVisible && !setup.ScreenUiAssignments.IsVisible,
+                "Screens keeps assignment details collapsed and omits the detach controls for an unlinked layout.");
+            GroupEditorTests.Screenshot((W.FrameworkElement)setup.Content, Path.Combine(Path.GetDirectoryName(profile)!, "screens.png"));
+            setup.ScreenAssignments.IsExpanded = true;
+            setup.UpdateLayout();
+            check(setup.ScreenLayoutSlots.IsVisible && setup.ScreenLayoutSlots.Text.Contains("3   Bard"),
+                "The assignment expander reveals the full text below the map.");
+            setup.ScreenAssignments.IsExpanded = false;
             setup.UpdateLayout();
             var gridCells = Descendants(setup.SavedScreenMap).OfType<C.Border>().Where(b => b.Tag is GameViewMapSlot).ToArray();
             check(gridCells.Length == 4 && gridCells[2].Tag is GameViewMapSlot { Label: "Bard" } &&

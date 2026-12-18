@@ -34,7 +34,7 @@ public partial class SetupWindow
         FloatingPreferencePanel.Visibility = page == PreferencePage.Floating && GeneralSettingsView.Visibility == W.Visibility.Visible ? W.Visibility.Visible : W.Visibility.Collapsed;
         ShortcutPreferencePanel.Visibility = page == PreferencePage.Shortcuts && GeneralSettingsView.Visibility == W.Visibility.Visible
             ? W.Visibility.Visible : W.Visibility.Collapsed;
-        if (page != PreferencePage.Shortcuts) StopShortcutRecording();
+        if (page != PreferencePage.Shortcuts) KeyRecorder.Stop();
         foreach (var (button, section) in new[] { (GeneralPreferencesNav, PreferencePage.General), (MemoryPreferencesNav, PreferencePage.MemoryReading),
             (FloatingPreferencesNav, PreferencePage.Floating), (ShortcutPreferencesNav, PreferencePage.Shortcuts) })
         {
@@ -51,9 +51,9 @@ public partial class SetupWindow
         try
         {
             settingsStore.SaveFloating(value, settings.Floating); settings = settingsStore.Load();
-            SettingsState.Text = review ? "REVIEW COPY · Floating controls" : "Floating preferences saved";
+            SettingsState.Text = review ? "REVIEW COPY · Floating controls" : "";
             SettingsState.SetResourceReference(C.TextBlock.ForegroundProperty, "Success");
-            SettingsFeedback.Text = review ? "This preview changes no saved settings and sends no game input." : "Applies to floating buttons and groups automatically.";
+            SettingsFeedback.Text = review ? "This preview changes no saved settings and sends no game input." : "";
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -83,7 +83,7 @@ public partial class SetupWindow
         using var bitmap = FloatingPainter.Preview(appearance with { ApplicationTheme = settings.Theme });
         using var bytes = new MemoryStream(); bitmap.Save(bytes, System.Drawing.Imaging.ImageFormat.Png); bytes.Position = 0;
         var source = new System.Windows.Media.Imaging.BitmapImage(); source.BeginInit(); source.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; source.StreamSource = bytes; source.EndInit(); source.Freeze(); FloatingPreview.Source = source;
-        FloatingPreviewCaption.Text = $"{settings.Theme} appearance · follows Settings → General · preview sends no input";
+
     }
 #if !TEAMBAR_PUBLIC_RELEASE
     private void FloatingSettingsSelfTest()

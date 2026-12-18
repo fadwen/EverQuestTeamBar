@@ -22,11 +22,15 @@ public partial class SetupWindow
         if (show && !IsStandalone && selectedGroup is null) { Status("Select or add a group first."); return; }
         PlacementView.Visibility = show ? W.Visibility.Visible : W.Visibility.Collapsed;
         EditorBody.Visibility = show ? W.Visibility.Collapsed : W.Visibility.Visible;
-        WindowLayoutActions.Visibility = show ? W.Visibility.Collapsed : W.Visibility.Visible;
-        PlacementButton.Content = show ? "←  Back to buttons" : "Position";
         if (show) LoadPlacement();
     }
-    private void Placement_Click(object sender, W.RoutedEventArgs e) => ShowPlacement(PlacementView.Visibility != W.Visibility.Visible);
+    private void Placement_Click(object sender, W.RoutedEventArgs e)
+    {
+        if (sender is not C.MenuItem { Parent: C.ContextMenu { PlacementTarget: C.ListBoxItem row } }) return;
+        row.IsSelected = true;
+        ShowPlacement(true);
+    }
+    private void BackToButtons_Click(object sender, W.RoutedEventArgs e) => ShowPlacement(false);
     private void LoadPlacement()
     {
         loadingPlacement = true;
@@ -77,10 +81,19 @@ public partial class SetupWindow
         while ((refreshing || clients.Count == 0) && Environment.TickCount64 < until) { Settle(); Thread.Sleep(5); }
         StandaloneTests.Check(clients.Count == 2, "Placement editor discovery failed.");
         BarLibraryMode.IsChecked = true;
-        ShowPlacement(true); PlacementCharacter.SelectedItem = anchorChoices.Single(c => c.Id == "runa");
+        void OpenRowPlacement()
+        {
+            Settle();
+            var row = (C.ListBoxItem)ButtonList.ItemContainerGenerator.ContainerFromItem(ButtonList.SelectedItem);
+            var menu = row.ContextMenu;
+            menu.PlacementTarget = row;
+            ((C.MenuItem)menu.Items[0]).RaiseEvent(new W.RoutedEventArgs(C.MenuItem.ClickEvent));
+            StandaloneTests.Check(PlacementView.IsVisible && !EditorBody.IsVisible, "The library row opens floating placement.");
+        }
+        OpenRowPlacement(); PlacementCharacter.SelectedItem = anchorChoices.Single(c => c.Id == "runa");
         StandaloneTests.Check(changed && CurrentTeam().Groups!.Single().FollowCharacterId == "runa", "Group placement did not update the selected group.");
-        Save(); ShowPlacement(false); StandaloneLibraryMode.IsChecked = true;
-        ShowPlacement(true); PlacementCharacter.SelectedItem = anchorChoices.Single(c => c.Id == "fellwort");
+        Save(); BackToButtons_Click(this, new()); StandaloneLibraryMode.IsChecked = true;
+        OpenRowPlacement(); PlacementCharacter.SelectedItem = anchorChoices.Single(c => c.Id == "fellwort");
         StandaloneTests.Check(selected!.Dirty && CurrentTeam().Groups!.Single().FollowCharacterId == "runa", "Standalone placement overwrote the group's character.");
         ShowGeneralSettings(true); LightThemeChoice.IsChecked = true; ShowGeneralSettings(false); ShowPlacement(true);
         StandaloneTests.Check(SelectedAnchor == "fellwort" && PlacementView.Visibility == W.Visibility.Visible, "Settings navigation lost the anchor draft.");

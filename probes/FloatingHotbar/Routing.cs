@@ -2,7 +2,12 @@ using System.Text.Json;
 
 internal sealed record CharacterProfile(string Id, string Name);
 internal sealed record PersonaProfile(string Id, string CharacterId, string? Class);
-internal sealed record TargetSelector(string? CharacterId = null, string? Class = null, string? PersonaId = null);
+internal enum TeamAudience { AllCharacters, AllOtherCharacters }
+internal sealed record TargetSelector(string? CharacterId = null, string? Class = null, string? PersonaId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TeamAudience? Audience { get; init; }
+}
 internal enum TargetRequirement { Any, Beneficial, Detrimental }
 // Saved timing only. A long-click gesture explicitly opts a runtime request in;
 // neither this record nor deserializing it represents an active repeat session.
@@ -31,6 +36,7 @@ internal sealed record ClientBinding(string PersonaId, int ProcessId, long Start
 internal sealed record ClientFile(int Version, ClientBinding[] Clients, DetectedClient[]? Identities = null);
 internal sealed record RoutedTap(int ProcessId, string PersonaId, string Label, string Key, int Scan, int Modifiers = 0)
 {
+    internal bool SkipActiveCharacter { get; init; }
     internal string? GroupAction { get; init; }
     internal string? TargetMember { get; init; }
     public int PauseAfterMilliseconds { get; init; }
@@ -82,6 +88,7 @@ internal static class Routing
             Check(Enum.IsDefined(button.TargetRequirement), "Choose any target, players and player pets, or NPCs excluding player pets.");
             ActionSequenceSettings.ValidateRepeatInterval(button.RepeatInterval);
 
+            TeamAudience? audience = null;
             foreach (var rule in button.Rules)
             {
                 Check(rule is not null, "A mapping needs a shortcut and recipient.");
@@ -89,7 +96,16 @@ internal static class Routing
                     "Enter a pause from 0 to 600 seconds, with up to three decimal places.");
                 if (TeamBar.MemberTarget.Name(rule.Key) is null) TeamBar.SpellOverlayKey.Parse(rule.Key);
                 var selector = rule.Target;
-                Check(selector is not null && (selector.CharacterId is not null || selector.Class is not null || selector.PersonaId is not null), "A mapping needs a target.");
+                Check(selector is not null, "A mapping needs a target.");
+                if (selector.Audience is { } scope)
+                {
+                    Check(Enum.IsDefined(scope) && selector is { CharacterId: null, PersonaId: null, Class: null },
+                        "The All characters recipient must stand alone.");
+                    Check(audience is null || audience == scope, "Choose one All characters mode for this button.");
+                    audience = scope;
+                    continue;
+                }
+                Check(selector.CharacterId is not null || selector.Class is not null || selector.PersonaId is not null, "A mapping needs a target.");
                 Check(selector.CharacterId is null || characters.Contains(selector.CharacterId), "Unknown character in mapping.");
                 Check(selector.Class is null || selector.Class is { Length: > 0 and <= 24 }, "Invalid class in mapping.");
                 Check(selector.PersonaId is null || personas.Contains(selector.PersonaId) && selector.CharacterId is null && selector.Class is null, "A persona selector must stand alone.");
@@ -115,6 +131,8 @@ internal static class Routing
         if (matching.Length == 0) return [];
         string name = team.Characters.Single(c => Equal(c.Id, persona.CharacterId)).Name;
         string label = persona.Class is null ? name : $"{name} · {persona.Class}";
+        // Skipping the foreground applies to overrides as well as the shared sequence.
+        bool skipActive = button.Rules.Any(r => r.Target.Audience == TeamAudience.AllOtherCharacters);
         // Equivalent selector rows are an intentional ordered key sequence.
         return matching.Select(entry =>
         {
@@ -123,6 +141,7 @@ internal static class Routing
             return new RoutedTap(client.ProcessId, persona.Id, label,
                 chord is null ? entry.Rule.Key : TeamBar.SpellOverlayKey.Format(chord.Key, chord.Modifiers), chord?.Scan ?? 0, chord?.Modifiers ?? 0)
             {
+                SkipActiveCharacter = skipActive,
                 TargetMember = member,
                 PauseAfterMilliseconds = entry.Rule.PauseAfterMilliseconds,
                 TargetRequirement = button.TargetRequirement,
@@ -136,17 +155,34 @@ internal static class Routing
         var matching = button.Rules.Select((rule, index) => (Rule: rule, Index: index)).Where(entry =>
         {
             var rule = entry.Rule;
-            return
+            if (rule.Target is { CharacterId: null, PersonaId: null, Class: null })
+                return rule.Target.Audience is TeamAudience.AllCharacters or TeamAudience.AllOtherCharacters;
+            return rule.Target.Audience is null &&
             (rule.Target.PersonaId is null || Equal(rule.Target.PersonaId, persona.Id)) &&
             (rule.Target.CharacterId is null || Equal(rule.Target.CharacterId, persona.CharacterId)) &&
             (rule.Target.Class is null || ClassKey(rule.Target.Class) == ClassKey(persona.Class));
         }).ToArray();
         if (matching.Length == 0) return [];
-        static int Rank(ButtonRule rule) => rule.Target.PersonaId is not null || rule.Target.CharacterId is not null && rule.Target.Class is not null ? 3 : rule.Target.CharacterId is not null ? 2 : 1;
+        static int Rank(ButtonRule rule) => rule.Target switch
+        {
+            { PersonaId: not null } or { CharacterId: not null, Class: not null } => 3,
+            { CharacterId: not null } => 2,
+            { Class: not null } => 1,
+            _ => 0
+        };
         int best = matching.Max(entry => Rank(entry.Rule));
         return matching.Where(entry => Rank(entry.Rule) == best).ToArray();
     }
-    private static string SelectorIdentity(TargetSelector target) => target.PersonaId is { } persona ? "persona:" + persona.ToLowerInvariant()
+    // Resolve once at the gesture so a repeat never switches recipients on a focus change.
+    internal static RoutedTap[] ForForeground(RoutedTap[] taps, DetectedClient[] clients, long foreground)
+    {
+        if (!taps.Any(t => t.SkipActiveCharacter)) return taps;
+        var active = clients.FirstOrDefault(c => foreground != 0 && c.Window == foreground);
+        return active is null ? [] : taps.Where(t => t.ProcessId != active.ProcessId).ToArray();
+    }
+
+    private static string SelectorIdentity(TargetSelector target) => target.Audience is { } scope ? "audience:" + scope
+        : target.PersonaId is { } persona ? "persona:" + persona.ToLowerInvariant()
         : "character:" + (target.CharacterId?.ToLowerInvariant() ?? "*") + ":class:" + (target.Class is null ? "*" : ClassKey(target.Class));
     internal static RoutingConflict[] Conflicts(TeamDefinition team, ClientBinding[]? clients = null)
     {

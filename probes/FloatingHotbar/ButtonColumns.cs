@@ -3,7 +3,11 @@ using System.Text.Json.Serialization;
 namespace TeamBar;
 
 internal sealed record ButtonPlacement(string ButtonId, int Column,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Row = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Row = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OverlayButtonView? View { get; init; }
+}
 internal static class ButtonColumns
 {
     internal const int MaxColumns = 6;
@@ -20,7 +24,7 @@ internal static class ButtonColumns
     internal static ButtonPlacement[] Legacy(string[] ids, int columns) => ids.Select((id, i) => new ButtonPlacement(id, i % columns)).ToArray();
     internal static void Validate(ButtonPlacement[] entries, int columns)
     {
-        if (columns is < 1 or > MaxColumns || entries is null || entries.Any(e => e is null || e.Column < 0 || e.Column >= columns
+        if (columns is < 1 or > MaxColumns || entries is null || entries.Any(e => e is null || e.View is { } view && !Enum.IsDefined(view) || e.Column < 0 || e.Column >= columns
             || string.IsNullOrEmpty(e.ButtonId) || e.ButtonId.Length > 40 || !e.ButtonId.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
             || entries.Select(e => e.ButtonId).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Length)
             throw new InvalidDataException("Each button needs a unique reference and a valid column.");

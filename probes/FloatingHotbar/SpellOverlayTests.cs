@@ -29,6 +29,7 @@ internal static class SpellOverlayTests
         var checks = new List<string>();
         void Check(bool ok, string name) { if (!ok) throw new InvalidOperationException(name); checks.Add(name); }
         SpellInstallationCatalogTests.Run(Check, output);
+        ActionDockTests.Run(Check,output);
         var (definition, capture) = Fixture();
         var state = SpellOverlayRules.Evaluate(definition, capture);
         Check(state.Rows.Select(r => r.Priority).SequenceEqual(new[] { 1, 2, 3, 4 }), "active and missing spells retain configured order");
@@ -80,6 +81,7 @@ internal static class SpellOverlayTests
         SpellOverlayButtonEditingTests.Run(Check, output);
         OverlayButtonEditorTests.Run(Check, output);
         SpellOverlayInputPipeTests.Run(Check);
+        SpellOverlayWindow.TestAbilities(Check);
         SpellOverlayClickTests.Run(Check, output);
         SpellOverlayManagerWindow.TestEditor(checks, output + ".button-editing.png");
         CollectorFormat.WriteNew(output, new { passed = true, tests = checks, gameInputSent = false, processMemoryRead = false, processMemoryWritten = false });
@@ -171,6 +173,20 @@ internal static class SpellOverlayTests
 
 public partial class SpellOverlayManagerWindow
 {
+    private void PressRecordSpellKey() => RecordSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+
+    private void TestRecordSpellKey(string key, System.Windows.Input.ModifierKeys modifiers = System.Windows.Input.ModifierKeys.None)
+    {
+        PressRecordSpellKey();
+        int scan = InputKeys.Scan(key);
+        long detail = ((long)(scan & 0x7f) << 16) | ((scan & 0x80) != 0 ? 1L << 24 : 0);
+        int down = modifiers.HasFlag(System.Windows.Input.ModifierKeys.Alt) ? 0x104 : 0x100;
+        if (SpellRecorder.Current?.Button != RecordSpellKey || !SpellRecorder.ConsumeKey(down, 0, detail, modifiers)
+            || SpellRecorder.Current != null || !SpellRecorder.ConsumeKey(down, 0, detail | (1L << 30), modifiers)
+            || !SpellRecorder.ConsumeKey(down + 1, 0, detail, modifiers) || SpellRecorder.IsBusy)
+            throw new InvalidOperationException("Spell recording did not consume one complete shortcut for " + key);
+    }
+
     internal static void TestEditor(List<string> checks, string? buttonPreviewPath = null)
     {
         var app = new W.Application(); var window = new SpellOverlayManagerWindow(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json"), true);
@@ -208,29 +224,35 @@ public partial class SpellOverlayManagerWindow
                     && window.selected.Spells.All(s => s.PersonaClasses is null) && !window.selected.Spells[0].ExpandTriggered,
                     "class belongs to the whole bar while spell settings and custom names are preserved");
                 window.ClassChoice.SelectedItem = "Shaman";
-                window.ClickKeyChoice.SelectedIndex = 5;
+                window.TestRecordSpellKey("5");
                 Check(window.selected.Spells[0].ClickKey == "5" && window.selected.Spells[1].ClickKey is null,
-                    "editor click mapping changes only the selected spell");
-                window.ClickKeyChoice.SelectedIndex = 6; window.ClickModifierChoice.Value = 4;
-                Check(window.selected.Spells[0].ClickKey == "Alt+6", "editor combines Alt and the chosen number-row key");
+                    "Recording changes only the selected spell.");
+                window.TestRecordSpellKey("6", System.Windows.Input.ModifierKeys.Alt);
+                Check(window.selected.Spells[0].ClickKey == "Alt+6", "The spell recorder combines Alt and the physical number-row key.");
+                window.PressRecordSpellKey();
+                Check(window.RecordingStandaloneSpellKey && window.SpellRecorder.ConsumeKey(0x104, 0x12, 0x38 << 16, System.Windows.Input.ModifierKeys.Alt)
+                    && window.SpellRecorder.ConsumeKey(0x105, 0x12, 0x38 << 16, System.Windows.Input.ModifierKeys.None)
+                    && window.SpellRecorder.Current != null, "Modifiers alone leave the spell recorder waiting.");
+                window.PressRecordSpellKey();
+                Check(!window.RecordingStandaloneSpellKey && window.RecordSpellKey.Content as string == "Alt+6",
+                    "Clicking the prompt cancels and restores the original key.");
+                window.PressRecordSpellKey();
                 window.WatchList.SelectedIndex = 1;
-                Check(window.ClickKeyChoice.SelectedIndex == 0 && window.ClickModifierChoice.Value == 0 && !window.ClickModifierChoice.IsEnabled,
-                    "selecting a display-only spell resets and disables the modifier picker");
+                Check(!window.RecordingStandaloneSpellKey && window.RecordSpellKey.Content as string == "Record"
+                    && !window.ClearSpellKey.IsEnabled, "Changing spells cancels recording and resets the display-only controls.");
                 window.WatchList.SelectedIndex = 0;
-                Check(window.ClickModifierChoice.Value == 4 && window.ClickKeyChoice.SelectedIndex == 6,
-                    "returning to a mapped spell restores its full chord");
-                foreach (string key in new[] { "[", "]", "A", "F12", "NumpadAdd", "Up", "Down", "Left", "Right", "Home", "End",
-                    "PageUp", "PageDown", "Insert", "Delete", "NumpadEnter", "NumpadDivide" })
+                Check(window.RecordSpellKey.Content as string == "Alt+6" && window.ClearSpellKey.IsEnabled,
+                    "Returning to a mapped spell restores its full chord.");
+                foreach (string key in InputKeys.Names)
                 {
-                    window.ClickKeyChoice.SelectedIndex = Array.IndexOf(InputKeys.Names, key) + 1;
+                    window.TestRecordSpellKey(key, System.Windows.Input.ModifierKeys.Alt);
                     Check(window.selected.Spells[0].ClickKey == "Alt+" + key && window.selected.Spells[1].ClickKey is null,
-                        "spell selector preserves the modifier and changes only the selected spell: " + key);
+                        "Spell recording saves a physical key for only the selected spell: " + key);
                     window.WatchList.SelectedIndex = 1; window.WatchList.SelectedIndex = 0;
-                    Check(window.ClickKeyChoice.SelectedIndex == Array.IndexOf(InputKeys.Names, key) + 1
-                        && window.ClickModifierChoice.Value == 4,
-                        "spell selector restores the expanded key and modifier after changing selection: " + key);
+                    Check(window.RecordSpellKey.Content as string == "Alt+" + key,
+                        "Spell recorder restores the saved chord after changing selection: " + key);
                 }
-                window.ClickKeyChoice.SelectedIndex = 0;
+                window.ClearSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
                 Check(window.selected.Spells[0].ClickKey is null && window.SpellRepeatPanel.Visibility == W.Visibility.Collapsed,
                     "Display-only spells hide the repeat controls.");
                 Check(window.FindName("SpellPauseButton") is null && window.FindName("ConnectClicksButton") is null,
@@ -246,8 +268,14 @@ public partial class SpellOverlayManagerWindow
                     Check(choices[0].Image is not null && OverlayImages(window.SearchResults)
                         .Any(image => ReferenceEquals(image.Source, choices[0].Image) && image.ActualWidth > 0),
                         theme + ": spell picker renders installed artwork beside its selectable name");
-                    Check(OverlayImages(window.WatchList).Any(image => image.Source is not null && image.ActualWidth > 0),
+                    Check(OverlayImages(window.ActionRows).Any(image => image.Source is not null && image.ActualWidth > 0),
                         theme + ": watched spells retain their installed artwork after rule edits");
+                    var faces = window.previewTiles.Select(tile => (C.Grid)tile.Child).ToArray();
+                    double Left(W.UIElement element) => element.TranslatePoint(new W.Point(), window.ActionRows).X;
+                    Check(faces.Length == 2 && faces.All(face => face.ActualWidth > 0 && OverlayImages(face).Single().Width == 28)
+                        && Left(faces[0].Children[0]) == Left(faces[1].Children[0])
+                        && Left(faces[0].Children[1]) == Left(faces[1].Children[1]),
+                        theme + ": preview list icons and labels align across different name lengths.");
                 }
                 window.TestRankSelection(Check);
                 window.TestAlternativesEditor(Check);

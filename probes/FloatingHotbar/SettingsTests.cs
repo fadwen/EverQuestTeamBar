@@ -68,6 +68,10 @@ public partial class SetupWindow
             Click(box);
         }
         Settle();
+        check(ReferenceEquals(FloatButton.Template, StopSequenceOnTargetChange.Template) &&
+            ReferenceEquals(FloatButton.Template, ((W.Style)FindResource("FloatingToggle")).Setters.OfType<W.Setter>()
+                .Single(s=>s.Property==C.Control.TemplateProperty).Value),
+            "Floating and target checks share the standard action button template.");
         check(Character().Character == "Fellwort" && Character().IsVisible && !Character().IsExpanded, "Simple buttons open by character.");
         Character().IsExpanded = true; Settle();
         InlineSequenceRow Shaman() => SettingsDescendants(Character()).OfType<InlineSequenceRow>()
@@ -83,7 +87,7 @@ public partial class SetupWindow
         check(Shaman().Add.IsVisible && Shaman().EnabledKey.IsChecked == true, "Cancelling leaves + ready for another attempt.");
         ToggleKey("Shaman");
         check(!Shaman().Add.IsVisible && !selected!.Dirty, "Unchecking an empty row discards only the pending selection.");
-        ToggleKey("Shaman"); Click(Shaman().Add); Click(Shaman().NewKey); CompleteKeyRecording("Shift+F"); Settle();
+        ToggleKey("Shaman"); Click(Shaman().Add); Click(Shaman().NewKey); KeyRecorder.Complete("Shift+F"); Settle();
         check(Character().IsExpanded && selected!.Rules[1] == new ButtonRule(new(PersonaId: "shaman"), "Shift+F")
             && selected.Rules[0].Key == "E", "Persona keys preserve the default and expanded state.");
         RenderSettings(Path.Combine(directory, "button-persona-keys.png"));
@@ -92,10 +96,10 @@ public partial class SetupWindow
         InlineSequenceRow DefaultRow() => (InlineSequenceRow)Character().DefaultEditor.Content;
         DefaultRow().Edit(Sequences.rows[0]); Settle();
         Click(DefaultRow().Record);
-        CompleteKeyRecording("Alt+E"); Settle();
+        KeyRecorder.Complete("Alt+E"); Settle();
         Click(DefaultRow().Add); Click(DefaultRow().NewKey);
         check(IsRecordingKeyboardShortcut && Sequences.rows.Count == 1, "Add keypress waits for a key.");
-        CompleteKeyRecording("E"); Settle();
+        KeyRecorder.Complete("E"); Settle();
         check(FlushAutoSave(), "A button can reuse a key with different modifiers.");
         var doc = StandaloneButtons.Load(profilePath).Single(b => b.Value.Id == "assist").Value;
         check(doc.Rules.Select(r => r.Key).SequenceEqual(["Alt+E", "E"]), "E and Alt+E save as distinct ordered chords for the same character.");
@@ -103,7 +107,7 @@ public partial class SetupWindow
         Settle();
         check(DefaultRow().Actions.Length == 2 && Character().IsVisible, "Ordered mappings stay in the character row.");
         DefaultRow().Edit(Sequences.rows[0]); Settle();
-        Click(DefaultRow().Record); CompleteKeyRecording("Ctrl+Shift+H"); Settle(); FlushAutoSave();
+        Click(DefaultRow().Record); KeyRecorder.Complete("Ctrl+Shift+H"); Settle(); FlushAutoSave();
         check(selected!.Rules[0].Key == "Ctrl+Shift+H" && Sequences.rows[1].Chord == "E", "Recording edits only the selected step.");
         byte[] good = File.ReadAllBytes(StandaloneButtons.PathFor(profilePath, selected.Id));
         NameField.Text = "  ";
@@ -166,6 +170,9 @@ public partial class SetupWindow
         DarkThemeChoice.IsChecked = true; ShowGeneralSettings(false);
         FloatingThemeTests.Export(directory);
         // Capture the complete combined window, including its new top navigation.
+        Settle();
+        check(EditorFooter.ActualHeight == 0 && !SaveState.IsVisible && !StatusText.IsVisible,
+            "A saved button leaves all available height for the editor.");
         RenderSettings(Path.Combine(directory, "hot-keys-dark.png"));
         ShowSpellSettings(spells); Settle(); RenderSettings(Path.Combine(directory, "spell-overlays-dark.png"));
         spells.ExpandBarSettingsForReview(true); Settle(); RenderSettings(Path.Combine(directory, "spell-overlays-expanded-dark.png"));
@@ -175,6 +182,8 @@ public partial class SetupWindow
         LightThemeChoice.IsChecked = true; Settle(); RenderSettings(Path.Combine(directory, "spell-overlays-light.png"));
         check(((M.SolidColorBrush)spells.Resources["AppBackground"]).Color == ((M.SolidColorBrush)Resources["AppBackground"]).Color, "Theme changes reach both editors.");
         Width = 1020; Height = 760; Settle(); RenderSettings(Path.Combine(directory, "settings-compact.png"));
+        Width = 1200; Height = 920; DarkThemeChoice.IsChecked = true; Settle();
+        spells.TestMixedPreview(check, name => { Settle(); RenderSettings(Path.Combine(directory, name + ".png")); });
     }
     private void TestFollowGrid(string directory, Action<bool, string> check)
     {
@@ -251,10 +260,10 @@ public partial class SetupWindow
         void Assign(string persona, string chord)
         {
             Toggle(persona);
-            var recording = shortcutRecording ?? throw new InvalidOperationException("Checking a key did not start recording.");
+            var recording = KeyRecorder.Current ?? throw new InvalidOperationException("Checking a key did not start recording.");
             check(recording.Choice?.Id == GroupCommand.Follow.KeyId("Fellwort", persona == "Any class" ? null : persona)
                 && recording.Button.IsVisible, "Checking " + persona + " starts recording for that selection.");
-            CompleteKeyRecording(chord);
+            KeyRecorder.Complete(chord);
             Settle();
         }
         check(FollowPanel.KeyRows.Children.Count == 3 && !Row().IsExpanded && Box("Any class").IsVisible,
@@ -285,7 +294,7 @@ public partial class SetupWindow
         var shaman = SettingsDescendants(assistBox).OfType<C.CheckBox>().Single(c => (string)c.Content == "Shaman");
         shaman.IsChecked = true;
         shaman.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, shaman));
-        CompleteKeyRecording("Alt+9"); Settle();
+        KeyRecorder.Complete("Alt+9"); Settle();
         check(Key(10) == "Alt+1" && GroupCommand.Assist.Key(settingsStore.Load().KeyboardBindings,
             new("Fellwort", 10, 130)) == "Alt+9" && AssistPanel.Detections.Items.OfType<GroupDisplay>()
             .Any(r => r.Character == "Fellwort" && r.Key == "Alt+9" && r.Source == "Manual override"),
@@ -322,6 +331,37 @@ public partial class SetupWindow
 
 public partial class SpellOverlayManagerWindow
 {
+    internal void TestMixedPreview(Action<bool, string> check, Action<string> render)
+    {
+        var compact = OverlayButtonView.Compact;
+        var icon = OverlayButtonView.IconOnly;
+        var spells = new SpellWatch[] {
+            new(100, "Breath of Pustim", IconId: 56, ClickKey: "Alt+4", Alias: "Slow") { View = compact },
+            new(101, "Nectar of Pain XIII", IconId: 104, ClickKey: "Alt+2") { View = compact },
+            new(102, "Chaotic Venom", IconId: 138, ClickKey: "Alt+3") { View = compact },
+            new(103, "Healing", SpellTargetKind.Player, IconId: 131, ClickKey: "Alt+5"),
+            new(104, "Staunch Recovery", SpellTargetKind.AlternateAbility, IconId: 129) { View = icon },
+            new(105, "Spirit Call", SpellTargetKind.Cooldown, IconId: 150) { View = icon },
+            new(106, "Turgur's Swarm", IconId: 84) { View = icon },
+            new(107, "Blood of the Wolf", SpellTargetKind.Player, IconId: 46) { View = compact },
+            new(108, "Malo", IconId: 122, ClickKey: "Alt+1")
+        }.Select(ActionDocks.Identify).ToArray();
+        var bar = selected! with { Spells = spells, ActionOrder = spells.Select(s => "a:" + s.ActionId).ToArray() };
+        Replace(bar); RefreshRules(); ShowConfigure();
+        render("dock-preview-npc");
+        check(previewTiles.Count == 7 && previewTiles.Take(3).Select(C.Grid.GetColumn).SequenceEqual(new[]{0,1,2})
+            && previewTiles.Skip(3).Take(3).All(t => t.Parent is C.WrapPanel) && C.Grid.GetColumnSpan(previewTiles.Last()) == 3,
+            "The NPC preview mixes three compact spells, an icon run and a full-width row.");
+        var before = selected!;
+        PreviewPlayer.IsChecked = true;
+        render("dock-preview-player");
+        check(ReferenceEquals(selected, before) && previewTiles.Select(t => ((DockAction)t.Tag).Ability!.SpellId)
+            .SequenceEqual(new[]{103,104,105,107}), "Player preview shows player and always-visible spells without editing the bar.");
+        PreviewNpc.IsChecked = true;
+        MovePreviewAction(((DockAction)previewTiles[2].Tag).Key, 0);
+        check(((DockAction)previewTiles[0].Tag).Ability!.SpellId == 102 && selected!.ActionOrder![3] == before.ActionOrder![3]
+            && selected.Spells.SequenceEqual(before.Spells), "A preview move changes display order while keeping the hidden player slot and shortcut records.");
+    }
     internal static SpellOverlayManagerWindow CreateSettingsFixture(string directory, IUserSettingsStore preferences)
     {
         string path = Path.Combine(directory, "overlays.json");
@@ -335,10 +375,16 @@ public partial class SpellOverlayManagerWindow
     internal void TestSettingsAutoSave(SetupWindow host, Action<bool, string> check)
     {
         WatchList.SelectedIndex = 0;
-        ClickKeyChoice.SelectedItem = "H"; ClickModifierChoice.Value = 3;
+        PressRecordSpellKey();
+        check(host.IsRecordingKeyboardShortcut && host.KeyRecorder.Current?.Button == RecordSpellKey,
+            "The spell tab records on the host window and blocks application shortcuts.");
+        PressRecordSpellKey();
+        check(!host.IsRecordingKeyboardShortcut && RecordSpellKey.Content as string == "Alt+E",
+            "Cancelling preserves the existing spell shortcut.");
+        TestRecordSpellKey("H", System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift);
         check(SpellRepeatPanel.Visibility == W.Visibility.Visible && SpellRepeatMinimum.Text == "1" && SpellRepeatMaximum.Text == "2",
             "A mapped spell starts with the button repeat defaults.");
-        spellViewChoice.SelectedIndex = (int)OverlayButtonView.IconOnly;
+        PreviewView.SelectedIndex = (int)OverlayButtonView.IconOnly;
         SpellRepeatMinimum.Text = "4";
         check(SpellRepeatError.Visibility == W.Visibility.Visible && selected!.Spells[0].RepeatInterval is null,
             "An incomplete range keeps the previous spell timing while editing.");
@@ -374,7 +420,13 @@ public partial class SpellOverlayManagerWindow
         var window = floating["fixture"];
         SpellAlias.Text = "Breath"; FlushAutoSave();
         check(ReferenceEquals(window, floating["fixture"]), "Autosave preserves the floating window and input registration instead of recreating it.");
-        ClickKeyChoice.SelectedItem = "E"; ClickModifierChoice.Value = 4; FlushAutoSave();
+        ClearSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        check(FlushAutoSave() && SpellOverlayStore.Load(path).Library.Overlays.Single().Spells[0] is
+            { ClickKey: null, RepeatInterval.MinimumMilliseconds: 4000, RepeatInterval.MaximumMilliseconds: 5500 }
+            && SpellRepeatPanel.Visibility == W.Visibility.Collapsed, "Clear saves a display-only spell without losing its timing.");
+        TestRecordSpellKey("E", System.Windows.Input.ModifierKeys.Alt); FlushAutoSave();
+        check(SpellRepeatMinimum.Text == "4" && SpellRepeatMaximum.Text == ActionSequenceSettings.FormatPauseSeconds(5500),
+            "Recording again restores the original repeat range.");
         check(SpellOverlayStore.Load(path).Library.Overlays.Single().Spells.Select(s => s.ClickKey).SequenceEqual(["Alt+E", "E"]), "Spell entries also allow E and Alt+E together.");
         OverlayName.Text = "  ";
         check(FlushAutoSave() && SpellOverlayStore.Load(path).Library.Overlays.Single() is { Name: "", Id: "fixture", Spells.Length: 2 }

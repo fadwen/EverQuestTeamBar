@@ -26,6 +26,7 @@ internal sealed partial class TeamBarApplication
         bool teamBarActive = owner == Environment.ProcessId;
         if (!teamBarActive && session?.OwnsShortcutWindow(foreground, owner) != true) return false;
         if (teamBarActive && (setups.Values.Any(w => w.IsRecordingKeyboardShortcut) ||
+            SpellOverlayManagerWindow.CurrentManager?.RecordingStandaloneSpellKey == true ||
             I.Keyboard.FocusedElement is C.Primitives.TextBoxBase or C.PasswordBox or C.ComboBox ||
             application.Windows.OfType<OverlayButtonEditor>().Any(w => w.IsActive))) return false;
         if (binding.Action == KeyboardShortcuts.Master) return true;

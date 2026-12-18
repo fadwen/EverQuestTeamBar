@@ -11,6 +11,7 @@ internal sealed record PickerButtonInfo(string Id, string Name, string[] Mapping
         string Character(string id) => button.Characters.FirstOrDefault(c => c.Id == id)?.Name ?? "Unknown character";
         string Target(TargetSelector target)
         {
+            if (target.Audience is not null) return TeamEditing.SelectorLabel(button.AsTeam(), target);
             if (target.PersonaId is { } id)
             { var persona = button.Personas.FirstOrDefault(p => p.Id == id); return persona is null ? "Unknown persona" : Character(persona.CharacterId) + " · " + (persona.Class ?? "any class"); }
             return target.CharacterId is { } character ? Character(character) + " · " + (target.Class ?? "any class") : "Any " + target.Class;
@@ -49,7 +50,7 @@ public partial class SavedButtonPicker : W.Window
         Choices.ItemsSource = visible;
         Choices.SelectedItem = visible.FirstOrDefault(b => b.Id == old) ?? visible.FirstOrDefault(b => !b.Included) ?? visible.FirstOrDefault();
         SearchHint.Visibility = query.Length == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
-        Empty.Text = buttons.Length == 0 ? "No saved buttons yet. Create one in Hot Keys → Buttons." : "No matching buttons.";
+        Empty.Text = buttons.Length == 0 ? "No saved buttons yet. Create one in Action Buttons → Buttons." : "No matching buttons.";
         Empty.Visibility = visible.Length == 0 ? W.Visibility.Visible : W.Visibility.Collapsed; ShowDetails();
     }
     private void Selection_Changed(object sender, C.SelectionChangedEventArgs e) { if (Details is not null) ShowDetails(); }
