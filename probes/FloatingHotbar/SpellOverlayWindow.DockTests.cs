@@ -283,6 +283,7 @@ internal sealed partial class SpellOverlayWindow
         }
         finally { display.Close(); }
         await TestRepeatFeedback(check);
+        await TestIconOnlyInteraction(check);
     }
 }
 

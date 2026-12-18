@@ -10,7 +10,7 @@ public partial class SpellOverlayManagerWindow
     private readonly C.TextBox columnOrderInput = new() { Width = 65, MaxLength = 3 };
     private readonly C.TextBox columnWidthInput = new() { Width = 65, MaxLength = 3 };
     private readonly C.CheckBox columnHealthInput = new() { Content = "Show target HP bar", Margin = new(0, 10, 0, 0) };
-    private readonly C.ComboBox spellViewChoice = new() { ItemsSource = new[] { "Compact · three per row", "Spell list · full row" }, MinHeight = 32, Margin = new(0, 6, 0, 0) };
+    private readonly C.ComboBox spellViewChoice = new() { ItemsSource = new[] { "Compact · three per row", "Spell list · full row", "Icon only · color shows status" }, MinHeight = 32, Margin = new(0, 6, 0, 0) };
     private readonly Dictionary<string, D.Point> columnOffsets = [];
     private readonly Dictionary<string, D.Size> columnSizes = [];
     private sealed record ColumnGroupLayout(SpellOverlayDefinition[] Members, SpellOverlayDefinition[] Visible,

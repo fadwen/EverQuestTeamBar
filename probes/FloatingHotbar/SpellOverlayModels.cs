@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 namespace TeamBar;
 
-internal enum OverlayButtonView { Compact, SpellList }
+internal enum OverlayButtonView { Compact, SpellList, IconOnly }
 
 internal enum SpellTargetKind { Npc, Player, Either }
 internal enum SpellCasterKind { Mine, Anyone }
@@ -36,10 +36,15 @@ internal sealed record WatchedSpellRow(int Priority, SpellWatch Rule, string Sta
     WatchedSpellRow[]? Children = null, string? CasterName = null, string? MatchedSpellName = null)
 {
     public int? DisplayPriority { get; init; }
+    // Required parts left out of Children because they are missing and the rule hides missing rows.
+    public int HiddenParts { get; init; }
     public string Name => Rule.DisplayName;
     public bool Missing => State == "Missing" || Children?.Any(c => c.Missing) == true;
+    // Every required part is on the target, including parts hidden from Children.
+    public bool Applied => Children is { } children ? HiddenParts == 0 && children.All(c => c.State == "Active") : State == "Active";
     public string Time => Children is { } children ? children.Any(c => c.Missing) ? $"{children.Count(c => c.Missing)} missing"
-        : children.Any(c => c.State != "Active") ? "Check caster" : $"{children.Length} active"
+        : children.Any(c => c.State != "Active") ? "Check caster"
+        : HiddenParts > 0 ? $"{children.Length} of {children.Length + HiddenParts} active" : $"{children.Length} active"
         : RemainingMilliseconds is not { } ms ? State : ms < 0 ? "No timer"
         : ms >= 3600000 ? $"{ms / 3600000}h {ms / 60000 % 60:00}m {ms / 1000 % 60:00}s" : $"{ms / 60000}:{ms / 1000 % 60:00}";
 }
@@ -105,9 +110,9 @@ internal static class SpellOverlayRules
             {
                 var children = plan.Children.Select(child => Match(rule with { SpellId = child.SpellIds[0], Name = child.Name,
                     IconId = child.Icon, Alias = null }, priority, child.SpellIds)).OfType<WatchedSpellRow>().ToArray();
-                bool complete = children.Length == plan.Children.Length && children.All(c => c.State == "Active");
-                if (children.Length > 0) rows.Add(new(priority, rule, "Group", null, rule.IconId, children,
-                    complete ? Casters(children) : null, complete ? Names(children) : null));
+                var group = new WatchedSpellRow(priority, rule, "Group", null, rule.IconId, children)
+                    { HiddenParts = plan.Children.Length - children.Length };
+                if (children.Length > 0) rows.Add(group.Applied ? group with { CasterName = Casters(children), MatchedSpellName = Names(children) } : group);
             }
             else if (Match(rule, priority, catalog?.MatchingSpellIds(rule.SpellId) ?? [rule.SpellId]) is { } row) rows.Add(row);
         }
