@@ -50,7 +50,15 @@ internal sealed class ScheduledTapSequence
     {
         if (InFlight || recipients.Length != 1 || recipients[0].Steps.Length != 1 || NextReadyAt > now)
             throw new InvalidOperationException("Only a due single spell can skip a cooldown cycle.");
-        recipients[0].Next = 1;
+        SkipCycle(recipients[0].Steps[0].ProcessId, now);
+    }
+
+    // Peers finish the cycle without waiting for the recipient that skips it.
+    internal void SkipCycle(int processId, long now)
+    {
+        if (InFlight) throw new InvalidOperationException("Wait for release acknowledgement before skipping a cycle.");
+        Recipient recipient = recipients.Single(r => r.Steps[0].ProcessId == processId);
+        recipient.Next = recipient.Steps.Length;
         ScheduleNextCycle(now);
     }
 

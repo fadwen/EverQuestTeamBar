@@ -189,7 +189,7 @@ internal sealed partial class FloatingWorkspace
             RefreshCharactersRequired: identityMismatchWaiting)
         : identityUnavailable ? new(false, IdentityWaitingMessage)
         : cancelInFlight ? new(false, "Input updating · wait for a new click")
-        : new(true, repeatingActionKey is not null ? "Repeating · click the button to stop" : "Ready · click once; long click to repeat", false,
+        : new(true, repeatingActionKey is not null ? RepeatStatus : "Ready · click once; long click to repeat", false,
             RepeatingActionKey: repeatingActionKey);
     private void ReceiveSpellRegistration(JsonElement data)
     {

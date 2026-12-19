@@ -595,7 +595,7 @@
        <CheckBox x:Name="StopSequenceOnTargetChange" Content="Stop when target changes or dies" Style="{StaticResource FloatingToggle}" Margin="0,10,0,0"
                  Checked="StopSequenceOnTargetChange_Changed" Unchecked="StopSequenceOnTargetChange_Changed" AutomationProperties.Name="Stop when target changes or dies"
                  ToolTip="Requires Enable Spell Bar Data. Cancels remaining keypresses for this recipient; a spell already casting continues."/>
-       <TextBlock Text="Uses each recipient's own target. Nonmatching targets are skipped. Stop cancels that recipient's remaining keypresses if its target changes, is lost or dies." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+       <TextBlock Text="Uses each recipient's own target. Nonmatching targets are skipped. Stop cancels that recipient's remaining keypresses if its target changes, is lost or dies. When off, a repeat waits for the next matching target." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
        </StackPanel>
        </StackPanel></Border>
       </StackPanel>

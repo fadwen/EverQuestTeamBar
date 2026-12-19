@@ -88,13 +88,13 @@ internal static class DirectInputTests
         }
         if (repeatsOnly)
         {
-            foreach (string scenario in new[] { "gesture", "held-cancel", "stop-in-flight", "configuration", "target-change", "target-unavailable", "source-change",
+            foreach (string scenario in new[] { "gesture", "held-cancel", "stop-in-flight", "configuration", "target-change", "target-unavailable", "target-wait", "source-change",
                 "manual-pause", "manual-in-flight", "manual-stop", "manual-target-change", "manual-cancel", "source-pending", "source-read-error",
                 "delivery-partial", "delivery-modifier", "delivery-stop", "delivery-exhausted", "delivery-target", "delivery-manual", "target-read-count" })
                 RunCase("repeat-" + scenario, workspace => workspace.RepeatSelfTest(scenario));
             journal.Dispose();
             var fixtureTiming = VerifyRepeatDiagnostics(output + ".runtime.jsonl");
-            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 21,
+            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 22,
                 tests = "hold activation before release, no release replay, fresh intervals, manual other-character input during repeats, serialized releases, independent target guards, bounded stop reasons, stop and cancellation cleanup", fixtureTiming });
             return;
         }
