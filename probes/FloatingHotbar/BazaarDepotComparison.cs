@@ -3,9 +3,10 @@ using System.Globalization;
 namespace TeamBar;
 
 internal sealed record BazaarDepotRow(int ListingIndex, int ItemId, string Name, int Quantity,
-    long PriceCopper, string? TraderName, int? DepotQuantity)
+    long PriceCopper, string? TraderName, int? DepotQuantity, CollectionItem[]? Collections = null)
 {
     public string Key => $"{ListingIndex}:{ItemId}:{TraderName}";
+    public string CollectionDisplay => CollectionProgressReader.Display(Collections);
     public string PriceDisplay => BazaarDepotComparison.FormatPrice(PriceCopper);
     public string DepotQuantityDisplay => DepotQuantity?.ToString("N0", CultureInfo.CurrentCulture) ?? "—";
 }

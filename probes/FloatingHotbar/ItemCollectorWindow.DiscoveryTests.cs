@@ -59,11 +59,13 @@ public partial class ItemCollectorWindow
         window.ApplyDiscovery(new([first, other], []), null);
         var initialHistory = window.history;
         int activeGeneration = window.generation;
+        var chosenExport = @"C:\Collector fixture\Fellwort_server-Achievements.txt";
+        window.selectedCollectionExport = chosenExport; window.nextCollectionSearch = DateTimeOffset.MaxValue;
         var leveled = first with { Left = 50, Character = first.Character with { Level = 131 } };
         window.ApplyDiscovery(new([other, leveled], []), first);
         check(Equals(window.ClientChoice.SelectedItem, leveled) && window.generation == activeGeneration
-            && ReferenceEquals(initialHistory, window.history),
-            "periodic discovery preserves observations when only level, position or roster order changes");
+            && ReferenceEquals(initialHistory, window.history) && window.selectedCollectionExport == chosenExport,
+            "periodic discovery preserves observations and the chosen achievements export when only level, position or roster order changes");
 
         var at = DateTimeOffset.UtcNow;
         var poll = new TargetCapture(1, Guid.NewGuid(), at, "Live", Identity.BuildHash, "live-selected-target-1",
@@ -77,6 +79,8 @@ public partial class ItemCollectorWindow
             && window.generation == activeGeneration + 1 && !ReferenceEquals(initialHistory, window.history)
             && window.targetCapture is null && window.StatusText.Text.Contains("Waiting for Fellwort"),
             "a selected client disappearing waits for that character and rejects its in-flight observation instead of collecting another client");
+        check(window.selectedCollectionExport is null && window.nextCollectionSearch == default,
+            "changing client forgets the chosen achievements export and looks for the next character's export at once");
         window.review = false;
         try
         {

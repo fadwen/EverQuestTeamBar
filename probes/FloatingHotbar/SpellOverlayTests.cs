@@ -74,6 +74,7 @@ internal static class SpellOverlayTests
         TestTriggeredAndPersonas(Check);
         SpellOverlayRankTests.Run(Check);
         SpellOverlayNumberedBleedTests.Run(Check);
+        SpellOverlayLetterRankTests.Run(Check);
         SpellOverlayAlternativeTests.Run(Check, output);
         SpellOverlayLayoutTests.Run(Check);
         SpellOverlayMigrationTests.Run(Check, output);
@@ -82,6 +83,7 @@ internal static class SpellOverlayTests
         OverlayButtonEditorTests.Run(Check, output);
         SpellOverlayInputPipeTests.Run(Check);
         SpellOverlayWindow.TestAbilities(Check);
+        SpellOverlayWindow.TestMissingCooldowns(Check, output + ".cooldown.png");
         SpellOverlayClickTests.Run(Check, output);
         SpellOverlayManagerWindow.TestEditor(checks, output + ".button-editing.png");
         CollectorFormat.WriteNew(output, new { passed = true, tests = checks, gameInputSent = false, processMemoryRead = false, processMemoryWritten = false });

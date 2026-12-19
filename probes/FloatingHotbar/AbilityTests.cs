@@ -4,6 +4,74 @@ namespace TeamBar;
 
 internal sealed partial class SpellOverlayWindow
 {
+    internal static void TestMissingCooldowns(Action<bool,string> check, string previewPath)
+    {
+        var (original, _) = SpellOverlayTests.Fixture();
+        var modes = new[] { OverlayButtonView.SpellList, OverlayButtonView.Compact, OverlayButtonView.IconOnly };
+        string[] names = ["Slow", "Venom", "Frost"];
+        int[] icons = [56, 138, 104];
+        var spells = Enumerable.Range(0, 9).Select(i => new SpellWatch(200 + i, names[i % 3],
+            IconId: icons[i % 3], ClickKey: $"Alt+{i + 1}") { View = modes[i / 3] }).ToArray();
+        var bar = original with { Character = "Fellwort", Width = 380, Spells = spells };
+        var window = new SpellOverlayWindow(FloatingThemes.Presets[1]);
+        try
+        {
+            SpellTile Tile(int i) => window.rows[(i + 1, spells[i].SpellId, false)];
+            void Render(int? seconds, bool show = true)
+            {
+                var current = bar with { Spells = spells.Select(s => s with { ShowCooldown = show }).ToArray() };
+                var rows = current.Spells.Select((s, i) => new WatchedSpellRow(i + 1, s,
+                    i % 3 == 0 ? "Active" : "Missing", i % 3 == 0 ? 94000 : null, s.IconId)
+                    { Action = new(s.SpellId, s.Name, i + 1, s.ClickKey, "Gem", i % 3 == 1 ? seconds : 0) }).ToArray();
+                window.Render(current, new SpellOverlayState("a forest spider", "", rows)
+                    { CharacterClass = "Shaman", CharacterHealthPercent = 96, CharacterEndurancePercent = 86,
+                        CharacterManaPercent = 77, TargetHealthPercent = 68 });
+            }
+            Render(23);
+            int[] waiting = [1, 4, 7];
+            var tiles = waiting.Select(Tile).ToArray();
+            check(tiles.All(t => Colored(t.Border.Background, CooldownBackground) && Colored(t.Border.BorderBrush, CooldownBorder))
+                && tiles.Take(2).All(t => t.Time.Text == "On cooldown\n0:23" && !t.Detail.Text.Contains("CD "))
+                && Tile(7).Time.Text == "23s" && Tile(7).Border.ToolTip?.ToString()?.EndsWith("On cooldown · 0:23") == true,
+                "Missing effects use one neutral cooldown countdown in List, Compact and Icon views.");
+            check(waiting.All(i => !window.CanClickSpell(spells[i])) && Tile(0).Time.Text == "1:34"
+                && Colored(Tile(6).Border.Background, AppliedBackground), "Cooldowns block clicks without hiding active effects.");
+            var content = (W.FrameworkElement)window.Content;
+            content.Measure(new(window.Width, double.PositiveInfinity));
+            content.Arrange(new W.Rect(0, 0, window.Width, content.DesiredSize.Height));
+            content.UpdateLayout();
+            SavePreview(content, previewPath);
+            Render(0);
+            check(tiles.SequenceEqual(waiting.Select(Tile)) && waiting.All(i => window.CanClickSpell(spells[i]))
+                && tiles.All(t => Colored(t.Border.Background, MissingBackground) && t.ReadyMark.Visibility == W.Visibility.Visible)
+                && Tile(1).Time.Text == "Missing" && Tile(4).Time.Text == "Missing" && Tile(7).Time.Visibility == W.Visibility.Collapsed,
+                "Expiry restores red Missing, the check and the same clickable surface.");
+            Render(8);
+            Render(null);
+            check(Tile(1).Time.Text == "Missing" && Tile(1).ReadyMark.Visibility == W.Visibility.Collapsed
+                && Colored(Tile(7).Border.BorderBrush, MissingBorder), "Unknown timers clear the stale cooldown without claiming readiness.");
+            Render(8, false);
+            check(Tile(1).Time.Text == "Missing" && Colored(Tile(4).Border.Background, MissingBackground)
+                && !window.CanClickSpell(spells[1]), "Hiding cooldowns affects only display.");
+
+            bar = bar with { Width = 260 };
+            Render(13);
+            check(Tile(4).Time.Text == "CD\n0:13" && Colored(Tile(4).Border.BorderBrush, CooldownBorder),
+                "Narrow Compact cells abbreviate the cooldown without splitting a word.");
+
+            var parent = spells[1] with { Target = SpellTargetKind.Player };
+            var child = parent with { SpellId = 800, Name = "Secondary effect" };
+            var group = new WatchedSpellRow(1, parent, "Group", null, parent.IconId,
+                [new(1, child, "Missing", null, null), new(1, child with { SpellId = 801 }, "Active", 35000, null)])
+                { Action = new(parent.SpellId, parent.Name, 2, parent.ClickKey, "Gem", 15) };
+            window.Render(bar with { Spells = [parent] }, new("Friendly player", "", [group]));
+            check(window.rows[(1, parent.SpellId, false)].Time.Text == "On cooldown\n0:15" &&
+                window.rows[(1, 800, true)].Time.Text == "On cooldown\n0:15" && window.rows[(1, 801, true)].Time.Text == "0:35",
+                "Missing player effects share the parent cooldown while active children retain their duration.");
+        }
+        finally { window.Close(); }
+    }
+
     internal static void TestAbilities(Action<bool,string> check)
     {
         check(AbilityReader.GemSeconds(1931770,1935424,1912690,0,0) == 4 &&

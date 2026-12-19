@@ -193,15 +193,19 @@
    <TabItem x:Name="BazaarTab" Header="Bazaar">
     <Border Background="{DynamicResource Surface}" CornerRadius="10" Padding="14"><Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <TextBlock Text="Search in EverQuest with Collection Depot open on the selected character. Click a column heading to sort prices or depot stock." Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+     <TextBlock Text="Search in EverQuest on the selected character. Open Collection Depot there to compare depot stock. Click a column heading to sort." Style="{StaticResource Hint}" Margin="0,0,0,6"/>
      <StackPanel Grid.Row="1" Margin="0,0,0,8">
       <WrapPanel VerticalAlignment="Center">
        <TextBlock Text="Hide items with at least" VerticalAlignment="Center" Margin="0,0,8,0"/>
        <TextBox x:Name="BazaarStockThreshold" Width="110" Padding="10,5" TextChanged="BazaarStockFilter_Changed" Background="{DynamicResource Field}" Foreground="{DynamicResource Text}" BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Hide bazaar items at or above this depot quantity" ToolTip="Enter the depot quantity you already have enough of, such as 30. Clear to show all listings."/>
        <TextBlock Text="in depot" VerticalAlignment="Center" Margin="8,0,12,0"/>
-       <Button Content="Clear" Click="ClearBazaarStockFilter_Click" Padding="10,5" AutomationProperties.Name="Clear bazaar depot stock filter"/>
+       <Button Content="Clear" Click="ClearBazaarStockFilter_Click" Padding="10,5" Margin="0,0,24,0" AutomationProperties.Name="Clear bazaar depot stock filter"/>
+       <TextBlock Text="Show" VerticalAlignment="Center" Margin="0,0,8,0"/>
+       <ComboBox x:Name="BazaarCollectionFilter" MinHeight="30" MinWidth="280" MaxWidth="420" SelectionChanged="BazaarCollectionFilter_Changed" AutomationProperties.Name="Show bazaar listings by collection progress" ToolTip="Uses this character's /outputfile achievements export."/>
+       <Button x:Name="BazaarChooseExport" Content="Choose export…" Click="ChooseCollectionExport_Click" Padding="10,5" Margin="12,0,0,0" Visibility="Collapsed" AutomationProperties.Name="Choose this character's achievements export" ToolTip="More than one server's export matches this character. Pick the one for this server."/>
       </WrapPanel>
       <TextBlock x:Name="BazaarStockFilterHint" Text="Blank shows all listings. Unknown stock stays visible." Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+      <TextBlock x:Name="BazaarCollectionHint" Text="Run /outputfile achievements in EverQuest to compare listings with this character's collections." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0"/>
      </StackPanel>
      <TextBlock x:Name="BazaarState" Grid.Row="2" Text="Open Bazaar Search and Collection Depot in EverQuest." Style="{StaticResource Hint}" Margin="0,0,0,10"/>
      <Grid Grid.Row="3">
@@ -213,6 +217,7 @@
         <DataGridTextColumn Header="Price each" Binding="{Binding PriceDisplay}" SortMemberPath="PriceCopper" Width="130"/>
         <DataGridTextColumn Header="For sale" Binding="{Binding Quantity, StringFormat=N0}" SortMemberPath="Quantity" Width="90"/>
         <DataGridTextColumn Header="In depot" Binding="{Binding DepotQuantityDisplay}" SortMemberPath="DepotQuantity" Width="100"/>
+        <DataGridTextColumn Header="Collection" Binding="{Binding CollectionDisplay}" Width="1.5*" MinWidth="140"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="NoWrap"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/><Setter Property="ToolTip" Value="{Binding CollectionDisplay}"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn>
        </DataGrid.Columns>
       </DataGrid>
       <TextBlock x:Name="BazaarEmpty" Text="Open Bazaar Search and Collection Depot in EverQuest." Style="{StaticResource Hint}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="20" IsHitTestVisible="False"/>

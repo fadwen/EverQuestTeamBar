@@ -84,15 +84,20 @@ internal sealed partial class SpellOverlayWindow
             content.UpdateLayout();
             check(display.clickRows.Select(r => r.Border.TranslatePoint(new(), content).Y).Distinct().Count() == 1 &&
                 display.clickRows.All(r => r.Border.ActualWidth > 0), "Seven icon-only spells fit on one wide row.");
-            var bitmap = new M.Imaging.RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth),
-                (int)Math.Ceiling(content.ActualHeight), 96, 96, M.PixelFormats.Pbgra32);
-            bitmap.Render(content);
-            var encoder = new M.Imaging.PngBitmapEncoder();
-            encoder.Frames.Add(M.Imaging.BitmapFrame.Create(bitmap));
-            using var stream = File.Create(path);
-            encoder.Save(stream);
+            SavePreview(content, path);
         }
         finally { display.Close(); }
+    }
+
+    private static void SavePreview(W.FrameworkElement content, string path)
+    {
+        var bitmap = new M.Imaging.RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth),
+            (int)Math.Ceiling(content.ActualHeight), 96, 96, M.PixelFormats.Pbgra32);
+        bitmap.Render(content);
+        var encoder = new M.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(M.Imaging.BitmapFrame.Create(bitmap));
+        using var stream = new FileStream(path, FileMode.CreateNew);
+        encoder.Save(stream);
     }
 
     private static void TestIconOnlyGroups(Action<bool, string> check)

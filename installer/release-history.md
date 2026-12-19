@@ -1,5 +1,11 @@
 # Team Bar release history
 
+## 0.1.0-beta.37
+
+- Missing spells now turn gray and show a countdown when a known cooldown is visible. They return to red if the effect is still missing when the timer ends.
+- Filter Bazaar listings by collectibles your character still needs. Run /outputfile achievements in EQ to refresh progress. Thanks to @fadwen for the collection filter in PR #18.
+- Watched spells now recognize Azia, Beza and Caza as equivalent ranks when EQ spell data confirms the match. Thanks to @fadwen for PR #19.
+
 ## 0.1.0-beta.36
 
 - Action Buttons and Action Docks replace Hot Keys and Spell Overlays. Team Bar backs up your existing overlay file and carries your settings forward.

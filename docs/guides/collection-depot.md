@@ -19,6 +19,14 @@ Each loaded listing shows its trader, **Price each** in platinum, **For sale** q
 
 **0** means the verified complete depot contains no copies. **—** means its quantity is unknown: keep the depot open and reading active, and wait for a successful refresh. Only results currently loaded in the game's Bazaar search are compared. Search and buy in EverQuest; Team Bar only reads the listings and does not upload them.
 
+## Show only collection items you still need
+
+1. In EverQuest, run `/outputfile achievements` on the character who will collect. It saves `Character_server-Achievements.txt` in the EverQuest folder.
+2. Search the Bazaar on that character. The depot does not need to be open.
+3. In **Data Collection → Bazaar**, choose **Show → Items missing from any collection**, or one expansion such as **Items missing from Favors of Fortune**.
+
+The **Collection** column shows **Missing** with the collection's name, **Collected**, or **—** for items that are not part of a collection. Team Bar reads the selected character's export and checks it again every few seconds; run the command again after collecting items. If the same name has exports from more than one server, click **Choose export…** and pick this character's file. The filter includes the eight-piece Year of Darkpaw collections under **Events → YoDP**. If the export is missing, incomplete, unreadable or lacks the chosen expansion, only the depot stock filter applies. Team Bar retries in the background while the Bazaar tab is open and reading is enabled.
+
 ## Import on the DKP website
 
 Open **Collection Sharing → My Contributions → Collection Depot** and select the JSON file. Choose an existing depot to update, or name a new one. Use one label per game account and server, such as **Main account**; use that same depot when exporting through another character on the account.

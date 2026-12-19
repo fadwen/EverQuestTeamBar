@@ -49,6 +49,7 @@ internal static class Program
             if (args.Length == 2 && args[0] == "--collection-depot-decoder-test") { CollectorFormat.WriteNew(args[1], CollectionDepotDecoderTests.Run()); return 0; }
             if (args.Length == 3 && args[0] == "--collection-depot-resolver-test") { CollectorFormat.WriteNew(args[2], CollectionDepotDecoderTests.RunResolver(args[1])); return 0; }
             if (args.Length == 2 && args[0] == "--bazaar-compare-test") { TeamBar.BazaarDepotComparisonTests.Run(args[1]); return 0; }
+            if (args.Length == 2 && args[0] == "--collection-progress-test") { TeamBar.CollectionProgressTests.Run(args[1]); return 0; }
             if (args.Length == 2 && args[0] == "--bazaar-decoder-test") { CollectorFormat.WriteNew(args[1], BazaarDecoderTests.Run()); return 0; }
             if (args.Length == 3 && args[0] == "--bazaar-resolver-test") { CollectorFormat.WriteNew(args[2], BazaarDecoderTests.RunResolver(args[1])); return 0; }
             if (args.Length == 2 && args[0] == "--action-sequence-model-test") { ActionSequenceModelTests.Run(args[1]); return 0; }

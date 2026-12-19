@@ -9,6 +9,8 @@ An action dock holds saved character columns and shared button groups. Each colu
 5. Memorized spells and AAs start with automatic shortcut detection. Check the active hotbar page in EQ. Use **Record** for a manual shortcut or social. **Clear** makes a button display only. A short click sends once. Hold to repeat, then click again to stop. Set **Repeat every** to a range of 1–600 seconds or use equal values for a fixed delay.
 6. Choose **+ New dock**, then **+ Add column**. Give the dock a name and choose its placement. Use **Team strip & side groups** to put shared button groups above, below or beside the columns.
 
+When a watched effect is missing and **Show cooldown when available** is enabled, a known running timer turns the button gray. List and Compact show **On cooldown** with the remaining time. Narrow Compact buttons shorten the label to **CD**. Icon view shows a gray frame and a short countdown. Hover over the icon for the full time. If the effect is still missing after the cooldown, the button turns red again. Active effects keep their duration.
+
 Clicks and holds on a spell or AA are ignored while its cooldown is known to be running, even when you hide the timer. A repeat skips those cycles and keeps its usual interval. You can still click to stop it. **Unknown** means Team Bar cannot verify the timer, so the timer alone will not block a configured shortcut.
 
 ## Reuse an action
@@ -43,7 +45,7 @@ Select a spell in **Dock preview** and choose its view below the preview. The pr
 
 - **Spell list** uses the full width of the column.
 - **Compact** fits three spells per row. The alias or spell name appears beside the icon, below any timer or status. Long labels end in an ellipsis. The green ready check stays in the upper-right corner of the icon. To hide the label for just that placement, open **Action settings** and clear **Show spell name or alias** below **Spell alias**. The full name or alias is still available on hover.
-- **Icon only** packs consecutive icons into as many rows as needed to fit the column. A green frame means the spell is active, red means it is missing, and a plain frame means its status is unconfirmed. A grouped spell turns green only when every required effect is active. With **Show if missing** off, a partially hidden group keeps a plain frame and counts the hidden parts in its summary.
+- **Icon only** packs consecutive icons into as many rows as needed to fit the column. Green means active, red means missing, and gray with a countdown means missing and on cooldown. A plain frame means the effect is unconfirmed. A grouped spell turns green only when every required effect is active. With **Show if missing** off, a partially hidden group keeps a plain frame and counts the hidden parts in its summary.
 
 Hover over a spell to see its name and shortcut. **Icon only** adds a second line with the remaining time or status, such as **Caster unknown** or **1 of 2 active**. A thicker accent frame marks a repeat. In pencil mode, clicking a watched spell opens its settings.
 
