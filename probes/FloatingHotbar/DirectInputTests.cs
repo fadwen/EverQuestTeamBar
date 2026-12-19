@@ -88,13 +88,13 @@ internal static class DirectInputTests
         }
         if (repeatsOnly)
         {
-            foreach (string scenario in new[] { "gesture", "held-cancel", "stop-in-flight", "configuration", "target-change", "target-unavailable", "source-change",
+            foreach (string scenario in new[] { "gesture", "held-cancel", "stop-in-flight", "configuration", "target-change", "target-unavailable", "target-wait", "source-change",
                 "manual-pause", "manual-in-flight", "manual-stop", "manual-target-change", "manual-cancel", "source-pending", "source-read-error",
                 "delivery-partial", "delivery-modifier", "delivery-stop", "delivery-exhausted", "delivery-target", "delivery-manual", "target-read-count" })
                 RunCase("repeat-" + scenario, workspace => workspace.RepeatSelfTest(scenario));
             journal.Dispose();
             var fixtureTiming = VerifyRepeatDiagnostics(output + ".runtime.jsonl");
-            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 21,
+            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 22,
                 tests = "hold activation before release, no release replay, fresh intervals, manual other-character input during repeats, serialized releases, independent target guards, bounded stop reasons, stop and cancellation cleanup", fixtureTiming });
             return;
         }
@@ -110,13 +110,15 @@ internal static class DirectInputTests
             RunCase("sequence-" + scenario, workspace => workspace.SequenceSelfTest(scenario));
         foreach (string scenario in new[] { "select", "targeted", "timeout", "changed", "missing" })
             RunCase("member-" + scenario, workspace => workspace.MemberSequenceTest(scenario));
+        foreach (string scenario in new[] { "first", "later" })
+            RunCase("member-repeat-" + scenario, workspace => workspace.MemberRepeatTest(scenario));
         foreach (string scenario in new[] { "timing", "pause-cancel", "wrong-target", "target-change", "target-death" })
             RunCase("timed-sequence-" + scenario, workspace => workspace.TimedSequenceSelfTest(scenario));
         foreach (string scenario in new[] { "ack-before-release", "release-before-ack", "missing-release", "duplicate-release-in-pause", "read-before-release" })
             RunCase("timed-cancellation-" + scenario, workspace => workspace.TimedCancellationSelfTest(scenario));
         if (sequencesOnly)
         {
-            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 24,
+            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 26,
                 tests = "ordered delivery, pause deadlines, independent target gating, target change/death, cancellation reply ordering, missing releases, stale target reads and no automatic replay" });
             return;
         }
@@ -151,14 +153,24 @@ internal static class DirectInputTests
             .Select(e => e.GetProperty("data").GetProperty("reasonCode").GetString()).ToHashSet();
         StandaloneTests.Check(new[] { "user_stop", "configuration_changed", "settings_changed", "settings_unavailable", "delivery_unavailable" }.All(cancelled.Contains),
             "Repeat cancellation distinguishes user clicks, changed settings, unreadable settings and exhausted delivery retries.");
-        int sinceLastScenario = 0;
+        int sinceLastScenario = 0, waits = 0;
+        List<int[]> sent = [];
         foreach (var entry in events)
         {
             if (entry.GetProperty("kind").GetString() == "sequence_recipient_stopped") sinceLastScenario++;
+            if (entry.GetProperty("kind").GetString() == "sequence_recipient_waiting") waits++;
+            if (entry.GetProperty("kind").GetString() == "sequence_step")
+                sent.Add(entry.GetProperty("data").GetProperty("targets").EnumerateArray().Select(t => t.GetProperty("ProcessId").GetInt32()).ToArray());
             if (entry.GetProperty("kind").GetString() != "repeat_test_pass") continue;
             if (entry.GetProperty("data").GetProperty("scenario").GetString() is "target-change" or "target-unavailable")
                 StandaloneTests.Check(sinceLastScenario == 1, "A stopped recipient must log its target rejection once, not once per poll.");
-            sinceLastScenario = 0;
+            if (entry.GetProperty("data").GetProperty("scenario").GetString() == "target-wait")
+            {
+                StandaloneTests.Check(sent.Select(s => s.Length).SequenceEqual([2, 1, 2, 2, 2]) && sent[1][0] != Environment.ProcessId,
+                    "Keys must never reach the recipient whose target died, and must reach both once their targets return.");
+                StandaloneTests.Check(waits == 8, "A waiting recipient must log each wait once, not once per poll.");
+            }
+            sinceLastScenario = waits = 0; sent.Clear();
         }
         return events.Where(e => e.GetProperty("kind").GetString() is "input_fixture_timing" or "input_fixture_read_count")
             .Select(e => e.GetProperty("data")).ToArray();

@@ -301,7 +301,7 @@ internal partial class OverlayButtonEditor : W.Window
             ToolTip = "Requires Enable Spell Bar Data. Cancels remaining keypresses for this recipient; a spell already casting continues."
         };
         NameControl(stopOnTargetChange, "Stop when target changes or dies"); targetOptions.Children.Add(stopOnTargetChange);
-        targetOptions.Children.Add(new C.TextBlock { Text = "Uses each recipient's own target. Nonmatching targets are skipped. Stop cancels that recipient's remaining keypresses if its target changes, is lost or dies.",
+        targetOptions.Children.Add(new C.TextBlock { Text = "Uses each recipient's own target. Nonmatching targets are skipped. Stop cancels that recipient's remaining keypresses if its target changes, is lost or dies. When off, a repeat waits for the next matching target.",
             TextWrapping = W.TextWrapping.Wrap, FontSize = 11, Margin = new(0, 5, 0, 0) });
         void UpdateTargetOptions() => targetOptions.Visibility = targetRequirement.SelectedIndex > 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
         targetRequirement.SelectionChanged += (_, _) => UpdateTargetOptions();

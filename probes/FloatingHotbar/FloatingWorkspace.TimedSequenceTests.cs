@@ -32,6 +32,55 @@ internal sealed partial class FloatingWorkspace
         Close();
     }
 
+    internal void MemberRepeatTest(string scenario)
+    {
+        static void Check(bool ok, string message) => StandaloneTests.Check(ok, message);
+        using var permissions = TeamBar.GameDataAccess.FixtureScope(true);
+        Start(); EditionWait(() => Ready);
+        timer.Stop(); placementTimer.Stop(); deliveryTimer.Stop();
+        long now = 20000; TapClock = () => now; ChooseRepeatDelay = _ => 1000;
+        var key = surfaces[0].Taps[0][0] with { TargetRequirement = TargetRequirement.Beneficial };
+        var select = key with { TargetMember = "Oak", Key = "Target Oak", Scan = 0, PauseAfterMilliseconds = 500 };
+        ObservedTarget? oak = new(2, "Oak", 130, 0, "Player"), target = scenario == "first" ? null : oak;
+        TeamBar.GroupSnapshot group = new(new(5,"forest","Forest"),new("Runa",1),[new("Other",3),new("Oak",2)],null);
+        ReadActionGroup = _ => group with { Target = target };
+        ReadPartyKey = (_,slot) => slot == 2 ? "F3" : throw new InvalidDataException("Wrong slot");
+        ReadActionTarget = (client, _) => new(1, Guid.NewGuid(), DateTimeOffset.UtcNow, client.ClientChannel, client.BuildSha256,
+            "fixture", "selected-target", client.ProcessId, client.StartedUtcTicks, client.Character.Name, client.Character.Class,
+            new(5, "forest", "Forest"), target, "fixture");
+        const string repeating = "Repeating · click the button to stop", waiting = "Repeating · waiting for a matching target";
+        void Step(int elapsed) { now += elapsed; CheckDelivery(); EditionWait(() => !sequenceReadPending && !tapInFlight); }
+        busy = true; BeginTapSequence(scenario == "first" ? [select, key] : [key, select, key], actionKey: "member", repeat: true);
+        Step(0);
+        if (scenario == "first")
+        {
+            Check(sequence == 1, "The repeat starts by selecting the named member.");
+            target = oak; Step(100); Step(500);
+            Check(sequence == 2, "The key follows the confirmed member.");
+            target = null; Step(100);
+            Check(sequence == 2 && status == repeating, "A repeat that starts by selecting a member never waits for a target.");
+            Step(900);
+            Check(sequence == 3 && repeatingActionKey == "member", "The next cycle selects the member again after its target is lost.");
+            target = oak; Step(100);
+            Check(sequence == 3 && status == repeating, "Confirming the member ends the wait before the next key is due.");
+            Step(500);
+            Check(sequence == 4 && repeatingActionKey == "member", "The key is sent again after the member is confirmed.");
+        }
+        else
+        {
+            Step(100); Step(500);
+            Check(sequence == 2, "A member that is already targeted needs no selection key.");
+            target = null; for (int i = 0; i < 3; i++) Step(1000);
+            Check(sequence == 2 && repeatingActionKey == "member" && status == waiting,
+                "A later member selection is skipped with its cycle, and the repeat stays on.");
+            target = oak; Step(1000); Step(100); Step(500);
+            Check(sequence == 4 && repeatingActionKey == "member", "The whole sequence resumes once a target matches.");
+        }
+        Check(!Failed, "Member repeats cannot fail the sender.");
+        StopRepeating("member"); EditionWait(() => !busy && !cancelInFlight);
+        Write("member_repeat_test_pass", new { scenario, gameInput = false }); Close();
+    }
+
     internal void TimedSequenceSelfTest(string scenario)
     {
         static void Check(bool ok, string message) => StandaloneTests.Check(ok, message);

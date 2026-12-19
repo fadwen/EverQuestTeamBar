@@ -11,6 +11,8 @@ internal sealed partial class FloatingWorkspace
         internal readonly Dictionary<int, TargetCapture> Targets = [];
         internal readonly Dictionary<int, TeamBar.MemberTarget> Selecting = [];
         internal readonly Dictionary<int, TeamBar.MemberTarget> Confirmed = [];
+        // Recipients without a usable target, with their unusable readings in a row.
+        internal readonly Dictionary<int, int> Waiting = [];
         internal int DeliveryRetries;
     }
     private readonly List<SequenceRun> sequenceRuns = [];
@@ -75,6 +77,10 @@ internal sealed partial class FloatingWorkspace
         Invalidate();
     }
 
+    private string RepeatStatus => repeatRun is { Waiting.Count: > 0 } run
+        && run.Plan.ActiveRecipients.All(t => run.Waiting.ContainsKey(t.ProcessId) && !run.Plan.Selecting(t.ProcessId))
+        ? "Repeating · waiting for a matching target" : "Repeating · click the button to stop";
+    private string SequenceStatus => repeatingActionKey is not null ? RepeatStatus : "Sequence paused…";
     private static string ActionKey(Surface surface, int action) => surface.Condition is not null || surface.Group is not null
         ? RepeatActionKeys.Saved(surface.Actions[action].Id) : RepeatActionKeys.Team(surface.Actions[action].Id);
     private bool IsRepeating(Surface surface, int action) => repeatingActionKey == ActionKey(surface, action);
@@ -162,6 +168,15 @@ internal sealed partial class FloatingWorkspace
                         : reading.Capture is null ? ActionTargetFailure.ReadFailed
                         : ActionSequenceTargetGuard.Failure(reading.Client, reading.Action, reading.Capture,
                             reading.Run.Targets.GetValueOrDefault(reading.Action.ProcessId), now);
+                    int failedReads = ActionSequenceTargetGuard.Unreadable(failure) ? reading.Run.Waiting.GetValueOrDefault(reading.Action.ProcessId) + 1 : 0;
+                    if (reading.Run == repeatRun && ActionSequenceTargetGuard.CanWait(reading.Action, failure, failedReads))
+                    {
+                        if (!reading.Run.Waiting.ContainsKey(reading.Action.ProcessId))
+                            Write("sequence_recipient_waiting", new { reading.Action.ProcessId, reasonCode = failure.ToString() });
+                        reading.Run.Waiting[reading.Action.ProcessId] = failedReads;
+                        continue;
+                    }
+                    reading.Run.Waiting.Remove(reading.Action.ProcessId);
                     if (failure != ActionTargetFailure.None)
                     {
                         reading.Run.Plan.Stop(reading.Action.ProcessId, TapClock()); sequenceRecipientsSkipped = true;
@@ -195,7 +210,7 @@ internal sealed partial class FloatingWorkspace
             // Paused runs keep their own deadlines and target baseline.
             var ready = runs.Where(sequenceRuns.Contains).Where(r => r.Plan.NextReadyAt <= TapClock())
                 .OrderBy(r => r == repeatRun ? 1 : 0).FirstOrDefault();
-            if (ready is null) { status = repeatingActionKey is not null ? "Repeating · click the button to stop" : "Sequence paused…"; return; }
+            if (ready is null) { status = SequenceStatus; return; }
             if (ready.SourceValid is not null && !ready.SourceValid())
             {
                 if (ready.GroupCompletion is { } completion)
@@ -210,6 +225,10 @@ internal sealed partial class FloatingWorkspace
             activeRun = ready; pendingSpellTap = ready.SpellRequest;
             var plan = ready.Plan;
             long due = TapClock();
+            // A due group-member selection replaces the current target, so it never waits for one.
+            foreach (RoutedTap tap in plan.Due(due).Where(t => t.TargetMember is null && ready.Waiting.ContainsKey(t.ProcessId)).ToArray())
+                plan.SkipCycle(tap.ProcessId, due);
+            if (plan.NextReadyAt > due) { status = SequenceStatus; return; }
             if (ready.Confirmed.Count > 0)
                 foreach (var tap in plan.Due(due))
                     if (plan.StartingCycle(tap.ProcessId)) ready.Confirmed.Remove(tap.ProcessId);
@@ -248,7 +267,7 @@ internal sealed partial class FloatingWorkspace
             var batch = plan.TakeReady(due, selections);
             if (batch.Any(t => t.Scan <= 0 || t.TargetMember is not null || t.GroupAction is not null))
                 throw new InvalidOperationException("Unresolved action cannot be sent.");
-            if (batch.Length == 0) { status = repeatingActionKey is not null ? "Repeating · click the button to stop" : "Sequence paused…"; return; }
+            if (batch.Length == 0) { status = SequenceStatus; return; }
             pendingSince = TapClock();
             tapInFlight = true;
             if (ready.SpellChannel) backend!.SpellTap(++sequence, batch.Single());

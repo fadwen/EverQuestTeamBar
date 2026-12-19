@@ -1,5 +1,9 @@
 # Team Bar release history
 
+## 0.1.0-beta.38
+
+- A repeating button no longer ends when its target dies or is cleared, unless Stop when target changes or dies is checked. With Cast on set to NPCs or players, each character skips its keypresses until it has a matching target again, then continues with the next cycle. A button that starts with Target group member keeps running without a target. Click the button again to stop the repeat.
+
 ## 0.1.0-beta.37
 
 - Missing spells now turn gray and show a countdown when a known cooldown is visible. They return to red if the effect is still missing when the timer ends.

@@ -52,7 +52,7 @@ internal sealed partial class FloatingWorkspace
             {
                 run.Selecting.Remove(pid);
                 run.Confirmed[pid] = result.Expected!;
-                run.Targets.Remove(pid);
+                run.Targets.Remove(pid); run.Waiting.Remove(pid);
             }
             run.Plan.ObserveSelection(pid, now, result.Confirmed);
         }

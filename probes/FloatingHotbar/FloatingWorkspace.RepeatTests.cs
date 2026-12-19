@@ -98,6 +98,38 @@ internal sealed partial class FloatingWorkspace
                 "The final repeat status retains the specific target-change or reader-failure explanation.");
             unavailable = false; now += 10000; CheckDelivery(); Check(sequence == 2, "Recovered target data does not restart a stopped repeat.");
         }
+        else if (scenario == "target-wait")
+        {
+            var npc = new ObservedTarget(12, "Target", 130, 1, "NPC") { IsPlayerPet = false };
+            var corpse = npc with { RawType = 2, Type = "Corpse" };
+            var targets = current.ToDictionary(c => c.ProcessId, _ => (ObservedTarget?)npc);
+            bool unavailable = false; var age = TimeSpan.Zero;
+            ReadActionTarget = (client, _) => unavailable ? throw new InvalidDataException("Fixture unavailable")
+                : new TargetCapture(1, Guid.NewGuid(), DateTimeOffset.UtcNow - age, client.ClientChannel, client.BuildSha256,
+                    "fixture", "selected-target", client.ProcessId, client.StartedUtcTicks, client.Character.Name, client.Character.Class,
+                    new(1, "fixture", "Fixture"), targets[client.ProcessId], "fixture");
+            var peer = surface.Taps[1][0];
+            surface.Taps[0] = new[] { first, peer }.Select(t => t with { RepeatInterval = new(1000, 1000), TargetRequirement = TargetRequirement.Detrimental }).ToArray();
+            void Cycle() { now += 1000; CheckDelivery(); EditionWait(() => !tapInFlight && !sequenceReadPending); }
+            Click(600); EditionWait(() => sequence == 1 && !tapInFlight && !sequenceReadPending);
+            targets[first.ProcessId] = corpse; Cycle();
+            Check(sequence == 2 && repeatingActionKey == key && status != "Repeating · waiting for a matching target",
+                "A kill cannot stop the recipient's peer.");
+            targets[peer.ProcessId] = null; Cycle(); Cycle();
+            Check(sequence == 2 && busy && repeatingActionKey == key && status == "Repeating · waiting for a matching target",
+                "A repeat without any matching target sends nothing and stays on.");
+            targets[first.ProcessId] = targets[peer.ProcessId] = npc with { SpawnId = 13 }; Cycle();
+            Check(sequence == 3 && repeatingActionKey == key, "The next living NPC resumes the repeat.");
+            unavailable = true; Cycle(); unavailable = false; Cycle();
+            Check(sequence == 4 && repeatingActionKey == key, "One failed reading skips a cycle without ending the repeat.");
+            age = TimeSpan.FromSeconds(2); Cycle(); age = TimeSpan.Zero; Cycle();
+            Check(sequence == 5 && repeatingActionKey == key, "One stale reading skips a cycle without ending the repeat.");
+            unavailable = true;
+            for (int i = 0; i < 10; i++) { now += 100; CheckDelivery(); EditionWait(() => !sequenceReadPending); }
+            Check(sequence == 5 && repeatingActionKey == key, "Brief reader trouble cannot end the repeat.");
+            now += 100; CheckDelivery(); EditionWait(() => !busy);
+            Check(sequence == 5 && status == "Repeat stopped · target reading failed", "A reader that stays broken ends the repeat with its reason.");
+        }
         else if (scenario.StartsWith("manual-", StringComparison.Ordinal))
         {
             var client = current[0];

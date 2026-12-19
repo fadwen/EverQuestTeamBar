@@ -72,6 +72,13 @@ internal static class ActionSequenceRuntimeTests
             "Target-change diagnostics remain distinct from unavailable or mismatched target types.");
         Check(Failure(capture) == ActionTargetFailure.None && Failure(player, friendly) == ActionTargetFailure.None,
             "Successful target checks produce no stop reason.");
+        var waiting = harmful with { StopOnTargetChange = false };
+        ActionTargetFailure[] waits = [ActionTargetFailure.NoTarget, ActionTargetFailure.TargetNotLiving, ActionTargetFailure.InvalidTarget,
+            ActionTargetFailure.PetOwnershipUnknown, ActionTargetFailure.TargetTypeMismatch, ActionTargetFailure.ReadFailed, ActionTargetFailure.SnapshotFuture, ActionTargetFailure.SnapshotStale];
+        Check(Enum.GetValues<ActionTargetFailure>().All(f => ActionSequenceTargetGuard.CanWait(waiting, f, 1) == waits.Contains(f)
+            && !ActionSequenceTargetGuard.CanWait(harmful, f, 1)), "Only a missing or unsuitable target or an unusable reading can be waited out, and never with stop-on-change.");
+        Check(waits.All(f => ActionSequenceTargetGuard.CanWait(waiting, f, 10) && ActionSequenceTargetGuard.CanWait(waiting, f, 11) != ActionSequenceTargetGuard.Unreadable(f)),
+            "A reader that stays broken still stops the repeat, but a missing target never does.");
         ActionTargetReaderTests.Run(Check);
         Task.Run(() => GroupCommandTests.Run(Check)).GetAwaiter().GetResult();
         CollectorFormat.WriteNew(output, new { passed = true, checks, gameInput = false, processMemoryRead = false });
