@@ -14,26 +14,15 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
 
     internal static bool IsTopmost(nint window) => (GetWindowLongPtrW(window, -20).ToInt64() & 8) != 0;
     internal static Func<nint> ActiveWindow = Native.GetForegroundWindow;
-    // WPF changes Topmost without SWP_NOOWNERZORDER, which lifts every native window the
-    // dock owns back above the active app. Change every flag first, then order them all.
+    // WPF changes Topmost without SWP_NOOWNERZORDER, which moves every native window the
+    // dock owns and can drop the lock below its dock. Read the order first, then restore it.
     internal static void SetOverlayBand(bool pinned, params System.Windows.Window?[] windows)
     {
-        foreach (var window in windows) if (window is not null) window.Topmost = pinned;
         var roots = windows.OfType<System.Windows.Window>().Select(w => OverlayRoot(new System.Windows.Interop.WindowInteropHelper(w).Handle)).ToHashSet();
         var family = Enumerable.Reverse(WindowOrder()).Where(w => GameViewWindows.SameOwner(w, Environment.ProcessId) &&
             OverlayRoot(w) is var root && root != 0 && roots.Contains(root)).ToArray();
-        foreach (var handle in family) if (!pinned || !IsTopmost(handle)) SetBand(handle, pinned);
-        // Pinning a badge after the lock raises the dock between them. Put only an
-        // inverted window back directly above its owner, owners first.
-        foreach (var handle in family.OrderBy(OwnerDepth))
-            if (GetWindow(handle, 4) is var owner && family.Contains(owner) && Above(WindowOrder(), owner, handle))
-                OrderAfter(handle, GetWindow(owner, 3) is var previous && previous != 0 && IsTopmost(previous) == pinned ? previous : pinned ? -1 : 0);
-    }
-    private static int OwnerDepth(nint window)
-    {
-        int depth = 0;
-        while ((window = GetWindow(window, 4)) != 0) depth++;
-        return depth;
+        foreach (var window in windows) if (window is not null) window.Topmost = pinned;
+        foreach (var handle in family) SetBand(handle, pinned);
     }
 
     // GA_ROOTOWNER stops at owned WPF windows, and a dock without a taskbar button
