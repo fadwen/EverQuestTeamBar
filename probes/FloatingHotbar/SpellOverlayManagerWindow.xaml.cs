@@ -238,7 +238,6 @@ public partial class SpellOverlayManagerWindow : W.Window
     private void Watch_Changed(object sender, C.SelectionChangedEventArgs e)
     {
         if (!initialized || refreshingRules) return;
-        ChooseSpellKey.IsOpen = false;
         LoadRule();
         if (!loading && CurrentRuleIndex >= 0)
         {
@@ -248,10 +247,14 @@ public partial class SpellOverlayManagerWindow : W.Window
             ShowConfigure();
         }
     }
+    private (string?, int, SpellTargetKind)? keyChoiceRule;
     private void LoadRule(bool preserveRepeatInput = false)
     {
         bool previous = loading; loading = true;
         var rule = (WatchList.SelectedItem as SpellWatchChoice)?.Rule;
+        // Never carry an unused choice to another spell, even when the editor moves itself.
+        (string?, int, SpellTargetKind)? keyRule = rule is null ? null : (selected?.Id, rule.SpellId, rule.Target);
+        if (keyRule != keyChoiceRule) { ChooseSpellKey.IsOpen = false; keyChoiceRule = keyRule; }
         SelectedSpellName.Text = rule?.Name ?? "Select a spell";
         SelectedSpellHint.Text = rule is null ? "Choose a spell or AA, or click a sequence to open its editor."
             : $"{selected?.CharacterPersona} · {((WatchList.SelectedItem as SpellWatchChoice)?.Section)} section"

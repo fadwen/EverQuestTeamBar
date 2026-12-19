@@ -54,6 +54,19 @@ public partial class SpellOverlayManagerWindow
             RemoveSpell_Click(new C.Button { Tag = Choice(200, "Player") }, new(C.Button.ClickEvent));
             check(selected.Spells.Select(s => s.SpellId).SequenceEqual(new[] { 300, 100, 400 }) && CurrentRuleIndex == 0,
                 "inline X removes its own unselected row and keeps the selected rule");
+            void Abandon() { ChooseSpellKey.IsOpen = true; ChooseSpellKey.Key.SelectedItem = "End"; }
+            Abandon(); var keys = selected.Spells.Where(s => s.SpellId != 300).Select(s => s.ClickKey).ToArray();
+            RemoveSpell_Click(new C.Button { Tag = Choice(300) }, new(C.Button.ClickEvent));
+            check(!ChooseSpellKey.IsOpen && selected.Spells.Select(s => s.ClickKey).SequenceEqual(keys), "Removing the selected spell closes Choose a key.");
+            Replace(fixture); LoadEditor();
+            WatchList.SelectedItem = Choice(100); Abandon();
+            PreviewPlayer.IsChecked = true;
+            check(!ChooseSpellKey.IsOpen && (WatchList.SelectedItem as SpellWatchChoice)?.Section == "Player", "Switching the preview to Player closes Choose a key.");
+            PreviewNpc.IsChecked = true; WatchList.SelectedItem = Choice(100);
+            var column = selected; var other = fixture with { Id = fixture.Id + "-other", Spells = [new SpellWatch(500, "Other column", ClickKey: "Alt+1")] };
+            definitions.Add(other); Abandon(); OverlayList.SelectedItem = other;
+            check(!ChooseSpellKey.IsOpen && selected?.Spells[0].ClickKey == "Alt+1", "Switching columns closes Choose a key.");
+            OverlayList.SelectedItem = column; definitions.Remove(other);
             Replace(fixture); LoadEditor();
             var always = npc1 with { Target = SpellTargetKind.Cooldown, ShowCooldown = false };
             var ability = npc2 with { Target = SpellTargetKind.AlternateAbility };
