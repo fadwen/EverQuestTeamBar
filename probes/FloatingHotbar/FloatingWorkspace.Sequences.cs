@@ -11,7 +11,7 @@ internal sealed partial class FloatingWorkspace
         internal readonly Dictionary<int, TargetCapture> Targets = [];
         internal readonly Dictionary<int, TeamBar.MemberTarget> Selecting = [];
         internal readonly Dictionary<int, TeamBar.MemberTarget> Confirmed = [];
-        // Recipients without a usable target, with their failed readings in a row.
+        // Recipients without a usable target, with their unusable readings in a row.
         internal readonly Dictionary<int, int> Waiting = [];
         internal int DeliveryRetries;
     }
@@ -77,7 +77,8 @@ internal sealed partial class FloatingWorkspace
         Invalidate();
     }
 
-    private string RepeatStatus => repeatRun is { Waiting.Count: > 0 } run && run.Plan.ActiveRecipients.All(t => run.Waiting.ContainsKey(t.ProcessId))
+    private string RepeatStatus => repeatRun is { Waiting.Count: > 0 } run
+        && run.Plan.ActiveRecipients.All(t => run.Waiting.ContainsKey(t.ProcessId) && !run.Plan.Selecting(t.ProcessId))
         ? "Repeating · waiting for a matching target" : "Repeating · click the button to stop";
     private string SequenceStatus => repeatingActionKey is not null ? RepeatStatus : "Sequence paused…";
     private static string ActionKey(Surface surface, int action) => surface.Condition is not null || surface.Group is not null
@@ -167,7 +168,7 @@ internal sealed partial class FloatingWorkspace
                         : reading.Capture is null ? ActionTargetFailure.ReadFailed
                         : ActionSequenceTargetGuard.Failure(reading.Client, reading.Action, reading.Capture,
                             reading.Run.Targets.GetValueOrDefault(reading.Action.ProcessId), now);
-                    int failedReads = failure == ActionTargetFailure.ReadFailed ? reading.Run.Waiting.GetValueOrDefault(reading.Action.ProcessId) + 1 : 0;
+                    int failedReads = ActionSequenceTargetGuard.Unreadable(failure) ? reading.Run.Waiting.GetValueOrDefault(reading.Action.ProcessId) + 1 : 0;
                     if (reading.Run == repeatRun && ActionSequenceTargetGuard.CanWait(reading.Action, failure, failedReads))
                     {
                         if (!reading.Run.Waiting.ContainsKey(reading.Action.ProcessId))
@@ -224,7 +225,7 @@ internal sealed partial class FloatingWorkspace
             activeRun = ready; pendingSpellTap = ready.SpellRequest;
             var plan = ready.Plan;
             long due = TapClock();
-            // Selecting a group member replaces the current target, so it never waits for one.
+            // A due group-member selection replaces the current target, so it never waits for one.
             foreach (RoutedTap tap in plan.Due(due).Where(t => t.TargetMember is null && ready.Waiting.ContainsKey(t.ProcessId)).ToArray())
                 plan.SkipCycle(tap.ProcessId, due);
             if (plan.NextReadyAt > due) { status = SequenceStatus; return; }
