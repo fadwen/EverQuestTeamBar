@@ -20,9 +20,20 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
     {
         foreach (var window in windows) if (window is not null) window.Topmost = pinned;
         var roots = windows.OfType<System.Windows.Window>().Select(w => OverlayRoot(new System.Windows.Interop.WindowInteropHelper(w).Handle)).ToHashSet();
-        foreach (var handle in Enumerable.Reverse(WindowOrder()).Where(w => GameViewWindows.SameOwner(w, Environment.ProcessId) &&
-            OverlayRoot(w) is var root && root != 0 && roots.Contains(root)))
-            if (!pinned || !IsTopmost(handle)) SetBand(handle, pinned);
+        var family = Enumerable.Reverse(WindowOrder()).Where(w => GameViewWindows.SameOwner(w, Environment.ProcessId) &&
+            OverlayRoot(w) is var root && root != 0 && roots.Contains(root)).ToArray();
+        foreach (var handle in family) if (!pinned || !IsTopmost(handle)) SetBand(handle, pinned);
+        // Pinning a badge after the lock raises the dock between them. Put only an
+        // inverted window back directly above its owner, owners first.
+        foreach (var handle in family.OrderBy(OwnerDepth))
+            if (GetWindow(handle, 4) is var owner && family.Contains(owner) && Above(WindowOrder(), owner, handle))
+                OrderAfter(handle, GetWindow(owner, 3) is var previous && previous != 0 && IsTopmost(previous) == pinned ? previous : pinned ? -1 : 0);
+    }
+    private static int OwnerDepth(nint window)
+    {
+        int depth = 0;
+        while ((window = GetWindow(window, 4)) != 0) depth++;
+        return depth;
     }
 
     // GA_ROOTOWNER stops at owned WPF windows, and a dock without a taskbar button

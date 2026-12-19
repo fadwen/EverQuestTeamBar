@@ -35,15 +35,21 @@ internal static class OverlayStackingTests
             }
             W.Window[] passed = [dock, corner, badge, editor, hosted, hostedLock, slot];
             nint[] family = [.. passed.Select(Handle), Handle(picker), connector.Handle];
-            bool Unpinned() => passed.All(w => !w.Topmost) && family.All(h => !GameViewStacking.IsTopmost(h) && Below(h));
+            bool OwnedAbove() => family.All(h => GetWindow(h, 4) is var owner && (!family.Contains(owner) || Above(h, owner)));
+            bool Above(nint window, nint other)
+            {
+                for (nint above = other; (above = GetWindow(above, 3)) != 0;) if (above == window) return true;
+                return false;
+            }
+            bool Unpinned() => passed.All(w => !w.Topmost) && family.All(h => !GameViewStacking.IsTopmost(h) && Below(h)) && OwnedAbove();
             check(family.All(h => GameViewStacking.OverlayRoot(h) == Handle(dock)) && GameViewStacking.OverlayRoot(Handle(loose)) == 0,
                 "screen layouts treat every window a dock owns, including pickers and raw connector windows, as part of that overlay");
             GameViewStacking.ActiveWindow = () => active.Handle;
             GameViewStacking.SetOverlayBand(false, passed);
             check(Unpinned() && GameViewStacking.IsTopmost(Handle(loose)),
-                "unpinning a dock leaves it and every window it owns below the active app without moving other Team Bar windows");
+                "unpinning a dock leaves it and every window it owns below the active app, each above its owner, without moving other Team Bar windows");
             GameViewStacking.SetOverlayBand(true, passed);
-            check(passed.All(w => w.Topmost) && family.All(GameViewStacking.IsTopmost), "repinning restores the dock and every window it owns");
+            check(passed.All(w => w.Topmost) && family.All(GameViewStacking.IsTopmost) && OwnedAbove(), "repinning restores the dock and every window it owns, each above its owner");
             GameViewStacking.SetOverlayBand(false, dock, badge, hosted, slot);
             GameViewStacking.SetOverlayBand(false, corner, editor);
             GameViewStacking.SetOverlayBand(false, hostedLock);
