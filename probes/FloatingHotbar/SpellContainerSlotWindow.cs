@@ -63,7 +63,7 @@ internal sealed class SpellContainerSlotWindow : W.Window
         if(!IsVisible)
         {
             Show();
-            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(this, false);
+            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(false, this);
         }
         // Placement must not raise this helper above an already open editor.
         SetWindowPos(new WindowInteropHelper(this).Handle,0,bounds.X,bounds.Y,bounds.Width,bounds.Height,0x14);

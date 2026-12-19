@@ -13,20 +13,34 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
     private readonly HashSet<nint> protectedControls = [];
 
     internal static bool IsTopmost(nint window) => (GetWindowLongPtrW(window, -20).ToInt64() & 8) != 0;
-    internal static void SetOverlayBand(System.Windows.Window window, bool pinned)
+    internal static Func<nint> ActiveWindow = Native.GetForegroundWindow;
+    // WPF changes Topmost without SWP_NOOWNERZORDER, which moves every native window the
+    // dock owns and can drop the lock below its dock. Read the order first, then restore it.
+    internal static void SetOverlayBand(bool pinned, params System.Windows.Window?[] windows)
     {
-        window.Topmost = pinned;
-        if (!window.IsVisible) return;
-        nint handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
-        if (!pinned || !IsTopmost(handle)) SetBand(handle, pinned);
+        var roots = windows.OfType<System.Windows.Window>().Select(w => OverlayRoot(new System.Windows.Interop.WindowInteropHelper(w).Handle)).ToHashSet();
+        var family = Enumerable.Reverse(WindowOrder()).Where(w => GameViewWindows.SameOwner(w, Environment.ProcessId) &&
+            OverlayRoot(w) is var root && root != 0 && roots.Contains(root)).ToArray();
+        foreach (var window in windows) if (window is not null) window.Topmost = pinned;
+        foreach (var handle in family) SetBand(handle, pinned);
     }
 
-    private static bool IsFloatingOverlay(nint window)
+    // GA_ROOTOWNER stops at owned WPF windows, and a dock without a taskbar button
+    // has a hidden WPF owner. Follow GW_OWNER and keep the outermost dock or slot.
+    internal static nint OverlayRoot(nint window)
     {
-        if (Control.FromHandle(window) is FloatingWorkspace) return true;
-        nint root = GetAncestor(window, 3);
-        if (root == 0) root = window;
-        return System.Windows.Interop.HwndSource.FromHwnd(root)?.RootVisual is SpellOverlayWindow or SpellContainerSlotWindow;
+        nint root = 0;
+        for (; window != 0; window = GetWindow(window, 4))
+            if (System.Windows.Interop.HwndSource.FromHwnd(window)?.RootVisual is SpellOverlayWindow or SpellContainerSlotWindow) root = window;
+        return root;
+    }
+
+    private static bool IsFloatingOverlay(nint window) => Control.FromHandle(window) is FloatingWorkspace || OverlayRoot(window) != 0;
+
+    private static bool OwnedBy(nint window, nint owner)
+    {
+        for (; window != 0; window = GetWindow(window, 4)) if (window == owner) return true;
+        return false;
     }
 
     internal static void SetBand(nint window, bool pinned, nint? belowWhenPinned = null)
@@ -35,9 +49,8 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
         if (pinned) return;
         // HWND_NOTOPMOST places the game at the very top of the ordinary
         // band. An app just activated by Alt+Tab must stay above that game.
-        var foreground = Native.GetForegroundWindow();
-        if (foreground != 0 && foreground != window && !IsTopmost(foreground) &&
-            GetAncestor(window, 3) != foreground && Above(WindowOrder(), window, foreground))
+        var foreground = ActiveWindow();
+        if (foreground != 0 && !IsTopmost(foreground) && !OwnedBy(window, foreground) && Above(WindowOrder(), window, foreground))
             OrderAfter(window, foreground);
     }
 

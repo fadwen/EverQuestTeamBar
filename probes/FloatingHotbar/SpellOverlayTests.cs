@@ -82,6 +82,7 @@ internal static class SpellOverlayTests
         SpellOverlayButtonEditingTests.Run(Check, output);
         OverlayButtonEditorTests.Run(Check, output);
         SpellOverlayInputPipeTests.Run(Check);
+        OverlayStackingTests.Run(Check);
         SpellOverlayWindow.TestAbilities(Check);
         SpellOverlayWindow.TestMissingCooldowns(Check, output + ".cooldown.png");
         SpellOverlayClickTests.Run(Check, output);
