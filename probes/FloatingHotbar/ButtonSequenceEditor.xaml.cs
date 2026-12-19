@@ -261,9 +261,20 @@ public partial class ButtonSequenceEditor : C.UserControl
                 FinishSequenceChange();
             });
         };
+        view.NewKeyChoice.Chosen += chord =>
+        {
+            CancelRecording?.Invoke();
+            AddRow(target, chord);
+            FinishSequenceChange();
+        };
         view.Record.Click += (_, _) =>
         {
             if (view.Editing is { } row) RecordKey?.Invoke(view.Record, chord => row.Chord = chord);
+        };
+        view.ChooseKey.Chosen += chord =>
+        {
+            CancelRecording?.Invoke();
+            if (view.Editing is { } row) row.Chord = chord;
         };
         view.Remove.Click += (_, _) =>
         {

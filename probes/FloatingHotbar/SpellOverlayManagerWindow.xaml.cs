@@ -77,6 +77,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         SetSettingsTheme(theme);
         PreviewView.ItemsSource = new[] { "Compact", "List", "Icon" };
+        ChooseSpellKey.Chosen += ChooseSpellKey_Chosen;
         TargetChoice.ItemsSource = new[] { "NPC target", "Player target", "NPC or player", AlwaysVisibleSection };
         CasterChoice.ItemsSource = new[] { "My casts", "Anyone’s casts" };
         ClassChoice.ItemsSource = Identity.Classes;
@@ -274,6 +275,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         var clickKey = rule?.ClickKey;
         RecordSpellKey.IsEnabled = rule is not null;
         RecordSpellKey.Content = clickKey ?? "Record";
+        ChooseSpellKey.IsEnabled = rule is not null; ChooseSpellKey.Chord = clickKey;
         AutoSpellKey.IsChecked = rule?.AutoKey == true;
         AutoSpellKey.IsEnabled = rule is not null;
         ClearSpellKey.IsEnabled = rule?.HasAction == true;

@@ -71,6 +71,7 @@ public partial class InlineSequenceRow : C.UserControl
             border.SetResourceReference(StyleProperty, "SequenceStepBorder");
             Steps.Children.Insert(Steps.Children.IndexOf(Add), border);
         }
+        ChooseKey.Opening += () => ChooseKey.Chord = Editing?.Chord;
         Done.Click += (_, _) => CloseDetails();
         Cancel.Click += (_, _) => CloseDetails();
     }
@@ -95,7 +96,7 @@ public partial class InlineSequenceRow : C.UserControl
         Pause.SetBinding(C.TextBox.TextProperty, new Binding(nameof(RuleRow.PauseSeconds))
             { Source = row, Mode = BindingMode.TwoWay, UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged });
         Picker.Visibility = W.Visibility.Collapsed;
-        StepTools.Visibility = StepOptions.Visibility = Details.Visibility = W.Visibility.Visible;
+        StepTools.Visibility = ChooseKey.Visibility = StepOptions.Visibility = Details.Visibility = W.Visibility.Visible;
         Details.BringIntoView();
     }
 
@@ -105,7 +106,7 @@ public partial class InlineSequenceRow : C.UserControl
         Options.ItemsSource = candidates;
         Options.SelectedIndex = -1;
         Confirm.IsEnabled = false;
-        StepTools.Visibility = StepOptions.Visibility = W.Visibility.Collapsed;
+        StepTools.Visibility = ChooseKey.Visibility = StepOptions.Visibility = W.Visibility.Collapsed;
         Details.Visibility = Picker.Visibility = W.Visibility.Visible;
         Picker.BringIntoView();
         Options.Focus();

@@ -29,6 +29,10 @@ public partial class SpellOverlayManagerWindow
                 "selecting a grouped player rule immediately shows its settings using the saved rule index");
             TestRecordSpellKey("8", System.Windows.Input.ModifierKeys.Alt);
             check(selected!.Spells[1].ClickKey == "Alt+8" && selected.Spells[2] == npc2, "editing a sorted row cannot change its neighbor's key");
+            check(ChooseSpellKey.IsEnabled && ChooseSpellKey.Selection == "Alt+8", "Choose a key starts from the spell's recorded shortcut.");
+            ChooseSpellKey.TestChoose("Home", shift: true);
+            check(selected!.Spells[1].ClickKey == "Shift+Home" && RecordSpellKey.Content as string == "Shift+Home" && !ChooseSpellKey.IsOpen
+                && selected.Spells[2] == npc2, "Choosing a key by name sets the spell's shortcut without pressing it.");
             var before = selected.Spells.ToArray();
             check(MoveRule(Choice(300), Choice(100), false), "drag reorder can move an NPC spell above another NPC spell");
             check(selected.Spells.Select(s => s.SpellId).SequenceEqual(new[] { 300, 200, 100, 400 })

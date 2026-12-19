@@ -32,7 +32,7 @@ public partial class PersonaKeyAccordion : C.UserControl
 
     internal PersonaKeyAccordion(string character, IEnumerable<string> personas,
         Func<string?, string?> assignedKey, Action<string?, C.Button, Action> record,
-        Action<string?> clear, string fallback)
+        Action<string?, string> choose, Action<string?> clear, string fallback)
     {
         InitializeComponent();
         CharacterName.Text = Character = character;
@@ -52,7 +52,7 @@ public partial class PersonaKeyAccordion : C.UserControl
             PersonaRows.Children.Add(row);
         }
 
-        C.DockPanel Editor(string? persona, string? chord, string inherited)
+        C.StackPanel Editor(string? persona, string? chord, string inherited)
         {
             string label = persona ?? "Any class";
             var row = new C.DockPanel { MinHeight = 32 };
@@ -95,7 +95,10 @@ public partial class PersonaKeyAccordion : C.UserControl
             };
             key.Click += (_, _) => Record();
             Show(chord is not null);
-            return row;
+            var picker = new KeyChoice { Chord = chord, HorizontalAlignment = W.HorizontalAlignment.Right };
+            AutomationProperties.SetName(picker, $"Choose {character} · {label}");
+            picker.Chosen += value => choose(persona, value);
+            return new C.StackPanel { Children = { row, picker } };
         }
     }
 }

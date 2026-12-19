@@ -133,6 +133,7 @@ public partial class SetupWindow
             panel.KeyRows.Children.Add(new PersonaKeyAccordion(name, character.Select(c => c.Class).OfType<string>(),
                 persona => settings.KeyboardBindings.FirstOrDefault(b => b.Action == Choice(persona).Id)?.Chord,
                 (persona, button, restore) => RecordShortcut(Choice(persona), button, restore),
+                (persona, chord) => { KeyRecorder.Stop(); SaveKeyboardShortcut(Choice(persona), chord); },
                 persona => SaveKeyboardShortcut(Choice(persona), ""), "Automatic")
                 { IsExpanded = expanded.Contains(name) });
         }

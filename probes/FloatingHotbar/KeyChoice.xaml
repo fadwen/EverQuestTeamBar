@@ -1,0 +1,48 @@
+<UserControl x:Class="TeamBar.KeyChoice"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Foreground="{DynamicResource Text}">
+ <StackPanel>
+  <ToggleButton x:Name="Expand" Cursor="Hand" HorizontalAlignment="Left" Margin="0,4,0,0" AutomationProperties.Name="Choose a key"
+                ToolTip="Pick a key by name, for keys this keyboard doesn't have">
+   <ToggleButton.Template>
+    <ControlTemplate TargetType="ToggleButton">
+     <Border x:Name="Area" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="3,1">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock Text="Choose a key" FontSize="12" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+       <TextBlock x:Name="Arrow" Text="›" FontSize="15" Foreground="{DynamicResource Accent}" Margin="6,-2,0,0"
+                  VerticalAlignment="Center" RenderTransformOrigin=".5,.5"/>
+      </StackPanel>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsChecked" Value="True">
+       <Setter TargetName="Arrow" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter>
+      </Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Area" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Area" Property="Opacity" Value=".45"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </ToggleButton.Template>
+  </ToggleButton>
+  <WrapPanel x:Name="Choices" Margin="3,6,0,2">
+   <WrapPanel.Style>
+    <Style TargetType="WrapPanel">
+     <Setter Property="Visibility" Value="Collapsed"/>
+     <Style.Triggers>
+      <DataTrigger Binding="{Binding IsChecked, ElementName=Expand}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+     </Style.Triggers>
+    </Style>
+   </WrapPanel.Style>
+   <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,10,2">
+    <CheckBox x:Name="Shift" Content="Shift" VerticalAlignment="Center" Margin="0,0,10,0"/>
+    <CheckBox x:Name="Ctrl" Content="Ctrl" VerticalAlignment="Center" Margin="0,0,10,0"/>
+    <CheckBox x:Name="Alt" Content="Alt" VerticalAlignment="Center"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" Margin="0,2">
+    <ComboBox x:Name="Key" MinWidth="120" MinHeight="30" MaxDropDownHeight="320" IsTextSearchEnabled="True"
+              IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Key to send"/>
+    <Button x:Name="Use" Content="Use" MinHeight="30" Padding="12,4" Margin="6,0,0,0" IsEnabled="False"/>
+   </StackPanel>
+  </WrapPanel>
+ </StackPanel>
+</UserControl>
