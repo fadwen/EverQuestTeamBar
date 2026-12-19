@@ -9,6 +9,8 @@ namespace TeamBar;
 public partial class PersonaKeyAccordion : C.UserControl
 {
     internal string Character { get; }
+    private readonly List<KeyChoice> pickers = [];
+    internal bool ChoosingKey => pickers.Any(p => p.IsOpen);
     internal bool IsExpanded
     {
         get => Expand.IsChecked == true;
@@ -32,7 +34,7 @@ public partial class PersonaKeyAccordion : C.UserControl
 
     internal PersonaKeyAccordion(string character, IEnumerable<string> personas,
         Func<string?, string?> assignedKey, Action<string?, C.Button, Action> record,
-        Action<string?> clear, string fallback)
+        Action<string?, string> choose, Action<string?> clear, string fallback)
     {
         InitializeComponent();
         CharacterName.Text = Character = character;
@@ -52,7 +54,7 @@ public partial class PersonaKeyAccordion : C.UserControl
             PersonaRows.Children.Add(row);
         }
 
-        C.DockPanel Editor(string? persona, string? chord, string inherited)
+        C.StackPanel Editor(string? persona, string? chord, string inherited)
         {
             string label = persona ?? "Any class";
             var row = new C.DockPanel { MinHeight = 32 };
@@ -95,7 +97,10 @@ public partial class PersonaKeyAccordion : C.UserControl
             };
             key.Click += (_, _) => Record();
             Show(chord is not null);
-            return row;
+            var picker = new KeyChoice { Current = () => chord, Label = $"{character} · {label}", HorizontalAlignment = W.HorizontalAlignment.Right };
+            picker.Chosen += value => choose(persona, value);
+            pickers.Add(picker);
+            return new C.StackPanel { Children = { row, picker } };
         }
     }
 }

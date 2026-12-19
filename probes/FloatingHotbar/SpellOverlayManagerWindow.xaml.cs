@@ -77,6 +77,8 @@ public partial class SpellOverlayManagerWindow : W.Window
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         SetSettingsTheme(theme);
         PreviewView.ItemsSource = new[] { "Compact", "List", "Icon" };
+        ChooseSpellKey.Chosen += ChooseSpellKey_Chosen;
+        ChooseSpellKey.Current = () => CurrentRuleIndex >= 0 ? selected?.Spells[CurrentRuleIndex].ClickKey : null;
         TargetChoice.ItemsSource = new[] { "NPC target", "Player target", "NPC or player", AlwaysVisibleSection };
         CasterChoice.ItemsSource = new[] { "My casts", "Anyone’s casts" };
         ClassChoice.ItemsSource = Identity.Classes;
@@ -245,10 +247,14 @@ public partial class SpellOverlayManagerWindow : W.Window
             ShowConfigure();
         }
     }
+    private (string?, int, SpellTargetKind)? keyChoiceRule;
     private void LoadRule(bool preserveRepeatInput = false)
     {
         bool previous = loading; loading = true;
         var rule = (WatchList.SelectedItem as SpellWatchChoice)?.Rule;
+        // Never carry an unused choice to another spell, even when the editor moves itself.
+        (string?, int, SpellTargetKind)? keyRule = rule is null ? null : (selected?.Id, rule.SpellId, rule.Target);
+        if (keyRule != keyChoiceRule) { ChooseSpellKey.IsOpen = false; keyChoiceRule = keyRule; }
         SelectedSpellName.Text = rule?.Name ?? "Select a spell";
         SelectedSpellHint.Text = rule is null ? "Choose a spell or AA, or click a sequence to open its editor."
             : $"{selected?.CharacterPersona} · {((WatchList.SelectedItem as SpellWatchChoice)?.Section)} section"
@@ -274,6 +280,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         var clickKey = rule?.ClickKey;
         RecordSpellKey.IsEnabled = rule is not null;
         RecordSpellKey.Content = clickKey ?? "Record";
+        ChooseSpellKey.IsEnabled = rule is not null;
         AutoSpellKey.IsChecked = rule?.AutoKey == true;
         AutoSpellKey.IsEnabled = rule is not null;
         ClearSpellKey.IsEnabled = rule?.HasAction == true;
@@ -285,8 +292,8 @@ public partial class SpellOverlayManagerWindow : W.Window
             SpellRepeatMaximum.Text = ActionSequenceSettings.FormatPauseSeconds(interval.MaximumMilliseconds);
             SpellRepeatError.Visibility = W.Visibility.Collapsed;
         }
-        ClickKeyHint.Text = rule?.AutoKey == true ? "Uses this character’s current gem or a direct AA button. Record a key to override. Hold to repeat." : clickKey is null
-            ? "Display only. Click Record, then press the shortcut assigned to this spell in EQ."
+        ClickKeyHint.Text = rule?.AutoKey == true ? "Uses this character’s current gem or a direct AA button. Record or choose a key to override. Hold to repeat." : clickKey is null
+            ? "Display only. Click Record, then press the shortcut assigned to this spell in EQ. Without that key on your keyboard, use Choose a key."
             : $"Click the shortcut above to change it. On the overlay, click the spell to send it to {selected?.Character ?? "this character"}. Hold to repeat and click again to stop.";
         var plan = rule is { ExpandTriggered: true } ? spellCatalog?.Resolve(rule.SpellId) : null;
         TriggeredHint.Text = rule?.Alternatives is { Length: > 0 } ? rule.ExpandTriggered

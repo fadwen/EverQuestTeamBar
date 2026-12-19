@@ -1,5 +1,9 @@
 # Team Bar release history
 
+## 0.1.0-beta.38
+
+- Choose a key by name when your keyboard doesn't have it, such as Home to recenter the view in EQ. Click Choose a key under Record for an Action Dock spell, a step in Action Buttons or the dock pencil editor, or a Follow or Assist key in Settings → Keyboard Shortcuts → Manual overrides. Pick Shift, Ctrl or Alt if needed, choose the key and click Use. Recording a key still works as before.
+
 ## 0.1.0-beta.37
 
 - Missing spells now turn gray and show a countdown when a known cooldown is visible. They return to red if the effect is still missing when the timer ends.

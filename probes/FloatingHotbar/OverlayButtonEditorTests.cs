@@ -390,6 +390,12 @@ internal partial class OverlayButtonEditor
             Raise(otherHandle, 0x0100, 'X', InputKeys.Scan("X"));
             check(shown.Recording && active.Actions.Single().Chord == "Alt+3", "An unrelated window's message cannot update the selected overlay recipient.");
             nint editorHwnd = new Interop.WindowInteropHelper(shown).Handle;
+            active.ChooseKey.IsOpen = true; shown.UpdateLayout(); active.ChooseKey.Key.Focus();
+            check(!shown.Recording && !Raise(editorHwnd, 0x0100, 'H', InputKeys.Scan("H")) && active.Actions.Single().Chord == "Alt+3",
+                "Typing in Choose a key stops recording and leaves the step unchanged.");
+            Press(active.Record); active.ChooseKey.Key.Focus();
+            check(!shown.Recording && active.Actions.Single().Chord == "Alt+3", "Recording started with the picker open stops when the picker takes focus.");
+            active.ChooseKey.IsOpen = false; Press(active.Record);
             bool down = Raise(editorHwnd, 0x0100, 'Y', InputKeys.Scan("Y"));
             bool up = Raise(editorHwnd, 0x0101, 'Y', InputKeys.Scan("Y"));
             Click(shown, "Done");

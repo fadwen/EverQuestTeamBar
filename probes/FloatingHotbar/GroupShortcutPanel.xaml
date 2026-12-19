@@ -104,7 +104,7 @@
    </Expander>
    <Expander x:Name="Overrides" Header="Manual overrides" Foreground="{DynamicResource Text}">
     <StackPanel>
-     <TextBlock Text="Check Any class to record a default key. Expand a character to assign separate keys to individual personas. Click a key to change it or uncheck it to remove it." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,10"/>
+     <TextBlock Text="Check Any class to record a default key, or use Choose a key for a key your keyboard lacks. Expand a character to assign separate keys to individual personas. Click a key to change it or uncheck it to remove it." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,10"/>
      <StackPanel x:Name="KeyRows"/>
     </StackPanel>
    </Expander>

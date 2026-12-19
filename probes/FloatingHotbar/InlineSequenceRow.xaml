@@ -1,6 +1,7 @@
 <UserControl x:Class="TeamBar.InlineSequenceRow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:TeamBar"
  Foreground="{DynamicResource Text}" HorizontalContentAlignment="Stretch">
  <StackPanel>
   <Grid>
@@ -13,10 +14,13 @@
    </WrapPanel>
   </Grid>
   <Border x:Name="NewStep" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3" Visibility="Collapsed">
-   <WrapPanel>
-    <Button x:Name="NewKey" Style="{DynamicResource StepAction}" Content="Record key" AutomationProperties.Name="Record new key"/>
-    <Button x:Name="NewTarget" Style="{DynamicResource StepAction}" Content="Target group member" Margin="6,0,0,0"/>
-   </WrapPanel>
+   <StackPanel>
+    <WrapPanel>
+     <Button x:Name="NewKey" Style="{DynamicResource StepAction}" Content="Record key" AutomationProperties.Name="Record new key"/>
+     <Button x:Name="NewTarget" Style="{DynamicResource StepAction}" Content="Target group member" Margin="6,0,0,0"/>
+    </WrapPanel>
+    <local:KeyChoice x:Name="NewKeyChoice"/>
+   </StackPanel>
   </Border>
   <Border x:Name="MemberPicker" Visibility="Collapsed" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3">
    <StackPanel>
@@ -43,6 +47,7 @@
      <Button x:Name="Later" Style="{DynamicResource StepAction}" Content="→" ToolTip="Move later" AutomationProperties.Name="Move later"/>
      <Button x:Name="Remove" Style="{DynamicResource StepAction}" Foreground="{DynamicResource Error}" Content="Remove key"/>
     </WrapPanel>
+    <local:KeyChoice x:Name="ChooseKey" Margin="0,0,0,4"/>
     <WrapPanel x:Name="StepOptions">
      <Button x:Name="MoveTo" Style="{DynamicResource Quiet}" FontSize="12" MinHeight="30" Padding="5,3" Content="Move key to…"/>
      <Button x:Name="Done" Content="Close step" MinHeight="30" Padding="12,4" Margin="6,2,0,2" Style="{DynamicResource Primary}"/>

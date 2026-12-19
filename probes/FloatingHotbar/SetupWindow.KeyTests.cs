@@ -28,6 +28,10 @@ public partial class SetupWindow
         }
         foreach (string key in KeyboardShortcuts.KeysByScan.Values) Record(key);
         foreach (int modifiers in Enumerable.Range(0, 8)) Record(SpellOverlayKey.Format("6", modifiers));
+        view.ChooseKey.IsOpen = true;
+        check(view.ChooseKey.IsVisible && view.ChooseKey.Selection == SpellOverlayKey.Format("6", 7), "Choose a key starts from the step's current key.");
+        view.ChooseKey.TestChoose("Home", ctrl: true); Settle();
+        check(row.Chord == "Ctrl+Home" && selected!.Rules[0].Key == "Ctrl+Home" && !view.ChooseKey.IsOpen, "Choosing a key by name updates the saved sequence key.");
         Record(original);
         var originalRules = selected!.Rules.ToArray();
         Sequences.AddRow(row.Target, "Alt+7"); CaptureRules(); MarkChanged();
@@ -36,6 +40,20 @@ public partial class SetupWindow
         check(selected.Rules[0].Key == "Alt+7", "Reordering a keypress lost its modifier or position.");
         LoadButton(); Settle();
         check(Sequences.rows[0].Chord == "Alt+7" && Children(Sequences.RuleList).OfType<InlineSequenceRow>().Any(v => v.Actions.Length > 1), "Reloading the editor lost a modifier chord.");
+        var fresh = Children(Sequences.RuleList).OfType<InlineSequenceRow>().First(v => v.Actions.Length > 0);
+        int count = Sequences.rows.Count; fresh.ChooseAction(); Settle();
+        fresh.NewKeyChoice.TestChoose("PageUp", shift: true); Settle();
+        check(Sequences.rows.Count == count + 1 && Sequences.rows.Any(r => r.Chord == "Shift+PageUp" && r.Target == fresh.Recipient)
+            && selected.Rules.Any(r => r.Key == "Shift+PageUp"), "Choosing a key by name adds a step without recording.");
+        var chosen = new List<(string?, string)>();
+        var accordion = new PersonaKeyAccordion("Tester", ["Warrior"], persona => persona is null ? "Alt+F" : null, (_, _, _) => { },
+            (persona, chord) => chosen.Add((persona, chord)), _ => { }, "Automatic");
+        var pickers = accordion.PersonaRows.Children.OfType<C.Border>().Select(b => (object)b.Child).Prepend(accordion.DefaultEditor.Content)
+            .OfType<C.StackPanel>().Select(p => p.Children.OfType<KeyChoice>().Single()).ToArray();
+        pickers[0].IsOpen = true;
+        check(pickers.Length == 2 && pickers[0].Selection == "Alt+F", "Hot Keys offer Choose a key for the default and each persona.");
+        pickers[0].TestChoose("Home"); pickers[1].TestChoose("Insert", alt: true);
+        check(chosen.SequenceEqual([((string?)null, "Home"), ("Warrior", "Alt+Insert")]), "Choosing a Hot Keys key saves it for that character or persona.");
         selected.Rules = originalRules; LoadButton();
     }
 }

@@ -20,6 +20,12 @@ public partial class SpellOverlayManagerWindow
         SpellRecorder.Start(RecordSpellKey, chord => SetSpellKey(choice, chord));
     }
 
+    private void ChooseSpellKey_Chosen(string chord)
+    {
+        CancelSpellRecording();
+        if (WatchList.SelectedItem is SpellWatchChoice choice) SetSpellKey(choice, chord);
+    }
+
     private void ClearSpellKey_Click(object sender, W.RoutedEventArgs e)
     {
         CancelSpellRecording();

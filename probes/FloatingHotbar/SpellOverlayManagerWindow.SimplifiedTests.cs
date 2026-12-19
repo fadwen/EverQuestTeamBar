@@ -29,6 +29,19 @@ public partial class SpellOverlayManagerWindow
                 "selecting a grouped player rule immediately shows its settings using the saved rule index");
             TestRecordSpellKey("8", System.Windows.Input.ModifierKeys.Alt);
             check(selected!.Spells[1].ClickKey == "Alt+8" && selected.Spells[2] == npc2, "editing a sorted row cannot change its neighbor's key");
+            ChooseSpellKey.IsOpen = true;
+            check(ChooseSpellKey.IsEnabled && ChooseSpellKey.Selection == "Alt+8", "Choose a key starts from the spell's recorded shortcut.");
+            ChooseSpellKey.TestChoose("Home", shift: true);
+            check(selected!.Spells[1].ClickKey == "Shift+Home" && RecordSpellKey.Content as string == "Shift+Home" && !ChooseSpellKey.IsOpen
+                && selected.Spells[2] == npc2, "Choosing a key by name sets the spell's shortcut without pressing it.");
+            ChooseSpellKey.IsOpen = true; ChooseSpellKey.Key.SelectedItem = "End";
+            SpellAlias.Text = "Alias"; SpellAlias.Text = "";
+            check(ChooseSpellKey.IsOpen && ChooseSpellKey.Selection == "Shift+End", "Editing the same spell keeps a choice in progress.");
+            ChooseSpellKey.IsOpen = false; ChooseSpellKey.IsOpen = true;
+            check(ChooseSpellKey.Selection == "Shift+Home", "Reopening shows the saved shortcut, not an abandoned choice.");
+            WatchList.SelectedItem = Choice(100);
+            check(!ChooseSpellKey.IsOpen, "Selecting another spell closes Choose a key.");
+            WatchList.SelectedItem = Choice(200, "Player");
             var before = selected.Spells.ToArray();
             check(MoveRule(Choice(300), Choice(100), false), "drag reorder can move an NPC spell above another NPC spell");
             check(selected.Spells.Select(s => s.SpellId).SequenceEqual(new[] { 300, 200, 100, 400 })
@@ -41,6 +54,19 @@ public partial class SpellOverlayManagerWindow
             RemoveSpell_Click(new C.Button { Tag = Choice(200, "Player") }, new(C.Button.ClickEvent));
             check(selected.Spells.Select(s => s.SpellId).SequenceEqual(new[] { 300, 100, 400 }) && CurrentRuleIndex == 0,
                 "inline X removes its own unselected row and keeps the selected rule");
+            void Abandon() { ChooseSpellKey.IsOpen = true; ChooseSpellKey.Key.SelectedItem = "End"; }
+            Abandon(); var keys = selected.Spells.Where(s => s.SpellId != 300).Select(s => s.ClickKey).ToArray();
+            RemoveSpell_Click(new C.Button { Tag = Choice(300) }, new(C.Button.ClickEvent));
+            check(!ChooseSpellKey.IsOpen && selected.Spells.Select(s => s.ClickKey).SequenceEqual(keys), "Removing the selected spell closes Choose a key.");
+            Replace(fixture); LoadEditor();
+            WatchList.SelectedItem = Choice(100); Abandon();
+            PreviewPlayer.IsChecked = true;
+            check(!ChooseSpellKey.IsOpen && (WatchList.SelectedItem as SpellWatchChoice)?.Section == "Player", "Switching the preview to Player closes Choose a key.");
+            PreviewNpc.IsChecked = true; WatchList.SelectedItem = Choice(100);
+            var column = selected; var other = fixture with { Id = fixture.Id + "-other", Spells = [new SpellWatch(500, "Other column", ClickKey: "Alt+1")] };
+            definitions.Add(other); Abandon(); OverlayList.SelectedItem = other;
+            check(!ChooseSpellKey.IsOpen && selected?.Spells[0].ClickKey == "Alt+1", "Switching columns closes Choose a key.");
+            OverlayList.SelectedItem = column; definitions.Remove(other);
             Replace(fixture); LoadEditor();
             var always = npc1 with { Target = SpellTargetKind.Cooldown, ShowCooldown = false };
             var ability = npc2 with { Target = SpellTargetKind.AlternateAbility };

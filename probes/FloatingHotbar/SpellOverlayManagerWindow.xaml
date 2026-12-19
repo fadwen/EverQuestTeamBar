@@ -1,5 +1,5 @@
 <Window x:Class="TeamBar.SpellOverlayManagerWindow"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:TeamBar"
  Title="Team Bar · Action Docks" Width="1250" Height="900" MinWidth="1020" MinHeight="720"
  Background="{DynamicResource AppBackground}" Foreground="{DynamicResource Text}" FontFamily="Segoe UI" FontSize="13"
  WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
@@ -157,6 +157,7 @@
           <Button x:Name="ClearSpellKey" Grid.Column="1" Content="Clear" Click="ClearSpellKey_Click" MinHeight="34" Margin="8,0,0,0"
                   ToolTip="Return this spell to display only" AutomationProperties.Name="Clear spell shortcut"/>
          </Grid>
+         <local:KeyChoice x:Name="ChooseSpellKey"/>
          <StackPanel x:Name="SpellRepeatPanel" Visibility="Collapsed" Margin="0,10,0,0">
           <WrapPanel>
            <TextBlock Text="Repeat every" VerticalAlignment="Center" Margin="0,0,10,0" Style="{StaticResource Hint}"/>
