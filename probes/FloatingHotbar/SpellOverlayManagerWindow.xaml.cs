@@ -522,8 +522,8 @@ public partial class SpellOverlayManagerWindow : W.Window
     }
     internal void SetOverlayTopmost(bool pinned)
     {
-        foreach (var window in floating.Values) window.SetOverlayTopmost(pinned);
-        foreach (var slot in containerSlots.Values) GameViewStacking.SetOverlayBand(slot, pinned);
+        GameViewStacking.SetOverlayBand(pinned, [.. floating.Values.SelectMany(w => w.OverlaySurfaces), .. containerSlots.Values]);
+        if (pinned) foreach (var window in floating.Values.Where(w => w.IsVisible)) window.QueueSurfaceRepaint();
     }
 
     private async Task Poll()

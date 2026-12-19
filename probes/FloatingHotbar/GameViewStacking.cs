@@ -13,12 +13,24 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
     private readonly HashSet<nint> protectedControls = [];
 
     internal static bool IsTopmost(nint window) => (GetWindowLongPtrW(window, -20).ToInt64() & 8) != 0;
-    internal static void SetOverlayBand(System.Windows.Window window, bool pinned)
+    internal static Func<nint> ActiveWindow = Native.GetForegroundWindow;
+    // WPF changes Topmost without SWP_NOOWNERZORDER, which lifts the owner and all its owned
+    // windows back above the active app. Change every flag first, then order that whole family.
+    internal static void SetOverlayBand(bool pinned, params System.Windows.Window?[] windows)
     {
-        window.Topmost = pinned;
-        if (!window.IsVisible) return;
-        nint handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
-        if (!pinned || !IsTopmost(handle)) SetBand(handle, pinned);
+        foreach (var window in windows) if (window is not null) window.Topmost = pinned;
+        foreach (var window in windows.OfType<System.Windows.Window>().SelectMany(w => Family(w, pinned)).Distinct())
+        {
+            nint handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+            if (window.IsVisible && handle != 0 && (!pinned || !IsTopmost(handle))) SetBand(handle, pinned);
+        }
+    }
+    private static IEnumerable<System.Windows.Window> Family(System.Windows.Window window, bool pinned)
+    {
+        while (window.Owner is SpellOverlayWindow owner && owner.Topmost == pinned) window = owner;
+        return Owned(window);
+        IEnumerable<System.Windows.Window> Owned(System.Windows.Window w) =>
+            w.Topmost == pinned ? [w, .. w.OwnedWindows.Cast<System.Windows.Window>().SelectMany(Owned)] : [];
     }
 
     private static bool IsFloatingOverlay(nint window)
@@ -35,7 +47,7 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
         if (pinned) return;
         // HWND_NOTOPMOST places the game at the very top of the ordinary
         // band. An app just activated by Alt+Tab must stay above that game.
-        var foreground = Native.GetForegroundWindow();
+        var foreground = ActiveWindow();
         if (foreground != 0 && foreground != window && !IsTopmost(foreground) &&
             GetAncestor(window, 3) != foreground && Above(WindowOrder(), window, foreground))
             OrderAfter(window, foreground);

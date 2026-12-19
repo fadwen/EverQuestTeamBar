@@ -1,5 +1,9 @@
 # Team Bar release history
 
+## 0.1.0-beta.38
+
+- With Keep overlays on top only while EverQuest or Team Bar is active turned on in Settings → General, Action Docks, their lock and character badge, and Add column slots now stay behind other apps you switch to. Before, the dock and its lock could stay on top of the other app.
+
 ## 0.1.0-beta.37
 
 - Missing spells now turn gray and show a countdown when a known cooldown is visible. They return to red if the effect is still missing when the timer ends.

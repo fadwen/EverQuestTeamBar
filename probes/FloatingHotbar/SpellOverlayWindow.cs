@@ -379,7 +379,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
         {
             Show();
             QueueSurfaceRepaint();
-            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(this, false);
+            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(false, this);
         }
         nint handle = new WindowInteropHelper(this).Handle;
         double dpi = GetDpiForWindow(handle) / 96.0;
@@ -423,7 +423,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
             if (!layoutLock.IsVisible)
             {
                 layoutLock.Show();
-                if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(layoutLock, false);
+                if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(false, layoutLock);
             }
             var shellBounds = shell.TransformToAncestor(this).TransformBounds(new(0, 0, shell.ActualWidth, shell.ActualHeight));
             double factor = size.Width / naturalSize.Width;

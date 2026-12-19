@@ -74,14 +74,7 @@ internal sealed partial class SpellOverlayWindow
         if(!ReferenceEquals(Owner,host)) Owner=host;
     }
     internal void ReleaseContainerOwner() { if(Owner is SpellOverlayWindow) Owner=null; }
-    internal void SetOverlayTopmost(bool pinned)
-    {
-        GameViewStacking.SetOverlayBand(this, pinned);
-        if (pinned && IsVisible) QueueSurfaceRepaint();
-        if (layoutLock is { } corner) GameViewStacking.SetOverlayBand(corner, pinned);
-        if (characterFocusWindow is { } badge) GameViewStacking.SetOverlayBand(badge, pinned);
-        if (buttonEditor is { } editor) GameViewStacking.SetOverlayBand(editor, pinned);
-    }
+    internal W.Window?[] OverlaySurfaces => [this, layoutLock, characterFocusWindow, buttonEditor];
     internal static void KeepOwnedSurfaceAboveContainer(W.Window surface)
     {
         if(!TeamBarApplication.OverlayTopmost || !surface.IsVisible || surface.Owner is not SpellOverlayWindow { IsVisible:true } host) return;

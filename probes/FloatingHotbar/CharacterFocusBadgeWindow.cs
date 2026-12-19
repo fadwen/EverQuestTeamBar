@@ -137,7 +137,7 @@ internal sealed partial class CharacterFocusBadgeWindow : W.Window
             Left = bounds.Left / dpi; Top = bounds.Top / dpi;
             Width = bounds.Width / dpi; Height = bounds.Height / dpi;
             Show();
-            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(this, false);
+            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(false, this);
         }
         if (!ReadBounds(handle, out var current) || current.Left != bounds.Left || current.Top != bounds.Top
             || current.Right != bounds.Right || current.Bottom != bounds.Bottom)
