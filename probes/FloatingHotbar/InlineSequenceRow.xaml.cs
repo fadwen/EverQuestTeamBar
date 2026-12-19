@@ -71,7 +71,8 @@ public partial class InlineSequenceRow : C.UserControl
             border.SetResourceReference(StyleProperty, "SequenceStepBorder");
             Steps.Children.Insert(Steps.Children.IndexOf(Add), border);
         }
-        ChooseKey.Opening += () => ChooseKey.Chord = Editing?.Chord;
+        ChooseKey.Current = () => Editing?.Chord;
+        ChooseKey.Label = $"the selected {recipient.Label} step"; NewKeyChoice.Label = $"a new {recipient.Label} step";
         Done.Click += (_, _) => CloseDetails();
         Cancel.Click += (_, _) => CloseDetails();
     }

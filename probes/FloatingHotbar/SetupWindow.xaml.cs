@@ -153,7 +153,7 @@ public partial class SetupWindow : W.Window
                 option.PropertyChanged += (_, _) => UpdatePreview(); clients.Add(option);
             }
             if (ScreensView.IsVisible) RefreshScreenWindowedWarning();
-            if (ShortcutPreferencePanel.IsVisible && !IsRecordingKeyboardShortcut) ShowGroupRows();
+            if (ShortcutPreferencePanel.IsVisible && !IsRecordingKeyboardShortcut) RefreshGroupRows();
             NoClients.Visibility = clients.Count == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
             Status(scan.Errors.Length > 0 ? string.Join(" ", scan.Errors.Distinct())
                 : scan.Clients.Any(c => c.UserAssigned) ? "Using your assignments. Assign again before clicking after character or persona switches."

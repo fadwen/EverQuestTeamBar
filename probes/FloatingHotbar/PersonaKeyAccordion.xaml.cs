@@ -9,6 +9,8 @@ namespace TeamBar;
 public partial class PersonaKeyAccordion : C.UserControl
 {
     internal string Character { get; }
+    private readonly List<KeyChoice> pickers = [];
+    internal bool ChoosingKey => pickers.Any(p => p.IsOpen);
     internal bool IsExpanded
     {
         get => Expand.IsChecked == true;
@@ -95,9 +97,9 @@ public partial class PersonaKeyAccordion : C.UserControl
             };
             key.Click += (_, _) => Record();
             Show(chord is not null);
-            var picker = new KeyChoice { Chord = chord, HorizontalAlignment = W.HorizontalAlignment.Right };
-            AutomationProperties.SetName(picker, $"Choose {character} · {label}");
+            var picker = new KeyChoice { Current = () => chord, Label = $"{character} · {label}", HorizontalAlignment = W.HorizontalAlignment.Right };
             picker.Chosen += value => choose(persona, value);
+            pickers.Add(picker);
             return new C.StackPanel { Children = { row, picker } };
         }
     }

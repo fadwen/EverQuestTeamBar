@@ -7,9 +7,23 @@ public partial class SetupWindow
 {
     internal ShortcutRecorder KeyRecorder { get; }
     internal bool IsRecordingKeyboardShortcut => KeyRecorder.IsBusy;
+    private bool groupRowsStale;
+    private bool ChoosingGroupKey => FollowPanel.KeyRows.Children.OfType<PersonaKeyAccordion>()
+        .Concat(AssistPanel.KeyRows.Children.OfType<PersonaKeyAccordion>()).Any(row => row.ChoosingKey);
+
+    // A background refresh rebuilds the rows. Wait while a key is being chosen,
+    // then catch up when the picker closes without Use.
+    private void RefreshGroupRows()
+    {
+        if (ChoosingGroupKey) groupRowsStale = true;
+        else ShowGroupRows();
+    }
 
     private void InitializeKeyboardShortcuts()
     {
+        foreach (var panel in new[] { FollowPanel, AssistPanel })
+            panel.KeyRows.AddHandler(C.Primitives.ToggleButton.UncheckedEvent, new W.RoutedEventHandler((_, _) =>
+                Dispatcher.InvokeAsync(() => { if (groupRowsStale && !ChoosingGroupKey) ShowGroupRows(); })));
         FollowPanel.Configure(GroupCommand.Follow, RefreshBindings_Click);
         FollowPanel.Restore.Visibility = W.Visibility.Visible;
         FollowPanel.Restore.IsChecked = settings.RestoreAfterFollow;
@@ -96,6 +110,7 @@ public partial class SetupWindow
 
     private void ShowGroupRows()
     {
+        groupRowsStale = false;
         if (KeyRecorder.Current?.Choice is { } choice && GroupCommand.IsOverride(choice.Id))
             KeyRecorder.Stop();
         var connected = clients.Select(c => c.Client).Concat(AppInputSession.Current?.ShortcutClients ?? [])

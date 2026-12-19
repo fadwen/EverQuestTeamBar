@@ -22,6 +22,7 @@ internal partial class OverlayButtonEditor
         Error("");
         recording = new(button, button.Content, save);
         button.IsVisibleChanged += RecordingVisibilityChanged;
+        button.LostKeyboardFocus += RecordingFocusLost;
         button.Focus();
         button.SetCurrentValue(C.ContentControl.ContentProperty, "Press key…");
         button.BringIntoView();
@@ -32,11 +33,15 @@ internal partial class OverlayButtonEditor
         if (e.NewValue is false) StopRecording();
     }
 
+    // Typing elsewhere in the editor, such as in Choose a key, must not record.
+    private void RecordingFocusLost(object sender, I.KeyboardFocusChangedEventArgs e) => StopRecording();
+
     private void StopRecording()
     {
         if (recording is not { } target) return;
         recording = null;
         target.Button.IsVisibleChanged -= RecordingVisibilityChanged;
+        target.Button.LostKeyboardFocus -= RecordingFocusLost;
         target.Button.SetCurrentValue(C.ContentControl.ContentProperty, target.Original);
     }
 

@@ -78,6 +78,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         SetSettingsTheme(theme);
         PreviewView.ItemsSource = new[] { "Compact", "List", "Icon" };
         ChooseSpellKey.Chosen += ChooseSpellKey_Chosen;
+        ChooseSpellKey.Current = () => CurrentRuleIndex >= 0 ? selected?.Spells[CurrentRuleIndex].ClickKey : null;
         TargetChoice.ItemsSource = new[] { "NPC target", "Player target", "NPC or player", AlwaysVisibleSection };
         CasterChoice.ItemsSource = new[] { "My casts", "Anyone’s casts" };
         ClassChoice.ItemsSource = Identity.Classes;
@@ -237,6 +238,7 @@ public partial class SpellOverlayManagerWindow : W.Window
     private void Watch_Changed(object sender, C.SelectionChangedEventArgs e)
     {
         if (!initialized || refreshingRules) return;
+        ChooseSpellKey.IsOpen = false;
         LoadRule();
         if (!loading && CurrentRuleIndex >= 0)
         {
@@ -275,7 +277,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         var clickKey = rule?.ClickKey;
         RecordSpellKey.IsEnabled = rule is not null;
         RecordSpellKey.Content = clickKey ?? "Record";
-        ChooseSpellKey.IsEnabled = rule is not null; ChooseSpellKey.Chord = clickKey;
+        ChooseSpellKey.IsEnabled = rule is not null;
         AutoSpellKey.IsChecked = rule?.AutoKey == true;
         AutoSpellKey.IsEnabled = rule is not null;
         ClearSpellKey.IsEnabled = rule?.HasAction == true;
@@ -287,8 +289,8 @@ public partial class SpellOverlayManagerWindow : W.Window
             SpellRepeatMaximum.Text = ActionSequenceSettings.FormatPauseSeconds(interval.MaximumMilliseconds);
             SpellRepeatError.Visibility = W.Visibility.Collapsed;
         }
-        ClickKeyHint.Text = rule?.AutoKey == true ? "Uses this character’s current gem or a direct AA button. Record a key to override. Hold to repeat." : clickKey is null
-            ? "Display only. Click Record, then press the shortcut assigned to this spell in EQ."
+        ClickKeyHint.Text = rule?.AutoKey == true ? "Uses this character’s current gem or a direct AA button. Record or choose a key to override. Hold to repeat." : clickKey is null
+            ? "Display only. Click Record, then press the shortcut assigned to this spell in EQ. Without that key on your keyboard, use Choose a key."
             : $"Click the shortcut above to change it. On the overlay, click the spell to send it to {selected?.Character ?? "this character"}. Hold to repeat and click again to stop.";
         var plan = rule is { ExpandTriggered: true } ? spellCatalog?.Resolve(rule.SpellId) : null;
         TriggeredHint.Text = rule?.Alternatives is { Length: > 0 } ? rule.ExpandTriggered

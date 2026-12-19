@@ -46,12 +46,12 @@ public partial class SetupWindow
         check(Sequences.rows.Count == count + 1 && Sequences.rows.Any(r => r.Chord == "Shift+PageUp" && r.Target == fresh.Recipient)
             && selected.Rules.Any(r => r.Key == "Shift+PageUp"), "Choosing a key by name adds a step without recording.");
         var chosen = new List<(string?, string)>();
-        var accordion = new PersonaKeyAccordion("Tester", ["Warrior"], persona => persona is null ? "F1" : null, (_, _, _) => { },
+        var accordion = new PersonaKeyAccordion("Tester", ["Warrior"], persona => persona is null ? "Alt+F" : null, (_, _, _) => { },
             (persona, chord) => chosen.Add((persona, chord)), _ => { }, "Automatic");
         var pickers = accordion.PersonaRows.Children.OfType<C.Border>().Select(b => (object)b.Child).Prepend(accordion.DefaultEditor.Content)
             .OfType<C.StackPanel>().Select(p => p.Children.OfType<KeyChoice>().Single()).ToArray();
         pickers[0].IsOpen = true;
-        check(pickers.Length == 2 && pickers[0].Selection == "F1", "Hot Keys offer Choose a key for the default and each persona.");
+        check(pickers.Length == 2 && pickers[0].Selection == "Alt+F", "Hot Keys offer Choose a key for the default and each persona.");
         pickers[0].TestChoose("Home"); pickers[1].TestChoose("Insert", alt: true);
         check(chosen.SequenceEqual([((string?)null, "Home"), ("Warrior", "Alt+Insert")]), "Choosing a Hot Keys key saves it for that character or persona.");
         selected.Rules = originalRules; LoadButton();
