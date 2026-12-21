@@ -16,7 +16,7 @@ public partial class SpellOverlayManagerWindow
         var active = applied.Where(definition => definition.Id == original.Id).Take(2).ToArray();
         if (active.Length != 1 || !active[0].Enabled
             || !string.Equals(active[0].Character, original.Character, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(active[0].PersonaClass, original.PersonaClass, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(active[0].PersonaLabel, original.PersonaLabel, StringComparison.OrdinalIgnoreCase))
             return "This spell bar changed. Click its current class badge again.";
         if (expected.UserAssigned)
             return "Character switching needs a verified character reading; a manually assigned window is not enough.";

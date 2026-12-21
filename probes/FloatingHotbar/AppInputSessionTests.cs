@@ -114,6 +114,7 @@ internal static partial class AppInputSessionTests
                 Check(firstBarStatus is { Ready: true } && firstBarStatus.ProcessId == Environment.ProcessId && firstBarStatus.StartedUtcTicks == started,
                     "Profile endpoint identifies the current application process.");
                 string firstSpellSession = (await SpellStatus()).Session!;
+                await firstWindow.InventoryDiagnosticSelfTest(first, client, Check);
                 firstWindow.ConfigurationSelfTest(profile, Check);
                 await firstWindow.ConfigurationRetrySelfTest(profile, Check);
                 Check((await SpellStatus()).Session == firstSpellSession && firstWindow.Handle == firstHandle,
@@ -155,12 +156,25 @@ internal static partial class AppInputSessionTests
                 Check(await first.SendGroupStep(GroupCommand.Assist, [followTap with { Key = "Alt+H", Scan = InputKeys.Scan("H"), Modifiers = 4 }],
                     () => true).WaitAsync(TimeSpan.FromSeconds(4)),
                     "The shared sender acknowledges the Assist chord through the fixture controller.");
+                Check(first.SendSharedCommand("share 11 2 5 1 22") &&
+                    first.SendSharedCommand("share-live") && first.SendSharedCommand("share 11 2 5 0 22") &&
+                    first.SendSharedCommand("share-stop"), "The connected host accepts independent press and release events.");
+                Check(await first.SendGroupStep(GroupCommand.Follow, [followTap], () => true).WaitAsync(TimeSpan.FromSeconds(4)),
+                    "Pass-through does not occupy the action sender or require a tap acknowledgement.");
                 Check(!await first.SendGroupStep(GroupCommand.Follow, [followTap], () => false),
                     "A stale Follow step is rejected before delivery.");
 
                 AppInputSession.Stop();
                 Check(AppInputSession.Current is null, "Stop removes the active runtime reference.");
                 await Closed(first, firstWindow, firstLog);
+                var entries = File.ReadLines(firstLog).Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToArray();
+                FloatingWorkspace.CheckInventoryDiagnosticLog(entries, client, Check);
+                var shared = entries.Where(entry => entry.GetProperty("kind").GetString() == "backend")
+                    .Select(entry => entry.GetProperty("data")).Where(d => d.GetProperty("type").GetString() == "shared-fixture").ToArray();
+                Check(shared.Length == 2 && shared[0].GetProperty("down").GetInt32() == 1 &&
+                    shared[1].GetProperty("down").GetInt32() == 0 && shared.All(d => d.EnumerateObject().Count() == 2)
+                    && !entries.Any(e => e.GetRawText().Contains("share 11", StringComparison.Ordinal)),
+                    "Fixture acknowledges both edges without logging the key, scan or protocol command.");
                 var second = await AppInputSession.Start(live, buttons, profile, secondLog, preferences,
                     workspace => { Configure(workspace); secondWorkspace = workspace; });
                 Check(second.Ready && !ReferenceEquals(first, second) && !ReferenceEquals(firstWorkspace, secondWorkspace)
@@ -257,9 +271,17 @@ internal sealed partial class FloatingWorkspace
         RunButtonShortcut("repeat:" + key);
         EditionWait(() => !tapInFlight);
         check(repeatingActionKey == key && sequence == before + 2, "The repeat shortcut uses the saved button's usual repeat state.");
+        check(RunButtonShortcut("run:" + key) == "Requested saved button.", "Activate takes priority even for the same repeating button.");
+        EditionWait(() => !tapInFlight);
+        check(repeatingActionKey == key && sequence == before + 3, "One manual shortcut leaves the repeat active.");
         RunButtonShortcut("repeat:" + key);
         EditionWait(() => !busy);
-        check(repeatingActionKey is null && sequence == before + 2, "Pressing the repeat shortcut again stops it without another tap.");
+        check(repeatingActionKey is null && sequence == before + 3, "Pressing the repeat shortcut again stops it without another tap.");
+        RunButtonShortcut("repeat:" + key);
+        EditionWait(() => !tapInFlight);
+        CancelShortcutRepeats();
+        EditionWait(() => !busy);
+        check(repeatingActionKey is null && sequence == before + 4, "Pausing keyboard control ends a keyboard repeat.");
     }
 
     internal void TestOverlayPinningDuringRepeat(Action<bool> setForeground, Action<bool, string> check)

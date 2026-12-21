@@ -64,7 +64,14 @@ internal partial class ReleaseUpdatePrompt : W.Window
         }
         InstallButton.IsEnabled = SkipButton.IsEnabled = !updates.Busy;
         LaterButton.Content = installing ? "Cancel download" : "Later";
-        if (installing) StatusText.Text = updates.Status;
+        ManualReleaseButton.Visibility = !updates.Busy && updates.ManualReleasePage is not null
+            ? W.Visibility.Visible : W.Visibility.Collapsed;
+        if (installing || updates.ManualReleasePage is not null) StatusText.Text = updates.Status;
+    }
+
+    private void ManualRelease_Click(object sender, W.RoutedEventArgs e)
+    {
+        if (updates.AvailableVersion == version) updates.OpenManualReleasePage();
     }
 
     private async void Install_Click(object sender, W.RoutedEventArgs e)

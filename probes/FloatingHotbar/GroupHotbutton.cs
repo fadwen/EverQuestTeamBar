@@ -16,6 +16,7 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
 
     internal sealed record SavedBindings(string[] Character, string[] Settings, string? Problem = null)
     {
+        internal HotbarPages? Pages { get; init; }
         internal string? LastTargetKey()
         {
             if (Problem is not null) return null;
@@ -30,10 +31,16 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
         }
 
         internal GroupHotbutton Find(GroupCommand command) => Problem is null
-            ? Resolve(command, Character, Settings) : new(null, Problem);
+            ? Resolve(command, Character, Settings, Pages) : new(null, Problem);
     }
 
-    internal static GroupHotbutton Find(GroupCommand command, DetectedClient client) => Read(client).Find(command);
+    internal static GroupHotbutton Find(GroupCommand command, DetectedClient client) => ReadForGroup(client).Find(command);
+
+    internal static SavedBindings ReadForGroup(DetectedClient client)
+    {
+        var bindings = Read(client);
+        return bindings.Problem == null ? bindings with { Pages = HotbarPages.Capture(client) } : bindings;
+    }
 
     // One snapshot feeds both settings grids. Finish reading and close both files
     // even when a particular command has no matching social.
@@ -53,7 +60,8 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
         { return new([], [], "Couldn’t read EQ’s saved hotbuttons or keys."); }
     }
 
-    internal static GroupHotbutton Resolve(GroupCommand command, IEnumerable<string> character, IEnumerable<string> settings)
+    internal static GroupHotbutton Resolve(GroupCommand command, IEnumerable<string> character, IEnumerable<string> settings,
+        HotbarPages? pages = null)
     {
         var socials = new Dictionary<int, List<string>>();
         var names = new Dictionary<int, string>();
@@ -103,8 +111,19 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
                 SocialName = names.GetValueOrDefault(id),
                 SocialContent = $"{id}\n{string.Join('\n', commands)}"
             };
-            if (slots.Count(s => s.Bar == slot.Bar && s.Button == slot.Button) != 1)
-            { issues.Add(Result(null, $"Found {slash} on {location}. Another page uses this slot.")); continue; }
+            int? selected = pages?.Selected(slot.Bar);
+            if (pages != null && selected != slot.Page)
+            {
+                string reason = selected == null ? "The active page could not be verified." : $"Page {selected} is active.";
+                issues.Add(Result(null, $"Found {slash} on {location}. {reason}"));
+                continue;
+            }
+            if (slots.Count(s => s.Bar == slot.Bar && s.Button == slot.Button && (selected == null || s.Page == selected)) != 1)
+            {
+                issues.Add(Result(null, $"Found {slash} on {location}. " + (selected == null
+                    ? "Another page uses this slot and the active page is unknown." : "This page has conflicting slot entries.")));
+                continue;
+            }
             string prefix = $"KEYMAPPING_HOT{slot.Bar}_{slot.Button}_";
             string? chord = null;
             foreach (int binding in new[] { 1, 2 })

@@ -4,7 +4,13 @@ internal static class GroupCommandRunner
 {
     private sealed record Recipient(DetectedClient Client, string? Override, int Slot = 0, uint SpawnId = 0,
         GroupHotbutton? Detected = null, ObservedTarget? Previous = null, string? Toggle = null);
-    private sealed record Step(Recipient Recipient, RoutedTap? Tap, bool Selecting, string? Problem);
+    private sealed record Step(Recipient Recipient, RoutedTap? Tap, bool Selecting, string? Problem, bool Matched = false);
+
+    // Only compare identities after verifying the zone. A name alone cannot
+    // distinguish two nearby NPCs, and a corpse can retain its old spawn ID.
+    private static bool SameTarget(ObservedTarget? current, ObservedTarget? expected) =>
+        current is not null && expected is not null && current.SpawnId == expected.SpawnId &&
+        current.RawType == expected.RawType && current.Name == expected.Name;
 
     internal static bool ReadFailure(Exception error) => error is InvalidDataException or IOException
         or UnauthorizedAccessException or InvalidOperationException or ArgumentException
@@ -12,12 +18,15 @@ internal static class GroupCommandRunner
 
     internal static async Task<string> Run(GroupCommand command, DetectedClient sender, DetectedClient[] roster, ShortcutBinding[] bindings,
         Func<DetectedClient, GroupSnapshot> capture, Func<DetectedClient, int, string> partyKey,
-        Func<RoutedTap[], long, Task<bool>> send, Func<bool> active, CancellationToken token, Func<DetectedClient, string?>? lastTargetKey = null)
+        Func<RoutedTap[], long, Task<bool>> send, Func<bool> active, CancellationToken token, Func<DetectedClient, string?>? lastTargetKey = null,
+        bool repeatAssist = false, bool waitForAssist = false)
     {
         var issues = new List<string>();
         var pending = new List<Recipient>();
         var restore = new List<Recipient>();
+        var assisting = new List<Recipient>();
         if (command != GroupCommand.Follow) lastTargetKey = null;
+        repeatAssist &= command == GroupCommand.Assist;
         foreach (var client in roster.Where(c => c.ProcessId != sender.ProcessId))
         {
             string? key = command.Key(bindings, client.Character);
@@ -26,7 +35,7 @@ internal static class GroupCommandRunner
             else pending.Add(new(client, key));
         }
 
-        int sent = 0;
+        int sent = 0, matched = 0;
         long deadline = 0;
         GroupSnapshot? original = null;
         while (pending.Count > 0)
@@ -39,15 +48,28 @@ internal static class GroupCommandRunner
                 var leader = capture(sender);
                 if (original is not null && (original.Self != leader.Self || original.Zone != leader.Zone))
                     throw new InvalidDataException("Leader changed or zoned.");
-                return (Leader: leader, Steps: pending.Select(f => Prepare(command, f, leader, capture, partyKey, lastTargetKey)).ToArray());
+                // Keep the same goal through the party-key / Assist handshake.
+                // A later cycle starts fresh if the leader switches targets.
+                var goal = repeatAssist ? leader.Target : null;
+                bool wait = repeatAssist && (goal is not { SpawnId: > 0, RawType: 0 or 1, Level: > 0 } ||
+                    string.IsNullOrWhiteSpace(goal.Name) || original is not null && !SameTarget(goal, original.Target));
+                return (Leader: leader, Steps: wait ? null :
+                    pending.Select(f => Prepare(command, f, leader, capture, partyKey, lastTargetKey, goal)).ToArray());
             }, token);
-            original ??= reading.Leader;
             if (!active()) { issues.Add("Leader or settings changed."); break; }
+            if (reading.Steps is null)
+            {
+                issues.Add(original is null ? "Waiting for the leader to target a player or NPC." :
+                    "Leader's target changed. Waiting for the next cycle.");
+                break;
+            }
+            original ??= reading.Leader;
 
             pending.Clear();
             foreach (var step in reading.Steps)
             {
-                if (step.Problem is not null)
+                if (step.Matched) matched++;
+                else if (step.Problem is not null)
                     issues.Add(step.Recipient.Client.Character.Name + " · " + step.Problem);
                 else if (step.Selecting || step.Tap is null)
                     pending.Add(step.Recipient);
@@ -59,6 +81,8 @@ internal static class GroupCommandRunner
                 if (!await send(batch.Select(s => s.Tap!).ToArray(), observed))
                 { issues.Add("Sender busy, focus changed or delivery unconfirmed."); break; }
                 sent += batch.Count(s => !s.Selecting);
+                if (command == GroupCommand.Assist && waitForAssist)
+                    assisting.AddRange(batch.Where(s => !s.Selecting).Select(s => s.Recipient));
                 restore.AddRange(batch.Where(s => !s.Selecting && s.Recipient.Previous is not null).Select(s => s.Recipient));
             }
             if (pending.Count == 0) break;
@@ -79,12 +103,41 @@ internal static class GroupCommandRunner
         if (restore.Count > 0 && lastTargetKey is not null && original is not null && active())
             await RestoreTargets(restore, sender, original, capture, lastTargetKey, send, active, issues, token);
 
+        if (assisting.Count > 0 && original is not null)
+        {
+            // A native release can precede EQ switching away from the group
+            // member. Give it a bounded window before letting a due repeat run.
+            long until = Environment.TickCount64 + 400;
+            while (assisting.Count > 0 && active())
+            {
+                await Task.Delay(50, token);
+                if (!active()) break;
+                var remaining = await Task.Run(() => assisting.Where(recipient =>
+                {
+                    try
+                    {
+                        var view = capture(recipient.Client);
+                        return view.Zone == original.Zone && view.Self.SpawnId == recipient.SpawnId && view.Targets(original.Self);
+                    }
+                    catch (Exception error) when (ReadFailure(error)) { return true; }
+                }).ToList(), token);
+                assisting = remaining;
+                if (Environment.TickCount64 >= until)
+                {
+                    if (assisting.Count > 0) issues.Add("Target change unconfirmed for " +
+                        string.Join(", ", assisting.Select(r => r.Client.Character.Name)) + ".");
+                    break;
+                }
+            }
+        }
+
+        if (matched > 0) issues.Add($"{matched} already on target.");
         if (roster.Length < 2) issues.Add("Connect another group member in Action Buttons.");
         return $"{command.Name} {sender.Character.Name} · {sent} of {roster.Length - 1} hotkeys sent. " + string.Join(" ", issues);
     }
 
     private static Step Prepare(GroupCommand command, Recipient recipient, GroupSnapshot leader, Func<DetectedClient, GroupSnapshot> capture,
-        Func<DetectedClient, int, string> partyKey, Func<DetectedClient, string?>? lastTargetKey)
+        Func<DetectedClient, int, string> partyKey, Func<DetectedClient, string?>? lastTargetKey, ObservedTarget? goal)
     {
         var client = recipient.Client;
         Step Skip(string message) => new(recipient, null, false, message);
@@ -97,6 +150,9 @@ internal static class GroupCommandRunner
             if (recipient.Slot != 0 && (slot != recipient.Slot || current.Self.SpawnId != recipient.SpawnId))
                 return Skip("Group position or character changed.");
 
+            if (goal is not null && current.Target?.SpawnId == goal.SpawnId)
+                return SameTarget(current.Target, goal) ? new(recipient, null, false, null, Matched: true)
+                    : Skip("Target readings disagree. Waiting for the next cycle.");
             bool selecting = !current.Targets(leader.Self);
             if (selecting && recipient.Slot != 0) return new(recipient, null, false, null);
             string? hotkey = recipient.Override;
@@ -179,9 +235,7 @@ internal static class GroupCommandRunner
                 try
                 {
                     var current = capture(r.Client);
-                    return current.Zone == leader.Zone && current.Self.SpawnId == r.SpawnId &&
-                        current.Target is { } now && r.Previous is { } old && now.SpawnId == old.SpawnId &&
-                        now.Name == old.Name && now.RawType == old.RawType;
+                    return current.Zone == leader.Zone && current.Self.SpawnId == r.SpawnId && SameTarget(current.Target, r.Previous);
                 }
                 catch (Exception e) when (ReadFailure(e)) { return false; }
             }).ToArray(), token);

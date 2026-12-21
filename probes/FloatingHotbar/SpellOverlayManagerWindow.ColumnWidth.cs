@@ -21,10 +21,12 @@ public partial class SpellOverlayManagerWindow
         }
         catch(Exception error) { owner.ShowContainerEditError(error.Message);return false; }
     }
+    private static int ResizedColumnWidth(int width, double localDelta, bool left) =>
+        (int)Math.Clamp(Math.Round(width + (left ? -localDelta : localDelta)), 260, 700);
     private void MoveFloatingColumnWidth(SpellOverlayWindow owner,double screenX)
     {
         if(columnWidthEdit is not {} edit || !ReferenceEquals(owner,edit.Owner) || !double.IsFinite(screenX)) return;
-        int width=(int)Math.Clamp(Math.Round(edit.Width+(screenX-edit.StartX)/edit.Factor*(edit.Left?-1:1)),260,700);
+        int width=ResizedColumnWidth(edit.Width,(screenX-edit.StartX)/edit.Factor,edit.Left);
         if(width==edit.Preview) return;edit.Preview=width;RedrawColumnWidths();
     }
     private System.Drawing.Point PreviewColumnOrigin(string container,System.Drawing.Point origin) =>
@@ -65,10 +67,9 @@ public partial class SpellOverlayManagerWindow
                 library=library with { Containers=library.Containers!.Select(c=>c.Id==container.Id
                     ? c with { FreePosition=moved.FreePosition,X=moved.X,Y=moved.Y,Screens=moved.Screens } : c).ToArray() };
             }
-            savedBytes=SpellOverlayStore.Save(path,library,edit.Bytes);savedLibrary=library;RestoreSavedDraft();
+            PersistLibrary(library, edit.Bytes); RestoreSavedDraft();
             generation++;applied=ActiveBars();
             if(!review) ReconcileSaved();
-            Status("Character column width saved");
         }
         catch(Exception error) { owner.ShowContainerEditError(error.Message); }
         finally

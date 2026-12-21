@@ -24,6 +24,8 @@ internal sealed partial class FloatingWorkspace
             "temporary zoning waits and cancels the gesture without permanently invalidating its session");
         check(pressed is null && dragged is null && pressedAction == -1 && !Capture,
             "temporary identity loss clears the held mouse gesture");
+        check(LoadingWindows.Length > 0 && ShortcutClients.Length == 0 && !SharingReady,
+            "zoning retains only local toggle windows and suspends both pass-through channels");
         var waiting = Status();
         check(waiting is { Ok: false } && waiting.Session == originalStatus?.Session
             && waiting.Message.Contains("waiting", StringComparison.OrdinalIgnoreCase),
@@ -42,6 +44,8 @@ internal sealed partial class FloatingWorkspace
         ReadIdentity = expected => expected with { Character = expected.Character with { Level = expected.Character.Level - 1 } };
         check(CheckIdentities() && !identityUnavailable && !identityBlocked && !CloseAfterClear,
             "same character, class and session recover automatically after zoning or a lost level");
+        check(LoadingWindows.Length == 0 && SharingReady,
+            "verified identities restore pass-through readiness after zoning");
         var restored = Status();
         check(restored is { Ok: true, Paused: false } && restored.Session == originalStatus?.Session
             && Handle.ToInt64() == originalWindow && spellWindows.Count == registrations.Count

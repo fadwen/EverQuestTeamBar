@@ -8,10 +8,8 @@ public partial class SpellOverlayManagerWindow
     private AbilitySnapshot editorAbilities = new([]);
     private void ShowAbilityHint()
     {
-        var rule = (WatchList.SelectedItem as SpellWatchChoice)?.Rule;
-        var action = rule is null ? null : editorAbilities.Find(rule, spellCatalog);
-        AbilityHint.Text = action?.Description ?? (rule?.AutoKey == true || rule?.TimerOnly == true
-            ? editorAbilities.Problem ?? "No unique ability for this persona. Refresh or record a shortcut." : "");
+        var rule = selectedRule?.Rule;
+        AbilityHint.Text = rule is null ? "" : editorAbilities.EditorHint(rule, spellCatalog);
         AbilityHint.Visibility = AbilityHint.Text.Length == 0 ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
     }
     private string? editorCatalogSource;
@@ -46,7 +44,7 @@ public partial class SpellOverlayManagerWindow
 
     private Task RefreshEditorCatalog()
     {
-        if (review || closed || !runtimeInitialized || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData)) return Task.CompletedTask;
+        if (selected is null || review || closed || !runtimeInitialized || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData)) return Task.CompletedTask;
         return LoadEditorCatalog(SelectedCatalogClient(), selected?.Character);
     }
 
@@ -56,20 +54,32 @@ public partial class SpellOverlayManagerWindow
         string source = client?.ExecutablePath ?? "offline:" + character;
         bool changedSource = !string.Equals(source, editorCatalogSource, StringComparison.OrdinalIgnoreCase);
         editorCatalogSource = source;
-        if (changedSource) SetCatalog(new(new Dictionary<int, string>(), null, "Loading this character's spell definitions…"));
+        if (changedSource)
+        {
+            editorAbilities = new([], "Checking this character’s abilities");
+            SetCatalog(new(new Dictionary<int, string>(), null, "Loading this character's spell definitions…"));
+            ShowAbilityHint();
+            RefreshAddSources();
+        }
         try
         {
-            bool matches = client is not null && selected?.MatchesPersona(client.Character.Class) == true;
+            string? unavailable = client is null
+                ? detected.Any(c => c.Character.Name.Equals(character, StringComparison.OrdinalIgnoreCase))
+                    ? "Multiple EQ windows match this character."
+                    : "Load this character in EQ, then refresh."
+                : selected?.MatchesPersona(client.Character.Class) == true ? null
+                    : "Switch to a persona shown by this column, then refresh.";
             var (names, snapshot) = await Task.Run(() =>
             {
                 var installed = ReadSpellNames(client);
-                return (installed, matches ? AbilityReader.Capture(client!, installed, true)
-                    : new AbilitySnapshot([], "Load this character and persona in EQ, then refresh."));
+                return (installed, unavailable is null ? AbilityReader.Capture(client!, installed, true)
+                    : new AbilitySnapshot([], unavailable));
             });
             if (closed || request != catalogRequest || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData)) return;
             editorAbilities = snapshot;
             SetCatalog(names);
             ShowAbilityHint();
+            RefreshAddSources();
             if (SpellSourceChoice.SelectedIndex >= 2) RefreshSearchResults();
         }
         catch (Exception error)
@@ -78,6 +88,8 @@ public partial class SpellOverlayManagerWindow
             {
                 editorAbilities = new([], "Abilities unavailable.");
                 SetCatalog(new(new Dictionary<int, string>(), null, error.Message));
+                ShowAbilityHint();
+                RefreshAddSources();
             }
         }
     }

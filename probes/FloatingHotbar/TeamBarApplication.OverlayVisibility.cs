@@ -52,6 +52,7 @@ internal sealed partial class TeamBarApplication
         bool pinned = ShouldPinOverlays();
         if (pinned == overlaysTopmost) return;
         overlaysTopmost = pinned;
+        if (sharingIndicator != null) sharingIndicator.Topmost = pinned;
         AppInputSession.Current?.SetOverlayTopmost(pinned);
         SpellOverlayManagerWindow.CurrentManager?.SetOverlayTopmost(pinned);
         if (!pinned) ActiveGameViewSession?.UnpinSwapButtons();

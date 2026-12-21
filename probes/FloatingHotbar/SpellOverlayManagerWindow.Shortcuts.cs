@@ -16,26 +16,32 @@ public partial class SpellOverlayManagerWindow
 
     private void RecordSpellKey_Click(object sender, W.RoutedEventArgs e)
     {
-        if (loading || WatchList.SelectedItem is not SpellWatchChoice choice || !CurrentChoice(choice)) return;
+        if (loading || selectedRule is not SpellWatchChoice choice || !CurrentChoice(choice)) return;
         SpellRecorder.Start(RecordSpellKey, chord => SetSpellKey(choice, chord));
+    }
+
+    private void ChooseSpellKey_Chosen(string chord)
+    {
+        CancelSpellRecording();
+        if (selectedRule is SpellWatchChoice choice) SetSpellKey(choice, chord);
     }
 
     private void ClearSpellKey_Click(object sender, W.RoutedEventArgs e)
     {
         CancelSpellRecording();
-        if (WatchList.SelectedItem is SpellWatchChoice choice) SetSpellKey(choice, null);
+        if (selectedRule is SpellWatchChoice choice) SetSpellKey(choice, null);
     }
 
     private void AutoSpellKey_Click(object sender, W.RoutedEventArgs e)
     {
         CancelSpellRecording();
-        if (WatchList.SelectedItem is SpellWatchChoice choice)
+        if (selectedRule is SpellWatchChoice choice)
             SetSpellKey(choice, null, AutoSpellKey.IsChecked == true);
     }
 
     private void SetSpellKey(SpellWatchChoice choice, string? chord, bool automatic = false)
     {
-        if (loading || !ReferenceEquals(WatchList.SelectedItem, choice) || !CurrentChoice(choice) || choice.Rule.ClickKey == chord && choice.Rule.AutoKey == automatic) return;
+        if (loading || !ReferenceEquals(selectedRule, choice) || !CurrentChoice(choice) || choice.Rule.ClickKey == chord && choice.Rule.AutoKey == automatic) return;
         var rules = selected!.Spells.ToArray();
         rules[choice.Index] = choice.Rule with { ClickKey = chord, AutoKey = automatic };
         Replace(selected with { Spells = rules });
@@ -55,6 +61,7 @@ public partial class SpellOverlayManagerWindow
     private void OpenOverlaySettings(string id)
     {
         ReopenSettings();
+        if (!LeaveAttached()) return;
         ShowBarEditor();
         if (definitions.FirstOrDefault(d => d.Id == id) is { } definition) OverlayList.SelectedItem = definition;
     }

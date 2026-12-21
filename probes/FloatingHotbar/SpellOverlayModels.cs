@@ -37,6 +37,11 @@ internal sealed record SpellOverlayDefinition(string Id, string Name, string Cha
     [JsonIgnore] internal bool TightSpacing { get; init; }
     public string? ColumnGroup { get; init; }
     public int ColumnOrder { get; init; }
+    // A missing filter preserves the original single-class format. An empty list is an explicit Any class.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? VisibleClasses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UseDockNameplates { get; init; }
     public bool ShowNameplateResources { get; init; } = true;
     // Read older columns with separate toggles. Only the combined setting is saved.
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
@@ -49,9 +54,20 @@ internal sealed record SpellOverlayDefinition(string Id, string Name, string Cha
         get => targetNameplate ?? (ShowTargetName || ShowTargetHealth);
         init => targetNameplate = value;
     }
-    public string CharacterPersona => PersonaClass is null ? Character : $"{Character} · {PersonaClass}";
-    [JsonIgnore] public string EditorName => string.IsNullOrWhiteSpace(Name) ? $"Unnamed bar · {Id[^Math.Min(6, Id.Length)..]}" : Name;
-    internal bool MatchesPersona(string? value) => PersonaClass is null || string.Equals(PersonaClass, value, StringComparison.OrdinalIgnoreCase);
+    [JsonIgnore] internal string PersonaLabel => VisibleClasses switch
+    {
+        [] => "Any class",
+        { } classes => string.Join(", ", classes),
+        _ => PersonaClass ?? ""
+    };
+    public string CharacterPersona => PersonaLabel.Length == 0 ? Character : $"{Character} · {PersonaLabel}";
+    [JsonIgnore] public string EditorName => string.IsNullOrWhiteSpace(Name) ? (!string.IsNullOrWhiteSpace(Character) ? CharacterPersona : "Unnamed column") : Name;
+    internal bool MatchesPersona(string? value) => VisibleClasses switch
+    {
+        null => PersonaClass is null || string.Equals(PersonaClass, value, StringComparison.OrdinalIgnoreCase),
+        [] => Identity.Classes.Contains(value, StringComparer.OrdinalIgnoreCase),
+        _ => VisibleClasses.Contains(value, StringComparer.OrdinalIgnoreCase)
+    };
     [JsonIgnore] internal bool HasClickMappings => Spells.Any(s => s.HasAction) || DockGroups?.Any(g => g.ButtonIds.Length > 0) == true;
 }
 internal sealed record SpellOverlayLibrary(int Version, SpellOverlayDefinition[] Overlays)
@@ -244,6 +260,11 @@ internal static class SpellOverlayStore
             if ((library.Version >= 2 || overlay.PersonaClass is not null)
                 && !Identity.Classes.Contains(overlay.PersonaClass, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidDataException("Choose a class for each spell bar.");
+            if (overlay.VisibleClasses is { } visible && (library.Version < 2 || visible.Length > Identity.Classes.Length
+                || visible.Any(c => !Identity.Classes.Contains(c, StringComparer.OrdinalIgnoreCase))
+                || visible.Distinct(StringComparer.OrdinalIgnoreCase).Count() != visible.Length
+                || visible.Length > 0 && !visible.Contains(overlay.PersonaClass, StringComparer.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Choose valid personas or Any class for each column.");
             var spells = new HashSet<(int, SpellTargetKind)>();
             SpellDockRules.Validate(overlay.DockGroups);
             foreach (var rule in overlay.Spells)

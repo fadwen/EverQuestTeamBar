@@ -88,8 +88,18 @@ internal static class IdentityResolver
     {
         internal MemoryReader Memory { get; }
         internal Resolved Resolved { get; }
-        internal IdentityLayout Layout { get; }
+        private readonly IdentityLayout? layout;
+        internal IdentityLayout Layout => layout ?? throw new InvalidOperationException("A window focus check has no character data.");
         internal Session(int pid, long? started, MemoryFeature feature = MemoryFeature.DataCollection)
+            : this(pid, started, feature, bindCharacter: true) { }
+
+        // EQ can keep its chat controls alive while rebuilding the character.
+        // This focus-only session still verifies the process and image, and
+        // cannot supply a layout to a character reader.
+        internal static Session ForWindowFocus(int pid, long started) =>
+            new(pid, started, MemoryFeature.ScreenDetection, bindCharacter: false);
+
+        private Session(int pid, long? started, MemoryFeature feature, bool bindCharacter)
         {
             Memory = new(pid, feature);
             try
@@ -98,7 +108,7 @@ internal static class IdentityResolver
                     throw new InvalidDataException("The selected client restarted. Refresh the character list.");
                 Resolved = FileLayout(Memory.Path);
                 Resolved.VerifyLoaded(Memory.Read, Memory.Base);
-                Layout = Resolved.Bind(Memory.Read, Memory.Base);
+                if (bindCharacter) layout = Resolved.Bind(Memory.Read, Memory.Base);
             }
             catch { Memory.Dispose(); throw; }
         }
@@ -106,7 +116,8 @@ internal static class IdentityResolver
         {
             if (!ReferenceEquals(Resolved, FileLayout(Memory.Path)))
                 throw new InvalidDataException("The identity layout changed during reading.");
-            VerifyBinding(Resolved, Memory.Read, Memory.Base, Layout);
+            if (layout is null) Resolved.VerifyLoaded(Memory.Read, Memory.Base);
+            else VerifyBinding(Resolved, Memory.Read, Memory.Base, layout);
         }
         internal static void VerifyBinding(Resolved resolved, Func<ulong, int, byte[]> read, ulong image, IdentityLayout layout)
         {

@@ -19,8 +19,10 @@ public partial class SpellOverlayManagerWindow
         int position=Array.FindIndex(ActionDocks.Items(bar),item=>item.Key==destination);
         var moved=ActionDocks.Move(bar,source,position);
         var next=savedLibrary with { Overlays=savedLibrary.Overlays.Select(b=>b.Id==id ? b with { ActionOrder=moved.ActionOrder } : b).ToArray() };
-        savedBytes=SpellOverlayStore.Save(path,next,savedBytes);
-        savedLibrary=next; RestoreSavedDraft(); ReconcileSaved();
+        var before = savedLibrary;
+        PersistLibrary(next, savedBytes);
+        RecordActionUndo(before, savedLibrary);
+        RestoreSavedDraft(); ReconcileSaved();
     }
 
     private void OpenFloatingButtonEditor(SpellOverlayWindow owner, W.FrameworkElement anchor, SpellDockSide side,
@@ -29,17 +31,24 @@ public partial class SpellOverlayManagerWindow
         if (owner.ButtonEditorOverlayId is not { } overlayId) return;
         OpenActionPicker(owner,anchor,overlayId,side,groupId,buttonId,column,newColumn,row);
     }
+    // The first shared placement creates the group in the same save as its button.
+    private bool IsSharedDestination(string id, string? groupId) =>
+        selected is null && dockContainerId == id && SelectedContainer?.Id == id &&
+        (sharedGroupsSelected || (groupId is null && DockContextGroups.Length == 0));
+
     private void OpenActionPicker(SpellOverlayWindow? owner, W.FrameworkElement? anchor, string overlayId, SpellDockSide side,
         string? groupId,string? buttonId,int column,bool newColumn,int? row)
     {
-        var bar = EditableBar(owner, overlayId);
+        bool shared = owner is null && IsSharedDestination(overlayId, groupId);
+        SpellOverlayDefinition? Bar() => shared ? null : review ? definitions.Single(d => d.Id == overlayId) : EditableBar(owner, overlayId);
+        var bar = Bar();
         var profile = ButtonProfile();
-        var team = TeamEditing.Load(profile);
-        var buttons = ReadDockButtons();
+        var team = review ? new TeamDefinition(1, [], [], []) : TeamEditing.Load(profile);
+        var buttons = review ? savedDockButtons : ReadDockButtons();
         var theme = FloatingThemes.ForApplication(preferences.Load()).Selected;
-        SpellDockGroup? TargetGroup(SpellOverlayDefinition definition)
+        SpellDockGroup? TargetGroup()
         {
-            var groups = definition.DockGroups ?? [];
+            var groups = (shared ? SelectedContainer?.DockGroups : Bar()?.DockGroups) ?? [];
             if (groupId is not null)
                 return groups.SingleOrDefault(g => g.Id == groupId && g.Side == side)
                     ?? throw new InvalidDataException("That button group moved. Open it again.");
@@ -47,18 +56,18 @@ public partial class SpellOverlayManagerWindow
                 throw new InvalidDataException("This side now has buttons. Choose a row or column in its group.");
             return groups.FirstOrDefault(g => g.Side == side);
         }
-        var group = TargetGroup(bar);
+        var group = TargetGroup();
 
-        void Save(OverlayButtonAction action, SavedButton? source = null, StandaloneButton? draft = null)
+        string Save(OverlayButtonAction action, SavedButton? source = null, StandaloneButton? draft = null, OverlayButtonView? view = null)
         {
             if (buttonId is null)
             {
-                var current = TargetGroup(EditableBar(owner, overlayId));
+                var current = TargetGroup();
                 if (!SameColumnLayout(current, group))
                     throw new InvalidDataException("This group's layout changed. Choose the row or column again.");
             }
-            SaveOverlayButton(owner, overlayId, profile, new(action, side, group?.Id, source, draft,
-                Column: column, PlacementId: buttonId, NewColumn: newColumn, Row: row));
+            return SaveOverlayButton(owner, overlayId, profile, new(action, side, group?.Id, source, draft,
+                Column: column, PlacementId: buttonId, NewColumn: newColumn, Row: row, View: view, SharedDock: shared));
         }
         W.Window? modal=null;
         void Show(W.Window panel)
@@ -72,36 +81,42 @@ public partial class SpellOverlayManagerWindow
         }
         void ShowEditor(SavedButton? source, GroupCommand? preset = null)
         {
-            var recipientTeam = team;
-            foreach (var saved in buttons)
-                recipientTeam = TeamEditing.IncludeButtonRecipients(recipientTeam, saved.Value);
-            recipientTeam = TeamEditing.MergeDetected(recipientTeam, detected);
-            var defaultTarget = recipientTeam.Characters.FirstOrDefault(c => c.Name.Equals(bar.Character, StringComparison.OrdinalIgnoreCase));
-            var draft = source is null
-                ? new StandaloneButton(1, "new-button", "", recipientTeam.Characters, recipientTeam.Personas,
-                    defaultTarget is null ? [] : [new(new(CharacterId: defaultTarget.Id), "")], [], Floating: false)
-                : source.Value with { Characters = recipientTeam.Characters, Personas = recipientTeam.Personas };
+            var draft = PrepareButton(team, buttons, bar, source);
             if (preset is not null)
                 draft = draft with { Label = preset.ButtonLabel, Icon = preset.ButtonIcon, Rules = [], GroupAction = preset.Trigger };
-            int uses = source is null ? 0 : ButtonPlacementCount(source.Value, savedLibrary, team);
-            Show(OverlayButtonEditor.CreateEditor(theme, draft, source is null, uses,
-                edited => Save(source is null ? OverlayButtonAction.Create : OverlayButtonAction.EditSynced, source, edited),
+            string[] locations = source == null ? [] : ActionReferences.Button(savedLibrary, team, source.Value);
+            OverlayButtonView? view = side == SpellDockSide.Inline && source != null
+                ? group!.Layout.First(p => p.ButtonId == buttonId).View ?? source.Value.View : null;
+            OverlayButtonView? changedView = null;
+            string? created = null;
+            Show(OverlayButtonEditor.CreateEditor(theme, draft, source is null, locations.Length,
+                edited => created = Save(source is null ? OverlayButtonAction.Create : OverlayButtonAction.EditSynced, source, edited, changedView),
                 remove: source is null ? null : () => Save(OverlayButtonAction.Remove, source),
-                effects: side==SpellDockSide.Inline ? ActionEffectNames(bar) : null));
+                effects: side == SpellDockSide.Inline && bar != null ? () => ActionEffectNames(bar) : null,
+                view: view, setView: value => changedView = value,
+                advanced: source == null ? null : record => ShortcutOptions(profile, source, record),
+                places: locations, detach: source == null ? null : (edited, size) =>
+                    Save(OverlayButtonAction.Detach, source, edited, size)));
+            if (owner is null && source is null && created is not null)
+                Act(() => SelectPlacedButton(overlayId, shared, group?.Id, created));
         }
 
         if (buttonId is null)
         {
-            string title = groupId is null ? "Add a button" : newColumn ? $"Start column {column + 1}" : $"Add to column {column + 1}";
+            bool inline = side == SpellDockSide.Inline && bar != null;
+            var title = inline ? bar!.CharacterPersona : group?.EditorName ?? side + " controls";
+            if (!inline && group != null) title += " · Column " + (column + 1);
             if (row is { } selectedRow) title += $", row {selectedRow + 1}";
-            bool inline = side == SpellDockSide.Inline && savedLibrary.ActionButtons is not null;
-            var available = inline ? savedLibrary.ActionButtons!.Where(w=>!bar.Spells.Any(p=>p.ActionId==w.ActionId ||
-                p.SpellId==w.SpellId && p.Target==w.Target)).OrderBy(w=>w.DisplayName).ToArray() : [];
-            Show(OverlayButtonEditor.CreatePicker(theme, buttons, group?.ButtonIds ?? [],
-                source => Save(OverlayButtonAction.Link, source), () => ShowEditor(null), inline ? "Add action · " + bar.Character : title,
-                preset => ShowEditor(null, preset), available,
-                inline ? w=>LinkAbility(overlayId,w) : null,
-                inline ? ()=> { OpenOverlaySettings(overlayId); if(selected?.Id==overlayId) ShowAdd_Click(this,new()); } : null, AbilityUsage));
+            string[] included = inline && owner == null
+                ? (bar!.DockGroups ?? []).Where(g => g.Side == SpellDockSide.Inline).SelectMany(g => g.ButtonIds).ToArray()
+                : group?.ButtonIds ?? [];
+            void PlaceButton(SavedButton button, bool copy)
+            {
+                var id = Save(copy ? OverlayButtonAction.Copy : OverlayButtonAction.Link, button);
+                if (owner == null) Act(() => SelectPlacedButton(overlayId, shared, group?.Id, id));
+            }
+            ShowAddPicker(owner == null ? null : Show, title, inline ? bar : null, team, buttons, included,
+                PlaceButton, preset => ShowEditor(null, preset));
             return;
         }
         if (group?.ButtonIds.Contains(buttonId) != true) throw new InvalidDataException("This placement has changed. Open it again.");
@@ -109,6 +124,19 @@ public partial class SpellOverlayManagerWindow
         if (source is null)
             Show(OverlayButtonEditor.CreateMissing(theme, () => Save(OverlayButtonAction.Remove)));
         else ShowEditor(source);
+    }
+
+    private StandaloneButton PrepareButton(TeamDefinition team, SavedButton[] buttons, SpellOverlayDefinition? bar, SavedButton? source)
+    {
+        var recipientTeam = team;
+        foreach (var saved in buttons)
+            recipientTeam = TeamEditing.IncludeButtonRecipients(recipientTeam, saved.Value);
+        recipientTeam = TeamEditing.MergeDetected(recipientTeam, detected);
+        var defaultTarget = recipientTeam.Characters.FirstOrDefault(c => c.Name.Equals(bar?.Character, StringComparison.OrdinalIgnoreCase));
+        return source is null
+            ? new StandaloneButton(1, "new-button", "", recipientTeam.Characters, recipientTeam.Personas,
+                defaultTarget is null ? [] : [new(new(CharacterId: defaultTarget.Id), "")], [], Floating: false)
+            : source.Value with { Characters = recipientTeam.Characters, Personas = recipientTeam.Personas };
     }
 
     private IReadOnlyDictionary<int,string> ActionEffectNames(SpellOverlayDefinition bar)
@@ -144,56 +172,70 @@ public partial class SpellOverlayManagerWindow
         return SpellContainers.Editable(savedLibrary,overlayId);
     }
 
-    private static int ButtonPlacementCount(StandaloneButton button, SpellOverlayLibrary library, TeamDefinition team) =>
-        library.Overlays.Sum(bar => bar.DockGroups?.Count(group => group.ButtonIds.Contains(button.Id)) ?? 0)
-        + (library.Containers?.Sum(c=>c.DockGroups?.Count(g=>g.ButtonIds.Contains(button.Id)) ?? 0) ?? 0)
-        + (team.Groups?.Count(group => group.Buttons.Any(p => p.ButtonId == button.Id)) ?? 0)
-        + (button.Floating ? 1 : 0);
-
-    private void SaveOverlayButton(SpellOverlayWindow? owner, string overlayId, string profile, OverlayButtonChange change)
+    private string SaveOverlayButton(SpellOverlayWindow? owner, string overlayId, string profile, OverlayButtonChange change)
     {
-        var bar = EditableBar(owner, overlayId);
+        if (dirty && !FlushAutoSave()) throw new IOException("Finish saving dock settings before editing its buttons.");
+        if (change.SharedDock)
+        {
+            if (owner != null || closed || review || !IsSharedDestination(overlayId, change.GroupId) ||
+                SelectedDock?.Id != change.GroupId || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData))
+                throw new InvalidOperationException("Reopen this button in its shared group.");
+        }
+        else
+        {
+            var bar = EditableBar(owner, overlayId);
+            if (!SameDockGroups(SpellContainers.Editable(DraftLibrary(), overlayId).DockGroups, bar.DockGroups))
+                throw new IOException("Finish the pending group changes in Settings, then reopen this button.");
+        }
         var setup = TeamBarApplication.Current?.OpenSetupForProfile(profile);
         if (change.Action == OverlayButtonAction.EditSynced && change.Source is { } source && setup?.HasPendingButtonEdit(source.Value.Id) == true)
             throw new InvalidOperationException("Finish the pending edits to this button in Settings before updating its shared shortcuts.");
-        int index = definitions.ToList().FindIndex(d => d.Id == overlayId);
-        if (index < 0 || !SameDockGroups(SpellContainers.Editable(DraftLibrary(),overlayId).DockGroups, bar.DockGroups))
-            throw new IOException("Finish the pending group changes in Settings, then reopen this button.");
-
-        var result = SpellOverlayButtonEditing.Save(profile, path, savedLibrary, savedBytes, overlayId, change);
+        int index = change.SharedDock ? -1 : definitions.ToList().FindIndex(d => d.Id == overlayId);
+        if (!change.SharedDock && index < 0) throw new IOException("Reopen this column to edit its buttons.");
+        var before = savedLibrary;
+        var result = PersistChange(() => SpellOverlayButtonEditing.Save(profile, path, savedLibrary, savedBytes, overlayId, change));
         savedBytes = result.Bytes; savedLibrary = result.Library;
         RestoreContainers();
-        var latest = savedLibrary.Overlays.Single(d => d.Id == overlayId);
+        if (change.Action == OverlayButtonAction.Remove) RecordActionUndo(before, savedLibrary);
+        var latest = change.SharedDock ? null : savedLibrary.Overlays.Single(d => d.Id == overlayId);
         // The edit is already on disk. Refresh the display if reconciliation fails.
         try
         {
-            var editorDraft = definitions[index] with { DockGroups = latest.DockGroups };
-            loading = true;
-            try
+            if (latest != null)
             {
-                definitions[index] = editorDraft;
-                if (selected?.Id == overlayId) { selected = editorDraft; OverlayList.SelectedItem = editorDraft; }
+                var editorDraft = definitions[index] with { DockGroups = latest.DockGroups, ActionOrder = latest.ActionOrder };
+                loading = true;
+                try
+                {
+                    definitions[index] = editorDraft;
+                    if (selected?.Id == overlayId) { selected = editorDraft; OverlayList.SelectedItem = editorDraft; }
+                }
+                finally { loading = false; }
             }
-            finally { loading = false; }
             var allButtons = StandaloneButtons.Load(profile);
             var team = TeamEditing.Load(profile);
             dockReadGeneration++;
             savedDockButtons = allButtons;
             dockLibraryError = null;
-            if (change.Action is OverlayButtonAction.Create or OverlayButtonAction.EditSynced)
+            if (change.Action is OverlayButtonAction.Create or OverlayButtonAction.EditSynced or OverlayButtonAction.Copy or OverlayButtonAction.Detach)
             {
                 setup?.ObserveSavedOverlayButton(allButtons.Single(b => b.Value.Id == result.ButtonId));
                 AppInputSession.UpdateSavedConfiguration(profile, team, allButtons, preserveClearedHotkeys: true);
             }
             if (selected?.Id == overlayId) LoadDockEditor();
-            RequestInputRosterRefresh();
-            ReconcileSaved();
+            else RefreshDockButtonViews();
+            if (!overlaysHidden)
+            {
+                RequestInputRosterRefresh();
+                ReconcileSaved();
+            }
         }
         catch (Exception error)
         {
             nextDiscovery = DateTime.MinValue;
-            applied = applied.Select(d => d.Id == overlayId ? latest : d).ToArray();
+            if (latest != null) applied = applied.Select(d => d.Id == overlayId ? latest : d).ToArray();
             Status("Button saved. Refreshing the display: " + error.Message, true);
         }
+        return result.ButtonId;
     }
 }

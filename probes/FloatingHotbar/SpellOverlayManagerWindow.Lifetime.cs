@@ -62,20 +62,38 @@ public partial class SpellOverlayManagerWindow
     internal bool PrepareSettingsExit()
     {
         FlushAutoSave();
-        if (!dirty) return true;
+        if (!dirty && attached?.Pending != true) return true;
         if (!ConfirmDiscardChanges()) return false;
-        RestoreSavedDraft(); return true;
+        DiscardEditorChanges();
+        return true;
     }
     private void RestoreSavedDraft()
     {
         string? selectedId = selected?.Id;
+        bool dockVisible = containerEditor.Visibility == W.Visibility.Visible;
+        var actionKey = previewSelection?.Key;
         loading = true;
         definitions.Clear();
         foreach (var definition in savedLibrary.Overlays) definitions.Add(definition);
         RestoreContainers();
+        if (dockVisible && SelectedContainer is not null)
+        {
+            loading = false; dirty = false; lookupGeneration++;
+            ShowContainerEditor(sharedGroupsSelected);
+            return;
+        }
         selected = definitions.FirstOrDefault(d => d.Id == selectedId) ?? definitions.FirstOrDefault();
         OverlayList.SelectedItem = selected;
-        loading = false; dirty = false; lookupGeneration++; LoadEditor();
+        loading = false; dirty = false; lookupGeneration++;
+        ShowBarEditor();
+        LoadEditor();
+        if (selected is not null && selected.Id == selectedId)
+        {
+            var action = ActionDocks.Items(selected).FirstOrDefault(a => a.Key == actionKey && a.VisibleFor(PreviewTarget));
+            previewInlineKey = action?.Placement is not null ? action.Key : null;
+            SelectRule(action?.Index ?? -1);
+            RefreshActionRows();
+        }
     }
     private void HandleSettingsClosing(CancelEventArgs e, bool persistent, Func<bool> discard)
     {
@@ -90,11 +108,11 @@ public partial class SpellOverlayManagerWindow
     {
         if (exiting) return;
         FlushAutoSave();
-        if (dirty)
+        if (dirty || attached?.Pending == true)
         {
             ReopenSettings();
             if (!ConfirmDiscardChanges()) return;
-            RestoreSavedDraft();
+            DiscardEditorChanges();
         }
         try { if (!preserveLoadedState) RememberLoaded(false); }
         catch (Exception error) { Status("Could not save overlay startup state: " + error.Message, true); return; }

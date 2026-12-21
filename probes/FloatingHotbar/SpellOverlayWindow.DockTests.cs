@@ -297,7 +297,7 @@ public partial class SpellOverlayManagerWindow
             Replace(original with { DockGroups = SpellDockTests.Groups() }); savedDockButtons = SpellDockTests.Buttons(); LoadEditor();
             SelectRule(0); SpellAlias.Text = "My spell";
             check(selected!.Spells[0].Alias == "My spell" && selected.Spells[0].Name == original.Spells[0].Name
-                && WatchList.Items.OfType<SpellWatchChoice>().First().Name == "My spell", "alias editor updates the watched label without replacing spell identity");
+                && watchChoices.First().Rule.DisplayName == "My spell", "alias editor updates the watched label without replacing spell identity");
             SpellAlias.Text = ""; check(selected.Spells[0].Alias is null, "clearing the alias restores the normal name");
             dockSelection = "support"; LoadDockEditor();
             UpdateDock(SelectedDock! with { Scale = 1.35, ButtonIds = ["invis", "assist", "heal"] }); int previousColumns = SelectedDock!.Columns;

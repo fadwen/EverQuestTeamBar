@@ -18,7 +18,9 @@ internal sealed record GroupCommand(string Name, string Trigger, string KeyPrefi
 
     internal string ButtonLabel => Name + " me";
     internal string ButtonIcon => this == Follow ? "follow" : "target";
-    internal string ButtonHint => $"{Title} · Click once from the active EQ window. Uses Settings → Keyboard Shortcuts.";
+    internal string ButtonHint => this == Assist
+        ? "Click to assist the active character · Hold to keep assisting that character across EQ windows."
+        : $"{Title} · Click once from the active EQ window. Uses Settings → Keyboard Shortcuts.";
     internal string Slash => "/" + Name.ToLowerInvariant();
     internal string Title => "All " + Name.ToLowerInvariant() + " sender";
     internal bool OwnsKey(string action) => action.StartsWith(KeyPrefix, StringComparison.Ordinal);
@@ -33,6 +35,15 @@ internal sealed record GroupCommand(string Name, string Trigger, string KeyPrefi
 internal static class KeyboardShortcuts
 {
     internal const string Master = "keyboard-control", Buttons = "button-shortcuts", Overlays = "spell-overlays";
+    internal const string MouseSharing = "toggle-mouse-sharing";
+    internal static bool IsSharingToggle(string action) => action is Sharing or MouseSharing;
+    internal const string Sharing = "toggle-key-sharing", Forward = "share-key:", Switch = "switch-character:";
+    internal static string SwitchTo(string name) => Switch + name.ToUpperInvariant();
+    internal static ShortcutChoice[] ButtonChoices(string prefix, string id, string name) =>
+        [new(prefix + "run:" + RepeatActionKeys.Saved(id), "Activate " + name, true),
+         new(prefix + "repeat:" + RepeatActionKeys.Saved(id), "Toggle repeat for " + name, true)];
+    internal static bool IsSwitch(string action) => action.StartsWith(Switch, StringComparison.Ordinal);
+    internal static bool IsForward(string action) => action.StartsWith(Forward, StringComparison.Ordinal);
     private const string ButtonPrefix = "button:";
     internal static readonly IReadOnlyDictionary<int, string> KeysByScan = InputKeys.Names.ToDictionary(InputKeys.Scan);
 
@@ -42,13 +53,15 @@ internal static class KeyboardShortcuts
     internal static bool IsButton(string action) => action.StartsWith(ButtonPrefix, StringComparison.Ordinal);
 
     internal static bool Applies(string action, string prefix) =>
-        action is Master or Buttons or Overlays || GroupCommand.FromTrigger(action) != null || action.StartsWith(prefix, StringComparison.Ordinal);
+        action is Master or Buttons or Overlays or Sharing or MouseSharing || IsSwitch(action) || GroupCommand.FromTrigger(action) != null || action.StartsWith(prefix, StringComparison.Ordinal);
 
     internal static readonly ShortcutChoice[] PageChoices =
     [
         new(Master, "Toggle keyboard shortcuts"),
         new(Buttons, "Toggle saved-button shortcuts"),
         new(Overlays, "Toggle action docks"),
+        new(Sharing, "Toggle key pass-through"),
+        new(MouseSharing, "Toggle mouse sharing"),
         new(GroupCommand.Follow.Trigger, GroupCommand.Follow.Title),
         new(GroupCommand.Assist.Trigger, GroupCommand.Assist.Title)
     ];
@@ -58,7 +71,7 @@ internal static class KeyboardShortcuts
         string prefix = ProfilePrefix(profile);
         var choices = new List<ShortcutChoice>(PageChoices);
         foreach (var (id, name) in team.Buttons.Select(b => (RepeatActionKeys.Team(b.Id), string.IsNullOrWhiteSpace(b.Label) ? b.Id : b.Label))
-            .Concat(buttons.Where(b => b.Value.GroupAction is null).Select(b => (RepeatActionKeys.Saved(b.Value.Id), b.Value.ManagementName))))
+            .Concat(buttons.Where(b => b.Value.CanRepeat).Select(b => (RepeatActionKeys.Saved(b.Value.Id), b.Value.ManagementName))))
         {
             choices.Add(new(prefix + "run:" + id, "Run " + name, true));
             choices.Add(new(prefix + "repeat:" + id, "Toggle repeat for " + name, true));
@@ -74,17 +87,18 @@ internal static class KeyboardShortcuts
         var chord = SpellOverlayKey.Parse(choice.Chord);
         string canonical = SpellOverlayKey.Format(chord.Key, chord.Modifiers);
         string Label(string id) => choices.FirstOrDefault(c => c.Id == id)?.Label ?? "a saved shortcut";
-        // The global controls take priority over saved-button bindings.
+        // Global controls must not shadow a shortcut in any profile.
         // Saved buttons in different profiles can still reuse a chord.
         bool global = !IsButton(choice.Action);
         if (GroupCommand.IsOverride(choice.Action) && chord.Modifiers == 0 && chord.Scan is >= 0x3b and <= 0x40)
             throw new InvalidDataException("Use a different EQ hotbutton key. F1–F6 are reserved for targeting.");
         var clash = next.FirstOrDefault(b => !GroupCommand.IsOverride(choice.Action) && !GroupCommand.IsOverride(b.Action) &&
-            (global ? !IsButton(b.Action) : Applies(b.Action, prefix)) &&
+            !(IsSharingToggle(choice.Action) && IsSharingToggle(b.Action)) &&
+            (global || Applies(b.Action, prefix)) &&
             SpellOverlayKey.Parse(b.Chord) == chord);
         if (clash is not null)
             throw new InvalidDataException($"{canonical} is already assigned to {Label(clash.Action)}. Clear it before assigning {Label(choice.Action)}.");
-        next.Add(choice with { Chord = canonical, PassThrough = IsButton(choice.Action) && choice.PassThrough });
+        next.Add(choice with { Chord = canonical, PassThrough = !GroupCommand.IsOverride(choice.Action) });
         return next.ToArray();
     }
 

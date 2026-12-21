@@ -25,7 +25,7 @@ public partial class SetupWindow : W.Window
     private bool CanConnectHotkeys { get; set; }
     private readonly HashSet<string> pendingFloatingButtons = [];
     private bool floatingConnectionPending, teamSelectionChanged, restoreFloatingPending, cancelFloatingStart;
-    private bool HasFloatingControls => standaloneDrafts.Any(d => d.Floating) || groupDrafts.Any(g => g.Buttons.Length != 0);
+    private bool HasFloatingControls => NeedsKeyboardSession || standaloneDrafts.Any(d => d.Floating) || groupDrafts.Any(g => g.Buttons.Length != 0);
     private Func<Task> connectHotkeys;
     private bool HasButtonDrafts => groupDrafts.Count > 0 || standaloneDrafts.Count > 0;
 
@@ -48,6 +48,7 @@ public partial class SetupWindow : W.Window
         foreach (var group in team.Groups ?? []) groupDrafts.Add(group);
         LoadStandaloneLibrary();
         InitializeComponent();
+        InitializeActionFields();
         KeyRecorder = new(this);
         Sequences.Changed += () => { if (!loading) { CaptureRules(); MarkChanged(); } };
         Sequences.RecordKey += (button, save) => KeyRecorder.Start(button, save);
@@ -57,6 +58,8 @@ public partial class SetupWindow : W.Window
         Icon = AppBranding.WindowIcon;
         ApplicationLifetimeFooter.Visibility = TeamBarApplication.Current is null ? W.Visibility.Collapsed : W.Visibility.Visible;
         InitializePreferences(userSettings);
+        if (!review && userSettings is null) actionReferencePath = SpellOverlayStore.DefaultPath;
+        InitializeConnections();
         Title = $"{BuildEdition.Label} · {(review ? "Design review" : "Configuration")}";
         EditionTitle.Text = BuildEdition.Label;
         ButtonList.ItemsSource = standaloneDrafts; TeamCards.ItemsSource = clients;
@@ -107,6 +110,8 @@ public partial class SetupWindow : W.Window
         if (!initialized) return;
         if (KeyRecorder.Current is { } active && Sequences.IsAncestorOf(active.Button)) KeyRecorder.Stop();
         UpdateLibraryControls();
+        ShowButtonReferences();
+        ShowButtonShortcuts();
         if (!IsStandalone) { LoadGroupEditor(); UpdatePreview(); return; }
         if (selected is null) { UpdatePreview(); return; }
         loading = true;
@@ -114,14 +119,17 @@ public partial class SetupWindow : W.Window
         {
             NameField.Text = selected.Label;
             var preset = selected.Document?.Preset;
-            GroupButtonHint.Text = preset?.ButtonHint ?? "";
-            GroupButtonHint.Visibility = preset is null ? W.Visibility.Collapsed : W.Visibility.Visible;
-            SequenceControls.Visibility = Sequences.Visibility = preset is null ? W.Visibility.Visible : W.Visibility.Collapsed;
+            GroupButtonHint.Load(preset, this);
+            ButtonGuard.Visibility = Sequences.Visibility = preset is null ? W.Visibility.Visible : W.Visibility.Collapsed;
+            ButtonAdvanced.Visibility = SequenceControls.Visibility =
+                selected.Document?.CanRepeat == false ? W.Visibility.Collapsed : W.Visibility.Visible;
+            SequenceControls.SetAssistRecipients(selected.Document, team.Characters);
             Sequences.LoadButton(team, selected.Id, selected.Rules);
             SequenceTargetRequirement.SelectedIndex = (int)selected.TargetRequirement;
             StopSequenceOnTargetChange.IsChecked = selected.StopOnTargetChange;
             RepeatMinimumSeconds.Text = selected.RepeatMinimumSeconds;
             RepeatMaximumSeconds.Text = selected.RepeatMaximumSeconds;
+            LoadButtonEffect();
             FloatButton.IsChecked = selected.Floating;
         }
         finally { loading = false; }
@@ -153,7 +161,9 @@ public partial class SetupWindow : W.Window
                 option.PropertyChanged += (_, _) => UpdatePreview(); clients.Add(option);
             }
             if (ScreensView.IsVisible) RefreshScreenWindowedWarning();
-            if (ShortcutPreferencePanel.IsVisible && !IsRecordingKeyboardShortcut) ShowGroupRows();
+            if (KeySharingView.IsVisible) ShowSharingCharacters();
+            if (MouseSharingView.IsVisible) ShowMouseSharingCharacters();
+            if (ShortcutPreferencePanel.IsVisible && !IsRecordingKeyboardShortcut) { ShowSwitchRows(); RefreshGroupRows(); }
             NoClients.Visibility = clients.Count == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
             Status(scan.Errors.Length > 0 ? string.Join(" ", scan.Errors.Distinct())
                 : scan.Clients.Any(c => c.UserAssigned) ? "Using your assignments. Assign again before clicking after character or persona switches."
@@ -162,7 +172,11 @@ public partial class SetupWindow : W.Window
             if (PlacementView.Visibility == W.Visibility.Visible) LoadPlacement();
         }
         catch (Exception error) { if (!closed) Status(error.Message, true); }
-        finally { refreshing = false; if (!closed && updateControls) { ApplyMemoryPreference(); UpdatePreview(); TryConnectFloating(); } }
+        finally
+        {
+            refreshing = false;
+            if (!closed && updateControls) { ApplyMemoryPreference(); UpdatePreview(); TryConnectFloating(); RefreshConnectionStatus(); }
+        }
     }
     private void RememberClientSelections()
     {
@@ -216,7 +230,7 @@ public partial class SetupWindow : W.Window
         // An intentional empty library must clear old hotkeys without starting a
         // controller or disconnecting spell overlays that share the current host.
         // Recheck disk so a new standalone saved by another editor is not erased.
-        if (!HasButtonDrafts && StandaloneButtons.Load(profilePath).Length == 0)
+        if (!HasButtonDrafts && !NeedsKeyboardSession && StandaloneButtons.Load(profilePath).Length == 0)
         {
             Save(includeClients: false);
             await clearHotkeys(profilePath);
@@ -279,7 +293,8 @@ public partial class SetupWindow : W.Window
     }
     private async void Refresh_Click(object sender, W.RoutedEventArgs e)
     {
-        floatingConnectionPending = HasButtonDrafts;
+        ClearFloatingStartup();
+        floatingConnectionPending = HasButtonDrafts || NeedsKeyboardSession;
         await RefreshClients();
     }
     private void AddButton_Click(object sender, W.RoutedEventArgs e) => Act(() =>
@@ -311,14 +326,15 @@ public partial class SetupWindow : W.Window
     {
         if (!IsStandalone) { RemoveGroup(); return; }
         if (selected is null) return;
+        var button = selected;
         var collection = ActiveDrafts; int index = ButtonList.SelectedIndex;
-        if (IsStandalone && !review) StandaloneButtons.Remove(StandaloneButtons.PathFor(profilePath, selected.Id), selected.SavedBytes);
-        collection.Remove(selected); ButtonList.SelectedIndex = Math.Min(index, ButtonList.Items.Count - 1); selected = ButtonList.SelectedItem as ButtonDraft;
-        if (!IsStandalone) MarkChanged();
+        if (!review) ArchiveButtonDefinition(button);
+        collection.Remove(button); ButtonList.SelectedIndex = Math.Min(index, ButtonList.Items.Count - 1); selected = ButtonList.SelectedItem as ButtonDraft;
         libraryChanged = true; ScheduleAutoSave();
         LoadButton();
         if (!HasButtonDrafts) Status("No hotkey buttons remain. Floating hotkeys clear automatically.");
-        else if (IsStandalone) Status("Button removed. Connected controls update automatically.");
+        else Status("Button removed. Connected controls update automatically.");
+        if (!review) RemoveButtonShortcuts(button.Id);
     });
     private void Move(int delta)
     {
@@ -337,6 +353,8 @@ public partial class SetupWindow : W.Window
         restoreFloatingPending = floatingConnectionPending = teamSelectionChanged = false;
         pendingFloatingButtons.Clear();
         cancelFloatingStart = applying;
+        ClearFloatingStartup();
+        RefreshConnectionStatus();
     }
     private void TeamSelection_Click(object sender, W.RoutedEventArgs e)
     {
@@ -345,10 +363,13 @@ public partial class SetupWindow : W.Window
         teamSelectionChanged = true;
         ScheduleAutoSave();
     }
+    private DateTime nextFloatingRetry;
+    private int floatingRetryFailures;
+    internal Func<DateTime> FloatingConnectClock = () => DateTime.UtcNow;
     private async void TryConnectFloating()
     {
         if (review || closed || closingApplication || applying || refreshing || changed || libraryChanged ||
-            savedInputRefreshPending || standaloneDrafts.Any(d => d.Dirty)) return;
+            savedInputRefreshPending || standaloneDrafts.Any(d => d.Dirty) || FloatingConnectClock() < nextFloatingRetry) return;
         pendingFloatingButtons.RemoveWhere(id => !standaloneDrafts.Any(d => d.Id == id && d.Floating));
         if (restoreFloatingPending && !HasFloatingControls) restoreFloatingPending = false;
         if (!restoreFloatingPending && !floatingConnectionPending && !teamSelectionChanged && pendingFloatingButtons.Count == 0) return;
@@ -357,25 +378,48 @@ public partial class SetupWindow : W.Window
         var active = AppInputSession.ActiveProfile;
         bool connected = string.Equals(active, profilePath, StringComparison.OrdinalIgnoreCase);
         bool clear = teamSelectionChanged && connected && SelectedClients().Length == 0;
-        if (HasButtonDrafts && !clear && !CanConnectHotkeys) return; // Retry after discovery or a completed edit.
+        if (!clear && ((HasButtonDrafts && !CanConnectHotkeys) || (NeedsKeyboardSession && SelectedClients().Length is 0 or > 6))) return; // Retry after discovery or a completed edit.
         bool rebind = teamSelectionChanged;
         restoreFloatingPending = floatingConnectionPending = teamSelectionChanged = false;
         pendingFloatingButtons.Clear();
-        if (!HasButtonDrafts || (connected && !rebind)) return;
+        floatingRetryTimer.Stop();
+        if ((!HasButtonDrafts && !NeedsKeyboardSession) || (connected && !rebind)) { ClearFloatingStartup(); return; }
         if (!connected && active is not null && !string.Equals(active, SpellOverlayInputHost.ProfilePath, StringComparison.OrdinalIgnoreCase))
         {
-            Status("Another team is connected. Close its floating buttons and refresh your team.", true);
+            ClearFloatingStartup();
+            floatingStartupClients = SelectedClients();
+            floatingStartupProblem = new("other_team", "Another team is connected. Close its floating buttons and refresh your team.");
+            Status(floatingStartupProblem.Message, true);
+            RefreshConnectionStatus();
             return;
         }
         cancelFloatingStart = false;
         applying = true; ReviewRoot.IsEnabled = false;
+        floatingStartupProblem = null;
+        floatingStartupTechnical = null;
+        floatingStartupClients = SelectedClients();
+        RefreshConnectionStatus();
         try
         {
             if (clear) await clearHotkeys(profilePath);
             else await connectHotkeys();
+            ClearFloatingStartup();
         }
-        catch (Exception error) { Status(error.Message + " Refresh your team to retry.", true); }
-        finally { applying = false; ReviewRoot.IsEnabled = true; UpdatePreview(); }
+        catch (Exception error)
+        {
+            if (cancelFloatingStart || closed || closingApplication) return;
+            var problem = floatingStartupProblem = InputConnectionProblems.Describe(error);
+            floatingStartupTechnical = $"{problem.Code} · {error.GetBaseException().Message}";
+            if (problem.RetryAutomatically)
+            {
+                floatingConnectionPending = true;
+                floatingRetryFailures = Math.Min(floatingRetryFailures + 1, 4);
+                nextFloatingRetry = FloatingConnectClock().AddSeconds(Math.Min(30, 5 << (floatingRetryFailures - 1)));
+                ScheduleFloatingRetry();
+            }
+            Status(problem.Display(floatingRetryTimer.IsEnabled), true);
+        }
+        finally { applying = false; ReviewRoot.IsEnabled = true; UpdatePreview(); RefreshConnectionStatus(); }
     }
     private void SaveWindows_Click(object sender, W.RoutedEventArgs e) => UpdateWindowPositions(save: true);
     private void RestoreWindows_Click(object sender, W.RoutedEventArgs e) => UpdateWindowPositions(save: false);

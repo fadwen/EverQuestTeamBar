@@ -7,6 +7,12 @@ internal sealed record StandaloneButton(int Version, string Id, string Label, Ch
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? GroupAction { get; init; }
+    // Null includes newly connected characters. An explicit empty list means manual Assist only.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RepeatAssistCharacters { get; init; }
+    internal bool ReceivesRepeatedAssist(string name) => Preset == TeamBar.GroupCommand.Assist &&
+        (RepeatAssistCharacters is null || RepeatAssistCharacters.Contains(name, StringComparer.OrdinalIgnoreCase));
+    internal bool CanRepeat => Preset != TeamBar.GroupCommand.Follow;
     internal TeamBar.GroupCommand? Preset => GroupAction is null ? null : TeamBar.GroupCommand.FromTrigger(GroupAction)
         ?? throw new InvalidDataException("Unknown group action.");
     public TeamBar.OverlayButtonView View { get; init; } = TeamBar.OverlayButtonView.Compact;
@@ -64,10 +70,20 @@ internal static class StandaloneButtons
             throw new InvalidDataException("Choose a valid effect to track.");
         if (value.View is not (TeamBar.OverlayButtonView.Compact or TeamBar.OverlayButtonView.SpellList)) throw new InvalidDataException("Choose compact or spell list button view.");
         if (value.Version != 1 || value.ShowFor is null || value.ShowFor.Length > 32) throw new InvalidDataException("Invalid standalone button visibility.");
-        if (value.Preset is not null && (value.Rules is not { Length: 0 } || value.RepeatInterval is not null ||
+        if (value.Preset is not null && (value.Rules is not { Length: 0 } ||
             value.TargetRequirement != TargetRequirement.Any || value.StopOnTargetChange))
-            throw new InvalidDataException("Group buttons run once using the shared command settings.");
+            throw new InvalidDataException("Group buttons use the shared command settings.");
+        if (!value.CanRepeat && value.RepeatInterval is not null)
+            throw new InvalidDataException("Follow runs once and cannot repeat.");
+        if (value.Preset == TeamBar.GroupCommand.Assist)
+            ActionSequenceSettings.ValidateRepeatInterval(value.RepeatInterval);
         Routing.Validate(value.AsTeam(), [], requireClients: false);
+        if (value.RepeatAssistCharacters is { } names)
+        {
+            var remaining = value.Characters.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (value.Preset != TeamBar.GroupCommand.Assist || names.Any(name => !remaining.Remove(name)))
+                throw new InvalidDataException("Choose each saved character at most once for repeated Assist.");
+        }
         AnchorPositions.ValidateCharacter(value.FollowCharacterId, value.Characters);
         var selectors = new HashSet<string>();
         foreach (var selector in value.ShowFor)
@@ -108,7 +124,7 @@ internal static class StandaloneButtons
         // Only the group runner can turn this intent into physical input.
         if (value.Preset is { } command)
             return clients.Select(c => new RoutedTap(c.ProcessId, c.Character.Class, c.Character.Name, command.Title, 0)
-                { GroupAction = command.Trigger }).ToArray();
+                { GroupAction = command.Trigger, RepeatInterval = value.RepeatInterval }).ToArray();
         return Routing.Resolve(team, value.Id, TeamEditing.Bind(team, clients));
     }
     internal static RoutingConflict[] Conflicts(StandaloneButton value, DetectedClient[] clients)
@@ -120,7 +136,7 @@ internal static class StandaloneButtons
     {
         var team = TeamEditing.MergeDetected(value.AsTeam(), clients);
         if (value.Preset is { } command)
-            return new(value.Id, value.Label, [new(command.Title, "Active EQ window")]) { Icon = value.Icon, SingleClick = true };
+            return new(value.Id, value.Label, [new(command.Title, "Active EQ window")]) { Icon = value.Icon, SingleClick = !value.CanRepeat };
         return Routing.DisplayButton(team, value.Id, TeamEditing.Bind(team, clients)) with { Icon = value.Icon };
     }
     internal static void CheckUnchanged(string path, byte[]? expected)

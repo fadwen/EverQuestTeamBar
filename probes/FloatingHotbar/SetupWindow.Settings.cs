@@ -56,6 +56,7 @@ public partial class SetupWindow
     }
     private void ShowGeneralSettings(bool show)
     {
+        if (show) CloseConnectionPanel();
         FlushFloatingBehavior();
         if (show)
         {
@@ -67,9 +68,9 @@ public partial class SetupWindow
         if (show)
         {
             FlushAutoSave(); spellEditor?.FlushAutoSave();
-            HotKeysTab.IsChecked = SpellOverlaysTab.IsChecked = DataCollectionTab.IsChecked = ScreensTab.IsChecked = false;
+            HotKeysTab.IsChecked = SpellOverlaysTab.IsChecked = KeySharingTab.IsChecked = DataCollectionTab.IsChecked = ScreensTab.IsChecked = false;
             ReviewRoot.Visibility = W.Visibility.Visible;
-            SpellSettingsHost.Visibility = DataSettingsHost.Visibility = ScreensView.Visibility = W.Visibility.Collapsed;
+            PassThroughView.Visibility = SpellSettingsHost.Visibility = MouseSharingView.Visibility = KeySharingView.Visibility = DataSettingsHost.Visibility = ScreensView.Visibility = W.Visibility.Collapsed;
         }
         FloatingPreferencePanel.Visibility = W.Visibility.Collapsed;
         ShowFloatingPreferences(false);
@@ -78,7 +79,7 @@ public partial class SetupWindow
         EditorBody.Visibility = EditorFooter.Visibility = show ? W.Visibility.Collapsed : W.Visibility.Visible;
         SettingsButton.SetResourceReference(C.Control.BackgroundProperty, show ? "SelectedSurface" : "ButtonSurface");
         if (show) GeneralPreferencesNav.Focus();
-        else if (HotKeysTab.IsChecked != true && SpellOverlaysTab.IsChecked != true && DataCollectionTab.IsChecked != true && ScreensTab.IsChecked != true) ShowHotKeys();
+        else if (HotKeysTab.IsChecked != true && SpellOverlaysTab.IsChecked != true && KeySharingTab.IsChecked != true && DataCollectionTab.IsChecked != true && ScreensTab.IsChecked != true) ShowHotKeys();
     }
     private void Settings_Click(object sender, W.RoutedEventArgs e) => ShowGeneralSettings(GeneralSettingsView.Visibility != W.Visibility.Visible);
     internal void OpenAppSettings() => ShowGeneralSettings(true);
@@ -138,6 +139,7 @@ public partial class SetupWindow
             : detect ? "Live windows detected. Enter the world to see your characters here, or choose Assign characters."
             : "Live windows detected. Choose Assign characters to match a window to a name and class.";
         if ((!spells && SpellOverlaysTab.IsChecked == true) || (!collect && DataCollectionTab.IsChecked == true)) ShowHotKeys();
+        RefreshConnectionStatus();
     }
 
     internal async Task RefreshMemoryPreference(MemoryFeature feature)

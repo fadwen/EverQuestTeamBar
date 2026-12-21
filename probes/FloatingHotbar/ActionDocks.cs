@@ -6,7 +6,7 @@ namespace TeamBar;
 internal sealed record DockAction(string Key, int Index, SpellWatch? Ability, SpellDockGroup? Group, ButtonPlacement? Placement)
 {
     internal bool VisibleFor(SpellTargetKind target) => Ability is null || Ability.TimerOnly ||
-        Ability.Target == SpellTargetKind.Either || Ability.Target == target;
+        (target != SpellTargetKind.Cooldown && (Ability.Target == SpellTargetKind.Either || Ability.Target == target));
     internal OverlayButtonView DisplayView(StandaloneButton? saved)
     {
         var view = View(saved);
@@ -51,10 +51,14 @@ internal static class ActionDocks
         return bar with { ActionOrder = all.Select(a => a.VisibleFor(target) ? keys[next++] : a.Key).ToArray() };
     }
     internal static SpellOverlayDefinition SetView(SpellOverlayDefinition bar, DockAction item, OverlayButtonView view)
-        => item.Ability is not null
+    {
+        var updated = item.Ability is not null
         ? bar with { Spells = bar.Spells.Select((w,i)=>i==item.Index ? w with { View=view } : w).ToArray() }
         : bar with { DockGroups = bar.DockGroups!.Select(g=>g.Id==item.Group!.Id
             ? g.WithLayout(g.Layout.Select(p=>p.ButtonId==item.Placement!.ButtonId ? p with { View=view } : p).ToArray()) : g).ToArray() };
+        return updated.ActionOrder is null && item.Placement is not null
+            ? updated with { ActionOrder = Items(updated).Select(x => x.Key).ToArray() } : updated;
+    }
 
     // Both display options belong to each placement, even when the action is shared.
     private static SpellWatch WithLocalView(SpellWatch action, SpellWatch placement) =>

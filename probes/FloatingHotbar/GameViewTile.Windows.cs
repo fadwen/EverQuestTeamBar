@@ -20,6 +20,16 @@ internal static class GameViewWindows
 
     internal static bool SameOwner(nint h, int pid) =>
         h != 0 && GetWindowThreadProcessId(h, out uint owner) != 0 && owner == (uint)pid;
+    // GA_ROOT walks parent windows only. Never turn an owned dialog, a
+    // different process or an unrelated top-level window into an EQ sender.
+    internal static long InputRoot(long window)
+    {
+        if (window == 0) return 0;
+        nint root = GetAncestor((nint)window, 2);
+        if (root == 0 || root.ToInt64() == window) return window;
+        return GetWindowThreadProcessId((nint)window, out uint pid) != 0 &&
+            Available(root, (int)pid) && ClientSessions.IsEverQuestWindow(root) ? root.ToInt64() : window;
+    }
     internal static bool Minimized(nint h) => IsIconic(h);
     internal static bool RequestClientRedraw(nint window, int pid)
     {

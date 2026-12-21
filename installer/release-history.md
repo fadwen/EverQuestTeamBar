@@ -1,5 +1,58 @@
 # Team Bar release history
 
+## 0.1.0-beta.42
+
+- Updates use a separate installer file for each release so a locked older copy no longer blocks the next download. Team Bar retries brief file access failures. If Windows still denies access to the update cache, the prompt and Settings identify the failed step and offer the official GitHub release page.
+- Follow, Assist and All other characters recognize a focused child control inside a connected EQ window. Button errors distinguish focus, connection, character verification and group data problems. Settings → Diagnostics includes the last sender check in Copy results without character names or paths.
+- On supported EQ Live builds, automatic Follow, Assist and direct AA shortcuts use each character’s selected hotbar page. A different action on another page can share the same slot. Conflicting key assignments are still skipped.
+
+## 0.1.0-beta.41
+
+- Start an empty Action Dock with Add character column or Add shared controls. See the whole Action Dock in a fitted or actual-size preview and select a nameplate, action or shared control to edit it. Save confirmations fade, while failures stay visible.
+- Move a saved column or duplicate it with linked actions. Choose which personas see each column and whether to inherit the dock’s nameplate settings. Offline and hidden columns remain editable.
+- Use the mouse or keyboard to reorder actions and columns, resize columns and remove placements. Undo restores a removed column or the previous action order after a move or removal.
+- Edit spells, AAs, sequences, Follow and Assist beside the preview. Action Buttons and the live pencil share the relevant controls. See detected shortcuts and their sources, set repeat timing and target checks, and find saved-button shortcuts under Advanced.
+- Search spells, AAs and saved actions together. Add a linked action or make an independent copy. See where edits apply and choose Make independent here to separate one placement. Removing it from a dock keeps the saved action.
+- Preview NPC, Player and Always visible actions. Use Sample to see no target, offline, hidden persona, cooldown and unavailable input states without changing settings or sending game input.
+- Expand Reading and Sending in the header to check each character separately. Select an action or check its dock tooltip to see what’s blocking it and what to do next. A green check only confirms the cooldown has expired.
+- Sender connection messages separate temporary delays from Windows access and input component failures. Temporary sender startup failures retry with a bounded delay.
+- Use Settings → Diagnostics to compare a manual Inventory keypress with a single background send to one character. Check the detected key, confirm what happened in EQ and copy the results without character names or file paths.
+- Keyboard shortcuts take priority over repeats. Assist and Follow finish their group targeting and command before repeating keys resume.
+- Repeated Assist keeps the original leader when you switch between connected EQ windows. Choose who joins the repeat. It skips characters already on target and can run alongside one other repeat. Manual Assist still includes the whole eligible group.
+- Toggle Keys and Mouse Sharing separately or together while a connected EQ window zones. Sharing waits for the sender to reconnect. Mouse Sharing uses your configured shortcut and on-screen switch, with no fixed Ctrl+Alt+F11 shortcut.
+
+## 0.1.0-beta.40.1
+
+- Keys and Mouse Sharing now share a Pass-throughs tab with separate subtabs.
+- Record a toggle shortcut for Mouse Sharing. Optionally link both switches so either toggle or switch controls both. Using the same shortcut automatically links them and sends one toggle; change one shortcut before unlinking. Linking mismatched states turns both off.
+- Linked channels stop together when mouse sharing is stopped with Ctrl+Alt+F11 or cannot start. Character selections and key filters stay separate. Both toggle shortcuts use the same optional permission to work while EQ chat is active.
+- Diagnostic update for rejected Action Dock clicks. Clearer messages and session logs distinguish an active dock from focus changes and record automatic ability/shortcut mismatches. This does not yet confirm or fix the reported casting failure.
+- Adds support for beta patch versions in future update checks. Download this installer directly: release 40 and earlier do not recognize patch versions such as 40.1.
+
+## 0.1.0-beta.40
+
+- Close all EverQuest clients before installing this update.
+- New Mouse Sharing tab mirrors left/right clicks and dragging between selected characters without moving your desktop cursor or changing focus. Optional receiving cursors show the shared position. Ctrl+Alt+F11 stops sharing.
+- Mouse positions scale to each game window. Arrange matching UI layouts yourself; wheel and middle/side buttons are not shared. Mouse sharing is off by default and independent of Key Pass-through.
+- Local input diagnostics now track background mouse delivery and cancellation to help investigate missed input.
+- Action Dock configuration keeps the selected button's size selector with its settings in the right-hand panel.
+- Automatic spell shortcut detection now includes default bindings for gems 11–14, including Alt+], while respecting saved overrides and conflicting keys.
+- Action Docks and their attached controls now stay behind other apps when overlays unpin, including during screen layouts. Existing tray-menu safeguards remain in place.
+- Choose keys by name as an alternative to recording for action sequences, spells, and Follow/Assist overrides, including keys missing from your keyboard.
+- Repeating action sequences with Stop when target changes or dies off wait for the next matching target instead of ending after a kill. Other recipients keep running; invalid connections or persistent reading failures still stop the affected recipient.
+- Thanks to @fadwen for the overlay stacking, key picker, and repeat waiting improvements in PRs #20, #21, and #22.
+
+## 0.1.0-beta.39
+
+- Key Pass-through shares presses and releases, including overlapping holds. A missed shared key no longer disconnects the sender. Close all EQ clients before installing this update.
+- Your key filter now applies with chat open or closed, including /, R and Enter. The separate chat sharing option is gone. Turn off pass-through before typing privately or to avoid triggering game actions on characters outside chat.
+
+## 0.1.0-beta.38
+
+- Record shortcuts to activate or repeat saved Action Buttons and switch to a character across personas. The focused game still receives the original keystroke.
+- Use the Key Pass-through tab to choose characters and share all supported keys, only your White List, or all except your Blacklist. Optional keyboard icons follow each character’s EQ window or preview. Click to toggle participation or hold and drag to reposition.
+- Shortcuts pause in EQ chat by default. Separately opt in to toggling pass-through or sharing keys between active EQ chats using the selected mode. Pass-through logs omit the keys. EQ shortcuts require Screen Detection on a supported Live build and verified focus.
+
 ## 0.1.0-beta.37
 
 - Missing spells now turn gray and show a countdown when a known cooldown is visible. They return to red if the effect is still missing when the timer ends.

@@ -29,7 +29,7 @@ internal sealed partial class SpellOverlayWindow
     }
 
     private static CharacterFocusDefinition FocusDefinition(SpellOverlayDefinition definition) =>
-        new(definition.Id, definition.Character, definition.PersonaClass, definition.Enabled, definition.Locked, definition.Width, definition.Scale);
+        new(definition.Id, definition.Character, definition.PersonaLabel, definition.Enabled, definition.Locked, definition.Width, definition.Scale);
 
     private bool CharacterFocusFresh => CharacterFocusClock() - characterFocusObservedAt is var age && age >= TimeSpan.Zero && age < TimeSpan.FromSeconds(2);
     private bool CharacterFocusSurface => IsVisible && !editingButtons && !CanEdit && edit is null && !characterFocusBusy && focusCharacter is not null
@@ -147,6 +147,10 @@ internal sealed partial class SpellOverlayWindow
         classBadge.Cursor = available ? I.Cursors.Hand : CanEdit ? I.Cursors.SizeAll : I.Cursors.Arrow;
         string className = characterBadgeClassName;
         string? detail = characterFocusError ?? (available ? "Bring " + currentDefinition!.Character + " to front" : null);
+        // Disconnected columns are click-through. Their independent focus
+        // badge can still expose the full reason when the footer is hidden.
+        if (available && HasClickMappings && sendClick != null && !clickConnected)
+            detail += "\n" + ClickRegistrationStatus.Message;
         classBadge.ToolTip = className + (detail is null ? "" : "\n" + detail);
         W.Automation.AutomationProperties.SetHelpText(classBadge, detail ?? className);
         characterFocusWindow?.SetHint(classBadge.ToolTip.ToString()!, detail ?? className);

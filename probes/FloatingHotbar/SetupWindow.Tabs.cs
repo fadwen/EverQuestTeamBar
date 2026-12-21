@@ -43,6 +43,7 @@ public partial class SetupWindow
     private void SettingsTab_Changed(object sender, W.RoutedEventArgs e)
     {
         if (!initialized) return;
+        CloseConnectionPanel();
         if (DataCollectionTab.IsChecked == true && !FeatureEnabled(MemoryFeature.DataCollection) ||
             SpellOverlaysTab.IsChecked == true && !FeatureEnabled(MemoryFeature.SpellBarData))
         { OpenMemorySettings(); return; }
@@ -63,15 +64,25 @@ public partial class SetupWindow
         if (!initialized) return;
         if (settingsOpen) ShowGeneralSettings(false);
         bool spells = SpellOverlaysTab.IsChecked == true;
+        bool passThroughs = KeySharingTab.IsChecked == true;
+        bool sharing = passThroughs && SharingKeysTab.IsChecked == true;
+        bool mouse = passThroughs && MouseSharingTab.IsChecked == true;
+        PassThroughView.Visibility = passThroughs ? W.Visibility.Visible : W.Visibility.Collapsed;
         bool data = DataCollectionTab.IsChecked == true;
         bool screens = ScreensTab.IsChecked == true;
-        ReviewRoot.Visibility = spells || data || screens ? W.Visibility.Collapsed : W.Visibility.Visible;
+        ReviewRoot.Visibility = spells || sharing || mouse || data || screens ? W.Visibility.Collapsed : W.Visibility.Visible;
+        MouseSharingView.Visibility = mouse ? W.Visibility.Visible : W.Visibility.Collapsed;
+        KeySharingView.Visibility = sharing ? W.Visibility.Visible : W.Visibility.Collapsed;
         ScreensView.Visibility = screens ? W.Visibility.Visible : W.Visibility.Collapsed;
         SpellSettingsHost.Visibility = spells ? W.Visibility.Visible : W.Visibility.Collapsed;
         DataSettingsHost.Visibility = data ? W.Visibility.Visible : W.Visibility.Collapsed;
-        if (screens || spells) FlushAutoSave();
+        if (screens || spells || sharing || mouse) FlushAutoSave();
         if (spells) spellEditor?.SetSettingsTheme(settings.Theme);
         else spellEditor?.FlushAutoSave();
+        if (ReviewRoot.Visibility == W.Visibility.Visible) ShowButtonReferences();
+        if (sharing) ShowKeySharingPage();
+        if (mouse) ShowMouseSharingPage();
+        if (passThroughs) ShowPassThroughLink();
     }
     internal void CloseForExit() { closingApplication = true; Close(); closingApplication = false; }
 }

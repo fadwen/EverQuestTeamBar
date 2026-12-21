@@ -2,6 +2,8 @@ using System.Text;
 
 namespace TeamBar;
 
+internal enum ShortcutFocus { Blocked, Game, Chat, Loading }
+
 // Read-only evidence for the reviewed Live image. A future image is rejected
 // until its chat focus, edit storage and rectangle code have been revalidated.
 // This does not grant arbitrary pointer reads or remote execution to the caller.
@@ -16,14 +18,17 @@ internal sealed class EqUiChatReader : IDisposable
     internal sealed record Snapshot(DetectedClient Client, ulong Focus, bool OtherTextInputFocused,
         bool HasDraft, EqUiLayoutCommand.ChatInput Input);
 
-    internal EqUiChatReader(DetectedClient client)
+    internal EqUiChatReader(DetectedClient client) : this(client, toggleOnly: false) { }
+
+    private EqUiChatReader(DetectedClient client, bool toggleOnly)
     {
         expected = client;
-        session = new(client.ProcessId, client.StartedUtcTicks, MemoryFeature.ScreenDetection);
+        session = toggleOnly ? IdentityResolver.Session.ForWindowFocus(client.ProcessId, client.StartedUtcTicks)
+            : new(client.ProcessId, client.StartedUtcTicks, MemoryFeature.ScreenDetection);
         try
         {
             if (session.Resolved.Hash != SupportedHash)
-                throw new InvalidDataException("Automatic chat entry has not been validated for this EQ build.");
+                throw new InvalidDataException("Chat focus has not been validated for this EQ build.");
             // CW_ChatInput constructor/member, chat-window array iteration,
             // edit construction/text storage, focus setter and cached clipping.
             evidence = new (uint, int)[] { (0x3ce780, 0x9e), (0x3ce840, 0x1b1), (0x3ceaba, 0x12),
@@ -76,6 +81,37 @@ internal sealed class EqUiChatReader : IDisposable
     internal static bool MatchesHover(byte[] fields, ulong input, int clientX, int clientY) => fields.Length == 0x50
         && input != 0 && BitConverter.ToUInt64(fields) == 0 && BitConverter.ToUInt64(fields, 0x10) == input
         && BitConverter.ToInt32(fields, 0x44) == clientX && BitConverter.ToInt32(fields, 0x48) == clientY;
+
+    // Check only the focused control. Keyboard shortcuts never need to read a chat draft.
+    internal static ShortcutFocus ReadShortcutFocus(DetectedClient client, bool toggleOnly = false)
+    {
+        using var reader = new EqUiChatReader(client, toggleOnly);
+        var memory = reader.session.Memory;
+        ulong root = memory.U64(memory.Base + WindowManagerRoot);
+        if (toggleOnly && root == 0)
+        {
+            // No text control can be active when the window manager is absent.
+            // Require a stable loading state, never a generic focus-read failure.
+            reader.session.Verify();
+            return memory.U64(memory.Base + WindowManagerRoot) == 0 ? ShortcutFocus.Loading : ShortcutFocus.Blocked;
+        }
+        ulong windows = Pointer(root);
+        ulong focus = memory.U64(windows + 0x98);
+        var result = ShortcutFocus.Game;
+        if (focus != 0 && memory.U64(Pointer(focus)) == memory.Base + EditVtable)
+        {
+            // Verify both directions of the chat-window/input relationship.
+            // Other edit boxes (search, quantity, etc.) never opt into sharing.
+            ulong chat = Pointer(memory.U64(focus + 0x140));
+            result = memory.U64(chat) == memory.Base + ChatVtable && memory.U64(chat + 0x2d8) == focus
+                && reader.Visible(focus)
+                ? ShortcutFocus.Chat : ShortcutFocus.Blocked;
+        }
+        if (memory.U64(memory.Base + WindowManagerRoot) != windows || memory.U64(windows + 0x98) != focus)
+            throw new InvalidDataException("EQ text focus changed.");
+        reader.session.Verify();
+        return result;
+    }
 
     internal Snapshot Read(ulong? selected)
     {
@@ -130,18 +166,19 @@ internal sealed class EqUiChatReader : IDisposable
         if (!Identity.Same(identity, Identity.Read(memory, session.Layout, "Live", session.Resolved.Hash)))
             throw new InvalidDataException("The selected character changed during chat reading.");
         return new(identity, focus, otherEdit, hasDraft, input);
+    }
 
-        bool Visible(ulong window)
+    private bool Visible(ulong window)
+    {
+        var memory = session.Memory;
+        var seen = new HashSet<ulong>();
+        for (int depth = 0; window != 0 && depth < 12; depth++)
         {
-            var seen = new HashSet<ulong>();
-            for (int depth = 0; window != 0 && depth < 12; depth++)
-            {
-                Pointer(window);
-                if (!seen.Add(window) || memory.Read(window + 0x24c, 1)[0] != 1) return false;
-                window = memory.U64(window + 0x140);
-            }
-            return window == 0;
+            Pointer(window);
+            if (!seen.Add(window) || memory.Read(window + 0x24c, 1)[0] != 1) return false;
+            window = memory.U64(window + 0x140);
         }
+        return window == 0;
     }
 
     internal DetectedClient VerifyClient()

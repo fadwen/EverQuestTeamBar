@@ -20,9 +20,8 @@ internal sealed partial class SpellOverlayWindow
             return Math.Max(.01,(end.X-start.X)/Math.Max(1,contentStack.ActualWidth));
         }
     }
-    private void InitializeColumnWidthGrip()
-    {
-        var template=(C.ControlTemplate)W.Markup.XamlReader.Parse("""
+    internal static C.ControlTemplate ColumnEdgeTemplate() =>
+        (C.ControlTemplate)W.Markup.XamlReader.Parse("""
             <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Thumb">
               <Border Background="Transparent"><Border x:Name="Edge" Width="2" CornerRadius="1" Background="{TemplateBinding Foreground}" Opacity="0"/></Border>
               <ControlTemplate.Triggers>
@@ -32,6 +31,9 @@ internal sealed partial class SpellOverlayWindow
               </ControlTemplate.Triggers>
             </ControlTemplate>
             """);
+    private void InitializeColumnWidthGrip()
+    {
+        var template=ColumnEdgeTemplate();
         foreach(var edge in new[]{ColumnLeftBorder,ColumnWidthGrip})
         {
             bool left=ReferenceEquals(edge,ColumnLeftBorder);edge.Template=template;

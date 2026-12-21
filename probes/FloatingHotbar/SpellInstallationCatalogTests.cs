@@ -156,13 +156,13 @@ public partial class SpellOverlayManagerWindow
             check(ReferenceEquals(spellSource, secondNames), "A delayed initial catalog load cannot replace the newly selected character's definitions.");
 
             ReadSpellNames = _ => refreshReady.Task.GetAwaiter().GetResult();
-            var priorRules = WatchList.ItemsSource; var priorResults = SearchResults.ItemsSource;
+            var priorRules = watchChoices; var priorResults = SearchResults.ItemsSource;
             var refresh = LoadEditorCatalog(second, second.Character.Name); loads.Add(refresh);
-            check(ReferenceEquals(spellSource, secondNames) && ReferenceEquals(WatchList.ItemsSource, priorRules) &&
+            check(ReferenceEquals(spellSource, secondNames) && ReferenceEquals(watchChoices, priorRules) &&
                 ReferenceEquals(SearchResults.ItemsSource, priorResults),
                 "Refreshing an unchanged installation retains the catalog and editor lists while file checks run.");
             refreshReady.SetResult(secondNames); Finish(refresh);
-            check(ReferenceEquals(WatchList.ItemsSource, priorRules) && ReferenceEquals(SearchResults.ItemsSource, priorResults),
+            check(ReferenceEquals(watchChoices, priorRules) && ReferenceEquals(SearchResults.ItemsSource, priorResults),
                 "An unchanged cached catalog does not rebuild editor lists after background refresh.");
         }
         finally

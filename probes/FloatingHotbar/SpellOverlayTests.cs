@@ -82,6 +82,7 @@ internal static class SpellOverlayTests
         SpellOverlayButtonEditingTests.Run(Check, output);
         OverlayButtonEditorTests.Run(Check, output);
         SpellOverlayInputPipeTests.Run(Check);
+        OverlayStackingTests.Run(Check);
         SpellOverlayWindow.TestAbilities(Check);
         SpellOverlayWindow.TestMissingCooldowns(Check, output + ".cooldown.png");
         SpellOverlayClickTests.Run(Check, output);
@@ -199,7 +200,7 @@ public partial class SpellOverlayManagerWindow
             if (exercised) return; exercised = true;
             try
             {
-                window.detected = [new(1, 1, 0, 0, new("Fixture", 10, 130))]; window.AddOverlay();
+                window.detected = [new(1, 1, 0, 0, new("Fixture", 10, 130))]; window.AddTestColumn();
                 var choices = new[] { window.SearchChoice(100, "First", 56), window.SearchChoice(200, "Second", 104) };
                 window.SearchResults.ItemsSource = choices;
                 window.SearchResults.SelectedIndex = 0; window.AddSpell_Click(window, new());
@@ -207,8 +208,12 @@ public partial class SpellOverlayManagerWindow
                 window.CasterChoice.SelectedIndex = 1; window.TargetChoice.SelectedIndex = 1; window.ShowMissing.IsChecked = false;
                 Check(window.selected!.Spells[1] is { Caster: SpellCasterKind.Anyone, Target: SpellTargetKind.Player, ShowMissing: false }, "editor changes are per spell");
                 window.TargetChoice.SelectedIndex = 0;
-                window.Move(-1);
-                Check(window.selected.Spells[0].SpellId == 200 && window.WatchList.SelectedIndex == 0, "higher priority moves the whole configured rule");
+                window.MovePreviewAction(ActionDocks.Items(window.selected).Last().Key, 0);
+                var ordered = ActionDocks.Items(window.selected).Select(a => a.Ability!).ToArray();
+                Check(ordered[0].SpellId == 200 && window.CurrentRuleIndex == 1, "higher priority moves the preview action and retains its rule");
+                // Exercise the original saved spell order independently of a custom preview order.
+                window.Replace(window.selected with { Spells = ordered, ActionOrder = null });
+                window.LoadEditor();
                 var layout = window.selected with { X = .17, Y = .63, Width = 517, Opacity = .71, Locked = false, Scale = 1.37,
                     Screens = [new("first-monitor", "First monitor", new(.21, .32)), new("second-monitor", "Second monitor", new(.76, .54))] };
                 window.Replace(layout); window.LoadEditor();
@@ -220,12 +225,12 @@ public partial class SpellOverlayManagerWindow
                     && window.selected.Screens!.SequenceEqual(layout.Screens!),
                     "renaming and enabling preserve saved size, opacity, lock, fallback position and monitor placements");
                 Check(window.selected.PersonaClass == "Shaman", "new bar defaults to its character's detected class");
-                window.ClassChoice.SelectedItem = "Berserker";
+                window.SetColumnPersonas(["Berserker"]);
                 window.ExpandTriggered.IsChecked = false;
                 Check(window.selected.PersonaClass == "Berserker" && window.selected.Name == "Buffs and debuffs"
                     && window.selected.Spells.All(s => s.PersonaClasses is null) && !window.selected.Spells[0].ExpandTriggered,
                     "class belongs to the whole bar while spell settings and custom names are preserved");
-                window.ClassChoice.SelectedItem = "Shaman";
+                window.SetColumnPersonas(["Shaman"]);
                 window.TestRecordSpellKey("5");
                 Check(window.selected.Spells[0].ClickKey == "5" && window.selected.Spells[1].ClickKey is null,
                     "Recording changes only the selected spell.");
@@ -239,10 +244,10 @@ public partial class SpellOverlayManagerWindow
                 Check(!window.RecordingStandaloneSpellKey && window.RecordSpellKey.Content as string == "Alt+6",
                     "Clicking the prompt cancels and restores the original key.");
                 window.PressRecordSpellKey();
-                window.WatchList.SelectedIndex = 1;
+                window.SelectRule(1);
                 Check(!window.RecordingStandaloneSpellKey && window.RecordSpellKey.Content as string == "Record"
                     && !window.ClearSpellKey.IsEnabled, "Changing spells cancels recording and resets the display-only controls.");
-                window.WatchList.SelectedIndex = 0;
+                window.SelectRule(0);
                 Check(window.RecordSpellKey.Content as string == "Alt+6" && window.ClearSpellKey.IsEnabled,
                     "Returning to a mapped spell restores its full chord.");
                 foreach (string key in InputKeys.Names)
@@ -250,7 +255,7 @@ public partial class SpellOverlayManagerWindow
                     window.TestRecordSpellKey(key, System.Windows.Input.ModifierKeys.Alt);
                     Check(window.selected.Spells[0].ClickKey == "Alt+" + key && window.selected.Spells[1].ClickKey is null,
                         "Spell recording saves a physical key for only the selected spell: " + key);
-                    window.WatchList.SelectedIndex = 1; window.WatchList.SelectedIndex = 0;
+                    window.SelectRule(1); window.SelectRule(0);
                     Check(window.RecordSpellKey.Content as string == "Alt+" + key,
                         "Spell recorder restores the saved chord after changing selection: " + key);
                 }
@@ -261,10 +266,10 @@ public partial class SpellOverlayManagerWindow
                     "spell mappings need no pause, resume, or manual connection controls");
                 foreach (var theme in new[] { AppearanceTheme.Light, AppearanceTheme.Dark })
                 {
-                    window.SpellTabs.SelectedItem = window.AddTab;
+                    window.ShowAdd_Click(window, new());
                     ThemePalette.Apply(window.Resources, theme);
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle); window.UpdateLayout();
-                    Check(window.WatchList.Items.Count == 2 && window.CharacterChoice.SelectedItem as string == "Fixture",
+                    Check(window.watchChoices.Count == 2 && window.CharacterChoice.SelectedItem as string == "Fixture",
                         theme + ": compiled editor retains character and priority list");
                     Check(window.SearchResults.ActualHeight >= 150, theme + ": spell picker retains a usable results viewport: " + window.SearchResults.ActualHeight);
                     Check(choices[0].Image is not null && OverlayImages(window.SearchResults)
@@ -305,6 +310,7 @@ public partial class SpellOverlayManagerWindow
                     Check(!OverlayTexts(overlay).Contains("Missing"), "failed reading clears red missing alerts");
                     var (grouped, partial, catalog) = SpellOverlayTests.GroupFixture();
                     window.SetCatalog(SpellOverlayTests.InstalledNames());
+                    window.PreviewNpc.IsChecked = true;
                     window.definitions.Add(grouped); window.OverlayList.SelectedItem = grouped;
                     Check(window.TriggeredHint.Text.Contains("Caustic Blood") && window.TriggeredHint.Text.Contains("Nectar of Obscurity"),
                         "editor explains discovered effects");
@@ -588,7 +594,7 @@ public partial class SpellOverlayManagerWindow
                 manager.ShowConfigure();
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-click-action");
-                manager.WatchList.SelectedIndex = 2;
+                manager.SelectRule(2);
                 manager.RuleEditor.BringIntoView();
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-alternatives");

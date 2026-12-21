@@ -76,6 +76,7 @@ internal sealed partial class GameViewSession : IDisposable
     internal bool EndedForWindowMode { get; private set; }
     internal event EventHandler? Ended;
     internal event EventHandler? StatusChanged;
+    internal event EventHandler? VisibleTilesChanging;
     internal static void RecoverPendingPlacements() =>
         RecoverPendingPlacements(InstalledAppData.DataDirectory, GameViewPlacements.RecoverPending);
 
@@ -108,7 +109,9 @@ internal sealed partial class GameViewSession : IDisposable
     internal bool TryGetVisibleClientRect(nint source, out Rectangle visible)
         => TryGetVisibleTile(source, out _, out visible);
 
-    internal bool TryGetVisibleTile(nint source, out nint owner, out Rectangle visible)
+    internal bool ManagesSource(nint source) => updating || plan?.Homes.Any(c => c?.Handle == source) == true;
+
+    internal bool TryGetVisibleTile(nint source, out nint owner, out Rectangle visible, bool clipToSlot = false)
     {
         owner = 0;
         visible = Rectangle.Empty;
@@ -118,6 +121,7 @@ internal sealed partial class GameViewSession : IDisposable
             if (plan.At(i) is not { } c || c.Handle != source || !GameViewWindows.Available(source, c.Pid)) continue;
             if (previews[i] is { } tile)
             {
+                if (clipToSlot && !tile.Visible) return false;
                 if (!tile.TryGetDisplayedClient(out visible)) return false;
                 owner = tile.Handle;
             }
@@ -126,7 +130,9 @@ internal sealed partial class GameViewSession : IDisposable
                 visible = GameViewPlacements.ClientBounds(source, c.Pid);
                 owner = source;
             }
-            return true;
+            if (!clipToSlot) return true;
+            visible = Rectangle.Intersect(visible, plan.Slots[i]);
+            return visible.Width > 0 && visible.Height > 0;
         }
         return false;
     }
@@ -299,6 +305,7 @@ internal sealed partial class GameViewSession : IDisposable
         updating = true;
         try
         {
+            if (promotedOrder is null) VisibleTilesChanging?.Invoke(this, EventArgs.Empty);
             Rectangle[] measured;
             try
             {
@@ -542,6 +549,7 @@ internal sealed partial class GameViewSession : IDisposable
         int master = current.Layout.SwapTargetIndex;
         if (master < 0 || master == index) return false;
         trace?.Event("promotion-requested", $"From slot {index + 1} to slot {master + 1}; foreground 0x{Native.GetForegroundWindow():X}.", next.Handle);
+        VisibleTilesChanging?.Invoke(this, EventArgs.Empty);
         RelockSwapButtons();
         bool resizing = !current.Layout.MatchMasterResolution && current.At(master) is not null;
         if (resizing)
@@ -688,6 +696,7 @@ internal sealed partial class GameViewSession : IDisposable
         ObserveTraceSources();
         trace?.Event("layout-ending", EndReason ?? "Layout explicitly ended or application closing.");
         ended = true;
+        VisibleTilesChanging?.Invoke(this, EventArgs.Empty);
         var before = CaptureFailureWindows();
         void Clean(Action action)
         {

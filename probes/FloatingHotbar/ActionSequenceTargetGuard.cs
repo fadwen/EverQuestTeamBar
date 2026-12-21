@@ -9,6 +9,15 @@ internal static class ActionSequenceTargetGuard
 {
     internal static bool Required(RoutedTap action) => action.TargetRequirement != TargetRequirement.Any || action.StopOnTargetChange;
 
+    // A kill can land mid-read, and a busy UI can age a good reading. Ride out
+    // a few unusable readings, but never hide a reader that stays broken.
+    internal static bool Unreadable(ActionTargetFailure failure) =>
+        failure is ActionTargetFailure.ReadFailed or ActionTargetFailure.SnapshotFuture or ActionTargetFailure.SnapshotStale;
+    internal static bool CanWait(RoutedTap action, ActionTargetFailure failure, int failedReads) => !action.StopOnTargetChange &&
+        (failure is ActionTargetFailure.NoTarget or ActionTargetFailure.TargetNotLiving or ActionTargetFailure.InvalidTarget
+            or ActionTargetFailure.PetOwnershipUnknown or ActionTargetFailure.TargetTypeMismatch
+            || Unreadable(failure) && failedReads <= 10);
+
     internal static bool Matches(DetectedClient client, RoutedTap action, TargetCapture current, TargetCapture? original,
         DateTimeOffset now) => Failure(client, action, current, original, now) == ActionTargetFailure.None;
 

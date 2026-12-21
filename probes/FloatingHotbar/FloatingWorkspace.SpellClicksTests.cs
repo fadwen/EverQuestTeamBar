@@ -13,7 +13,7 @@ internal sealed partial class FloatingWorkspace
         definition = definition with { Character = client.Character.Name, Spells = [definition.Spells[0] with { ClickKey = "5" }] };
         capture = capture with { CharacterName = client.Character.Name, ProcessId = client.ProcessId, ProcessStartedUtcTicks = client.StartedUtcTicks };
         var library = new SpellOverlayLibrary(1, [definition]);
-        using var journal = new StreamWriter(new FileStream(output + ".spell-session.jsonl", FileMode.CreateNew)) { AutoFlush = true };
+        using var journal = new StreamWriter(new FileStream(output + ".spell-session.jsonl", FileMode.CreateNew, FileAccess.Write, FileShare.Read)) { AutoFlush = true };
         using var workspace = new FloatingWorkspace(new(Path.Combine(AppContext.BaseDirectory, "BarUiTestController.exe"), team,
             TeamEditing.Bind(team, [client]), [client]), [], output + ".spell-controls", journal, new MemoryUserSettingsStore());
         workspace.ReadIdentity = c => c; workspace.ReadSpellLibrary = () => library; workspace.ReadSpellTarget = (_, _) => capture;
@@ -81,6 +81,37 @@ internal sealed partial class FloatingWorkspace
         check(Complete(workspace.HandleSpellRequest(FreshClick(), self.Id)).Ok && workspace.sequence == 6,
             "a new spell click works immediately after cancellation settles");
         EditionWait(() => !workspace.busy);
+        var originalForeground = workspace.ReadInputForeground;
+        string LastLogRecord()
+        {
+            using var reader = new StreamReader(new FileStream(output + ".spell-session.jsonl", FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Last();
+        }
+        try
+        {
+            foreach (var scenario in new[] { (Expected: 0L, Actual: 123L, Reason: "no_foreground"),
+                (Expected: window, Actual: window, Reason: "overlay_foreground"),
+                (Expected: 123L, Actual: 456L, Reason: "foreground_changed") })
+            {
+                workspace.ReadInputForeground = () => scenario.Actual;
+                var rejected = Complete(workspace.HandleSpellRequest(request with { Foreground = scenario.Expected }, self.Id));
+                check(!rejected.Ok && workspace.sequence == 6 && !workspace.busy,
+                    "focus diagnostic rejects without input: " + scenario.Reason);
+                var record = LastLogRecord();
+                using var json = System.Text.Json.JsonDocument.Parse(record);
+                check(json.RootElement.GetProperty("kind").GetString() == "spell_click_focus_rejected"
+                    && json.RootElement.GetProperty("data").GetProperty("reason").GetString() == scenario.Reason,
+                    "focus rejection records its specific cause: " + scenario.Reason);
+            }
+            int reads = 0;
+            workspace.ReadInputForeground = () => ++reads == 1 ? 123 : 456;
+            var resolvedRejection = Complete(workspace.HandleSpellRequest(request with { Foreground = 123 }, self.Id));
+            check(!resolvedRejection.Ok && resolvedRejection.Message.Contains("checking the ability") && workspace.sequence == 6,
+                "focus change during validation rejects before creating a sequence");
+            check(LastLogRecord().Contains("\"stage\":\"resolved\""),
+                "focus diagnostic identifies post-validation cancellation");
+        }
+        finally { workspace.ReadInputForeground = originalForeground; }
         check(!Complete(workspace.HandleSpellRequest(request with { Foreground = -1 }, self.Id)).Ok && workspace.sequence == 6,
             "focus change cancels shared spell delivery");
         check(!Complete(workspace.HandleSpellRequest(request, self.Id + 1)).Ok && workspace.sequence == 6,

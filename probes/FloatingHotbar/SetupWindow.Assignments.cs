@@ -44,7 +44,7 @@ public partial class SetupWindow
                 if (inlineDraft is not null && ScreensView.IsVisible) RefreshInlineRoster(windows);
             }
             catch (Exception error) { if (!closed) Status(error.Message, true); }
-            finally { polling = false; }
+            finally { polling = false; RefreshConnectionStatus(); }
         };
         IsVisibleChanged += (_, _) => { if (ShouldScan()) timer.Start(); else timer.Stop(); };
         Closed += (_, _) => timer.Stop();

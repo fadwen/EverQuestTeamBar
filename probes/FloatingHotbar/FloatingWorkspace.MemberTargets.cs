@@ -5,7 +5,7 @@ internal sealed partial class FloatingWorkspace
     internal Func<DetectedClient, GroupSnapshot> ReadActionGroup = GroupTargetReader.Capture;
     internal Func<DetectedClient, int, string> ReadPartyKey = GroupTargetReader.PartyKey;
 
-    private async Task<Dictionary<int,RoutedTap>> PrepareMemberTargets(SequenceRun run, RoutedTap[] actions, long due)
+    private async Task<Dictionary<int,RoutedTap>> PrepareMemberTargets(SequenceRun run, RoutedTap[] actions, long due, long revision)
     {
         var selections = new Dictionary<int,RoutedTap>();
         var requests = actions.Select(action => (Action: action,
@@ -25,7 +25,8 @@ internal sealed partial class FloatingWorkspace
             }
             return new MemberTarget.Decision(null, Error: "Verify Live character and enable spell bar data.");
         }).ToArray());
-        if (!sequenceRuns.Contains(run) || !busy || !connected || cancelInFlight || IsDisposed || Disposing) return selections;
+        // Discard preempted reads before recording a selection that was never sent.
+        if (revision != priorityRevision || !sequenceRuns.Contains(run) || !busy || !connected || cancelInFlight || IsDisposed || Disposing) return selections;
         long now = TapClock();
         for (int i = 0; i < requests.Length; i++)
         {
@@ -52,7 +53,7 @@ internal sealed partial class FloatingWorkspace
             {
                 run.Selecting.Remove(pid);
                 run.Confirmed[pid] = result.Expected!;
-                run.Targets.Remove(pid);
+                run.Targets.Remove(pid); run.Waiting.Remove(pid);
             }
             run.Plan.ObserveSelection(pid, now, result.Confirmed);
         }

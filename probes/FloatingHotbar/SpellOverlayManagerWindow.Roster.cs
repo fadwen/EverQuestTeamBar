@@ -12,11 +12,7 @@ public partial class SpellOverlayManagerWindow
         // Discovery can see a newly logged-in character before the native host
         // has connected it. Advertise only the roster the host can actually use.
         // Deliberately deselected clients must never enter a dock request.
-        return observed.Where(client => connected.Any(active => active.UserAssigned
-            ? active.ProcessId == client.ProcessId && active.StartedUtcTicks == client.StartedUtcTicks && active.Window == client.Window
-                && active.ClientChannel == client.ClientChannel && active.Character.ClassId == client.Character.ClassId
-                && active.Character.Name.Equals(client.Character.Name, StringComparison.OrdinalIgnoreCase)
-            : !client.UserAssigned && Identity.Same(active, client))).ToArray();
+        return observed.Where(client => connected.Any(active => ConnectionSnapshot.MatchesSender(active, client))).ToArray();
     }
 
     private static bool SameDiscoveredRoster(DetectedClient[] before, DetectedClient[] after) =>

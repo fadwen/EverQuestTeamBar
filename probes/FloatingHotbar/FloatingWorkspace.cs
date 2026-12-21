@@ -27,6 +27,7 @@ internal sealed partial class FloatingWorkspace : Form
     private LiveSetup live;
     private readonly StreamWriter log;
     private Backend? backend;
+    private bool sharedKeysSupported;
     private MouseShield? shield;
     private NotifyIcon? tray;
     private ContextMenuStrip? trayMenu;
@@ -164,6 +165,7 @@ internal sealed partial class FloatingWorkspace : Form
         switch (data.GetProperty("type").GetString())
         {
             case "ready":
+                sharedKeysSupported = data.TryGetProperty("sharedKeys", out var stream) && stream.GetBoolean();
                 spellMouseSupported = data.TryGetProperty("spellOverlays", out var feature) && feature.GetBoolean();
                 if (!data.TryGetProperty("alwaysEnabled", out var enabled) || !enabled.GetBoolean() ||
                     !data.TryGetProperty("paused", out var pausedState) || pausedState.GetBoolean())
@@ -362,7 +364,9 @@ internal sealed partial class FloatingWorkspace : Form
                 busy, pressed == surface ? pressedAction : -1, hovered == surface ? hoveredAction : -1,
                 surface.Group is null ? null : GroupCells(surface), surface.Group is null ? null : GroupCanvas(surface), standalone: surface.Condition is not null,
                 repeating: Array.FindIndex(surface.Actions, a => repeatingActionKey == (surface.Condition is not null || surface.Group is not null
-                    ? RepeatActionKeys.Saved(a.Id) : RepeatActionKeys.Team(a.Id))));
+                    ? RepeatActionKeys.Saved(a.Id) : RepeatActionKeys.Team(a.Id))),
+                repeatingAssist: assistRepeat is null || surface.Condition is null && surface.Group is null
+                    ? -1 : Array.FindIndex(surface.Actions, a => assistRepeat.Key == RepeatActionKeys.Saved(a.Id)));
             g.Restore(state);
         }
     }
@@ -439,7 +443,8 @@ internal sealed partial class FloatingWorkspace : Form
                 // A stop gesture needs no fresh target data and must work while
                 // the sender is busy, including during a pause or held tap.
                 if (StopRepeating(ActionKey(released, action))) return;
-                if (!CanStartSequence(repeatGesture && released.Taps[action].FirstOrDefault()?.GroupAction is null) || !CheckIdentities()) return;
+                if ((released.Taps[action].FirstOrDefault()?.GroupAction == null && !CanStartSequence(repeatGesture))
+                    || !CheckIdentities()) return;
                 var taps = released.Taps[action];
                 if (released.Actions[action].DisabledReason is { } reason) status = reason;
                 else if (taps.Length == 0) status = "No active recipients for this button";
@@ -456,13 +461,14 @@ internal sealed partial class FloatingWorkspace : Form
         if (surface.Taps[action][0].GroupAction is { } trigger)
         {
             var saved = appliedButtons;
-            status = DispatchGroupButton(trigger, downForeground, () => ReferenceEquals(saved, appliedButtons) &&
-                !live.FloatingHotkeysCleared && surfaces.Contains(surface) && surface.Visible)
-                ? "Group action requested" : "Select a character in Action Buttons.";
+            var button = saved.FirstOrDefault(b => b.Value.Id == surface.Actions[action].Id)?.Value;
+            status = button?.GroupAction != trigger ? "Button configuration changed." :
+                DispatchGroupButton(button, downForeground, () => ReferenceEquals(saved, appliedButtons) &&
+                    !live.FloatingHotkeysCleared && surfaces.Contains(surface) && surface.Visible, repeat).Message;
             return;
         }
-        var taps = Routing.ForForeground(surface.Taps[action], current, downForeground.ToInt64());
-        if (taps.Length == 0) { status = "Select a connected EQ window with another character connected."; return; }
+        var taps = surface.Taps[action];
+        if (FilterSender(ref taps, downForeground.ToInt64(), "floating button") is { } blocked) { status = blocked; return; }
         busy = true;
         try
         {
@@ -478,7 +484,7 @@ internal sealed partial class FloatingWorkspace : Form
         if (!ok && TryDeferRepeatDelivery(data)) return;
         tapInFlight = false;
         remainingTaps.Acknowledge(TapClock());
-        activeRun.GroupCompletion?.TrySetResult(ok && userCancelledTap != sequence);
+        activeRun.StepCompletion?.TrySetResult(ok && userCancelledTap != sequence);
         if (ok) activeRun.DeliveryRetries = 0;
         if (ok && userCancelledTap != sequence)
         {
@@ -505,6 +511,7 @@ internal sealed partial class FloatingWorkspace : Form
     {
         if (!busy || !tapInFlight || !data.TryGetProperty("id", out var id) || id.GetInt64() != sequence) return;
         string reason = data.TryGetProperty("reason", out var detail) ? detail.GetString() ?? "Tap rejected" : "Tap rejected";
+        if (activeRun.StepCompletion is not null) activeRun.Rejection = reason;
         if (activeRun == repeatRun && !cancelInFlight && userCancelledTap != sequence
             && (reason is "Release the mapped key first" or "Release modifier keys first")
             && remainingTaps.DeferUnsent(TapClock()))
@@ -518,6 +525,24 @@ internal sealed partial class FloatingWorkspace : Form
         // sequence, retain the controls, and require a fresh deliberate click.
         if (reason is "Release the mapped key first" or "Release modifier keys first" or "A client is not reading input" or "Cancelled")
         {
+            // No key-down was published. A rejected manual tap must not
+            // discard an unrelated repeat or a waiting keyboard shortcut.
+            if (!cancelInFlight && reason != "Cancelled" && sequenceRuns.Count > 1)
+            {
+                activeRun.StepCompletion?.TrySetResult(false);
+                sequenceRuns.Remove(activeRun);
+                if (activeRun == repeatRun)
+                {
+                    repeatRun = null; repeatingActionKey = null;
+                    repeatSourceWindow = 0; repeatSourceValid = null;
+                }
+                tapInFlight = pendingSpellTap = false;
+                activeRun = sequenceRuns[0];
+                Write("tap_rejected", new { id = sequence, reason, retryAutomatically = false });
+                SendNextTap();
+                Invalidate();
+                return;
+            }
             repeatingActionKey = null;
             ClearSequences(); busy = pendingSpellTap = tapInFlight = false; userCancelledTap = 0; ClearCapturedClick();
             status = reason == "Cancelled" ? "Click cancelled · ready for a new click" : reason + " · click again when ready";
@@ -528,6 +553,8 @@ internal sealed partial class FloatingWorkspace : Form
     }
     private void FailSession(string reason)
     {
+        StopAssistRepeat("session_failed");
+        inputRevision++;
         repeatingActionKey = null;
         ClearSequences();
         ClearCapturedClick(); Failed = true; LastError = reason; status = reason;
@@ -539,6 +566,7 @@ internal sealed partial class FloatingWorkspace : Form
     {
         if (CheckControlTimeout()) return;
         StartHeldRepeat();
+        CheckAssistRepeat();
         if (repeatingActionKey is not null && repeatSourceWindow != 0 &&
             (!IsWindow((nint)repeatSourceWindow) || !IsWindowVisible((nint)repeatSourceWindow)))
         { CancelPendingInput("Repeating spell bar closed or hidden", "source_disconnected"); return; }
@@ -561,10 +589,12 @@ internal sealed partial class FloatingWorkspace : Form
     {
         if (heldRepeatStarted || !pressedInside || pressed is not { } surface || pressedAction < 0
             || TapClock() - pressedAt < RepeatActionKeys.LongClickMilliseconds || !Capture
-            || !connected || cancelInFlight || !CanStartSequence(true) || IsRepeating(surface, pressedAction)
+            || !connected || cancelInFlight || IsRepeating(surface, pressedAction)
             || !surface.Visible || surface.Bounds != downBounds || Native.GetForegroundWindow() != downForeground
             || downForeground == Handle || !CheckIdentities()) return;
-        if (surface.Actions[pressedAction].DisabledReason is not null || surface.Taps[pressedAction].Length == 0 || surface.Taps[pressedAction][0].GroupAction is not null) return;
+        if (surface.Actions[pressedAction].DisabledReason is not null || surface.Taps[pressedAction].Length == 0) return;
+        var trigger = surface.Taps[pressedAction][0].GroupAction;
+        if (trigger == null ? !CanStartSequence(true) : trigger != GroupCommand.Assist.Trigger) return;
         heldRepeatStarted = true;
         SendTap(surface, pressedAction, repeat: true);
         Invalidate();
@@ -597,6 +627,7 @@ internal sealed partial class FloatingWorkspace : Form
             {
                 CheckIdentities();
                 ClearCapturedClick();
+                if (assistRepeat?.SourceWindow == 0) StopAssistRepeat("hotkeys_cleared");
                 if (busy && (!pendingSpellTap || sequenceRuns.Any(r => !r.SpellRequest))) CancelPendingInput("Hotkey library cleared");
                 pendingConfiguration = null; appliedButtons = []; surfaces.Clear(); hovered = null; hoveredAction = -1; RebuildRegion(); Hide();
                 live = live with { FloatingHotkeysCleared = true };
@@ -611,6 +642,8 @@ internal sealed partial class FloatingWorkspace : Form
     }
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        StopAssistRepeat("session_closed");
+        inputRevision++;
         repeatingActionKey = null;
         ClearSequences();
         StopSpellInputServer();

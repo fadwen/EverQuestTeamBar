@@ -22,12 +22,25 @@ internal sealed class ButtonColumnsEditor : C.UserControl
     internal int EntryCount => entries.Length;
     internal int MaxEntries { get; set; } = int.MaxValue;
     internal bool PreserveRowAlignment { get; init; }
+    private readonly bool fitColumnPair;
     private sealed record DragItem(ButtonColumnsEditor Owner, string Button);
-    internal ButtonColumnsEditor()
+    internal ButtonColumnsEditor(bool fitColumnPair = false)
     {
         Resources.MergedDictionaries.Add(new() { Source = new Uri("/TeamBar;component/GroupEditorStyles.xaml", UriKind.Relative) });
-        Content = new ColumnScrollViewer { Content = root };
+        var scroll = new ColumnScrollViewer { Content = root };
+        Content = scroll;
+        this.fitColumnPair = fitColumnPair;
+        if (!fitColumnPair) return;
+        scroll.Resources[typeof(C.Primitives.ScrollBar)] = new W.Style(typeof(C.Primitives.ScrollBar));
+        scroll.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            foreach (var stack in root.Children.OfType<C.StackPanel>()) stack.Width = ColumnWidth;
+        };
     }
+    // The dock inspector has room for two narrower columns. Keep further columns scrollable.
+    private double ColumnWidth => fitColumnPair && columns > 1
+        ? Math.Clamp(Math.Floor(((ColumnScrollViewer)Content).ActualWidth / 2) - 8, 150, 224) : 224;
     internal void SetLayout(ButtonPlacement[] value, int count, Func<string, string> names, string[]? headers = null)
     {
         entries = value; columns = count; label = names; columnNames = ButtonColumns.Names(headers, count); Render();
@@ -42,7 +55,7 @@ internal sealed class ButtonColumnsEditor : C.UserControl
             for (int col = 0; col < columns; col++)
             {
                 int column = col;
-                var stack = new C.StackPanel { Width = 224, Margin = new(0, 0, 14, 0) };
+                var stack = new C.StackPanel { Width = ColumnWidth, Margin = new(0, 0, fitColumnPair ? 8 : 14, 0) };
                 var header = new EditableTitle(columnNames[col], $"column {col + 1}") { Margin = new(0, 0, 0, 12), MinHeight = 36, HorizontalAlignment = W.HorizontalAlignment.Left, MaxWidth = 224 };
                 header.Changed += value => { columnNames[column] = value; ColumnRenamed?.Invoke(column, value); };
                 var menu = new C.ContextMenu(); var removeColumn = new C.MenuItem { Header = "Remove empty column", IsEnabled = columns > 1 && !entries.Any(e => e.Column == column) };

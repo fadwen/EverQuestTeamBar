@@ -62,11 +62,13 @@ internal sealed partial class AppInputSession : IDisposable
                         TeamBarApplication.Current?.UpdateInputStatus(workspace.LastError, Profile);
                     }
                     else TeamBarApplication.Current?.NotifyInputFailure(workspace.LastError ?? "The input connection closed. Reopen Team Bar to reconnect.");
+                    var failure = new IOException(workspace.LastError ?? "The input connection closed.");
+                    senderFailure = (workspace.RecoverySnapshot().Setup.Identities ?? [], InputConnectionProblems.Describe(failure), failure.Message);
                 }
                 Dispose();
             };
         }
-        catch { workspace?.Dispose(); journal.Dispose(); throw; }
+        catch (Exception error) { LogStartupFailure(error, live); workspace?.Dispose(); journal.Dispose(); throw; }
     }
     internal static async Task<AppInputSession> Start(LiveSetup live, SavedButton[] buttons, string profile, string log,
         IUserSettingsStore? preferences = null, Action<FloatingWorkspace>? configure = null, bool continuingRecovery = false, Guid? continuingOwnership = null)
@@ -79,13 +81,16 @@ internal sealed partial class AppInputSession : IDisposable
         if (live.Identities?.Any(c => !c.UserAssigned) == true && !GameDataAccess.IsEnabled(live.IdentityFeature))
             throw new InvalidOperationException(GameDataAccess.DisabledReason(live.IdentityFeature));
         if (Current is not null) throw new InvalidOperationException("Another input session has already connected.");
+        senderFailure = null;
         var next = new AppInputSession(live, buttons, profile, log, preferences, configure);
         if (continuingRecovery && continuingOwnership is { } ownership) next.ownership = ownership;
         Current = next;
         try
         {
             next.workspace.Start();
-            long deadline = Environment.TickCount64 + 15000;
+            // The native loader can take ten seconds per client, followed by
+            // ten seconds waiting for keyboard polling. Do not cut that short.
+            long deadline = Environment.TickCount64 + 15000 + 10000L * live.Clients.Length;
             while (!next.Ready)
             {
                 if (next.IsClosed || next.workspace.Failed)
@@ -97,7 +102,19 @@ internal sealed partial class AppInputSession : IDisposable
             if (!continuingRecovery) next.WatchKnownCharacters(live, buttons, preferences, configure);
             return next;
         }
-        catch { next.Dispose(); throw; }
+        catch (Exception error) { next.LogStartupFailure(error, live); next.Dispose(); throw; }
+    }
+    private void LogStartupFailure(Exception error, LiveSetup live)
+    {
+        var problem = InputConnectionProblems.Describe(error);
+        senderFailure = (live.Identities ?? [], problem, error.ToString());
+        journal.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow,
+            kind = "input_startup_failed", code = problem.Code, message = problem.Message,
+            detail = error.ToString(), retryable = problem.RetryAutomatically,
+            processArchitecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
+            operatingSystemArchitecture = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString(),
+            clients = live.Identities?.Select(c => new { c.ProcessId, c.Character.Name, c.UserAssigned, c.ExecutablePath }),
+            inputSent = false }));
     }
     internal static Task<bool> Clear(string profile)
     {
@@ -115,7 +132,7 @@ internal sealed partial class AppInputSession : IDisposable
         if (active.workspace.CloseAfterClear) active.Dispose();
         return true;
     }
-    internal static void Stop() { CancelRecovery(); Current?.Dispose(); }
+    internal static void Stop() { CancelRecovery(); Current?.Dispose(); senderFailure = null; }
     internal static void RevokeGameData(MemoryFeature feature)
     {
         if (recovery?.IdentityFeature == feature) CancelRecovery();

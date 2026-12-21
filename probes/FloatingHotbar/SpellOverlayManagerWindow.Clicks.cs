@@ -5,11 +5,17 @@ namespace TeamBar;
 
 public partial class SpellOverlayManagerWindow
 {
-    private const string RestoredWindowRequired = "Expected one restored EQ window";
     private string? clickSession, lastHostAttempt, ownedHostCharacters, hostConnectionMessage;
+    private DetectedClient[] hostAttemptClients = [];
+    private (InputConnectionProblem Problem, string Technical)? hostFailure;
     private readonly Dictionary<string, long> clickRegistrations = [];
     private DateTime nextClickCheck;
     private DateTime nextHostRetry = DateTime.MaxValue;
+    private bool HostRetryScheduled => LiveDiagnostics && pollTimer.IsEnabled && nextHostRetry != DateTime.MaxValue
+        && nextHostRetry > ClickClock();
+    // Cache only the underlying failure. The polling timer may stop or start
+    // during backoff, so the text must reflect the current scheduler.
+    private string? CurrentHostMessage => hostFailure?.Problem.Display(HostRetryScheduled) ?? hostConnectionMessage;
     private int hostRetryFailures;
     private bool connectingClicks, checkingClicks, ownedHostNeedsRestart;
     private AppInputSession? ownedClickHost;
@@ -25,8 +31,8 @@ public partial class SpellOverlayManagerWindow
     // AppInputSession recovery enrolls returning clients once input is idle.
     private string ConfiguredCharacters(SpellOverlayDefinition[] configured) => string.Join("|",
         SpellOverlayInputHost.KnownCharacters(configured, savedDockButtons).Select(name => name.ToUpperInvariant()).Order());
-    private string HostAttemptKey(SpellOverlayDefinition[] configured) => ConfiguredCharacters(configured) + ":" + string.Join("|",
-        ConfiguredInputClients(configured)
+    private string HostAttemptKey(SpellOverlayDefinition[] configured, DetectedClient[]? participants = null) =>
+        ConfiguredCharacters(configured) + ":" + string.Join("|", (participants ?? ConfiguredInputClients(configured))
             .OrderBy(c => c.ProcessId).Select(c => $"{c.ProcessId}:{c.StartedUtcTicks}:{c.Character.Class}"));
     private async Task RefreshClickSession()
     {
@@ -53,7 +59,7 @@ public partial class SpellOverlayManagerWindow
             // a shared bar can replace our host and later close; permit reconnection.
             if (reply?.Ok == true) { ResetHostRetry(); hostConnectionMessage = reply.Message; }
             if (reply?.Session != clickSession) { clickRegistrations.Clear(); clickSession = reply?.Session; }
-            string message = reply?.Message ?? hostConnectionMessage ?? "Waiting for a spell input connection";
+            string message = reply?.Message ?? CurrentHostMessage ?? "Waiting for a spell input connection";
             string? issue = reply is { Ok: true, Paused: false } ? null : message;
             // Inactive persona bars must not consume the native controller's
             // eight simultaneous overlay slots. Release them before registering replacements.
@@ -99,7 +105,7 @@ public partial class SpellOverlayManagerWindow
                 if (response?.RefreshCharactersRequired == true) RefreshChangedCharacters();
                 // A stale/incompatible host that still reports Paused fails closed.
                 // Current input hosts are ready immediately and require no Resume.
-                window.SetClickConnection(response?.Ok == true, response?.Paused ?? true, message, SendSpellClick, response?.RepeatingActionKey);
+                window.SetClickConnection(response?.Ok == true, response?.Paused ?? true, message, SendSpellClick, response?.RepeatingActionKey, response?.RepeatingAssistKey);
             }
             ClickSessionStatus.Text = issue ?? "";
             ClickSessionStatus.Visibility = issue is null ? W.Visibility.Collapsed : W.Visibility.Visible;
@@ -108,7 +114,7 @@ public partial class SpellOverlayManagerWindow
         {
             if (closed || exiting || epoch != generation) return;
             clickSession = null; clickRegistrations.Clear();
-            hostConnectionMessage = "Spell buttons unavailable · " + error.Message;
+            hostConnectionMessage = InputConnectionProblems.Describe(error).Display(false);
             ClickSessionStatus.Text = hostConnectionMessage;
             ClickSessionStatus.Visibility = W.Visibility.Visible;
             foreach (var window in floating.Values) window.SetClickConnection(false, true, hostConnectionMessage, SendSpellClick);
@@ -149,15 +155,17 @@ public partial class SpellOverlayManagerWindow
         if (connectingClicks) return null;
         try { SpellOverlayInputHost.LoadedOwners(configured, detected); }
         catch (InvalidOperationException error) { return new(false, error.Message); }
-        string attempt = HostAttemptKey(configured);
+        var participants = ConfiguredInputClients(configured);
+        string attempt = HostAttemptKey(configured, participants);
         if (lastHostAttempt == attempt && ClickClock() < nextHostRetry)
-            return new(false, hostConnectionMessage ?? "Spell input could not connect · Show overlays to retry");
+            return new(false, CurrentHostMessage ?? "Spell input could not connect · Show overlays to retry");
         using var transition = AcquireClickTransition();
         if (transition is null) return new(false, "Updating the Team Bar input session…");
         foreach (var process in Process.GetProcessesByName("TeamController"))
             using (process) return new(false, "Waiting for the current Team Bar input session");
         if (lastHostAttempt != attempt) hostRetryFailures = 0;
         connectingClicks = true; lastHostAttempt = attempt; nextHostRetry = DateTime.MaxValue;
+        hostAttemptClients = participants; hostFailure = null;
         try
         {
             if (ownedClickHost is not null) await CloseOwnedClickHost();
@@ -167,31 +175,32 @@ public partial class SpellOverlayManagerWindow
             if (closed || exiting || epoch != generation) { launched.CloseIfOwned(); ResetHostRetry(); return null; }
             ownedClickHost = launched; ownedHostCharacters = ConfiguredCharacters(configured); ownedHostNeedsRestart = false;
             var reply = await RequestSpellInput(new("status"));
+            if (reply is null) throw new IOException("The input session has not finished connecting.");
             hostConnectionMessage = reply?.Message ?? "Spell input has not connected · Show overlays to retry";
             return reply;
         }
-        catch (IOException error) when (TransientInputStartup(error.Message))
+        catch (Exception error)
         {
+            var problem = InputConnectionProblems.Describe(error);
+            hostFailure = (problem, error.ToString());
             // Reconnect the session, never replay a tap. Loading or minimized
             // clients can become ready without their PID or persona changing.
-            hostRetryFailures = Math.Min(hostRetryFailures + 1, 4);
-            int delay = Math.Min(30, 5 << (hostRetryFailures - 1));
-            nextHostRetry = ClickClock().AddSeconds(delay);
-            hostConnectionMessage = error.Message == RestoredWindowRequired
-                ? "Waiting for EQ windows · restore each recipient's window; retrying automatically."
-                : "Waiting for game input · retrying automatically. " + error.Message;
-            return new(false, hostConnectionMessage);
+            if (problem.RetryAutomatically)
+            {
+                hostRetryFailures = Math.Min(hostRetryFailures + 1, 4);
+                int delay = Math.Min(30, 5 << (hostRetryFailures - 1));
+                nextHostRetry = ClickClock().AddSeconds(delay);
+            }
+            hostConnectionMessage = problem.Message;
+            return new(false, problem.Display(HostRetryScheduled));
         }
         finally { connectingClicks = false; }
     }
     private void ResetHostRetry()
-    { lastHostAttempt = null; hostRetryFailures = 0; nextHostRetry = DateTime.MaxValue; }
-    private static bool TransientInputStartup(string message) =>
-        message.StartsWith("A client did not begin reading input", StringComparison.Ordinal)
-        || message is "The input session has not finished connecting."
-            or "A game client exited during connection"
-            or RestoredWindowRequired
-            or "Input device was replaced; reconnect the controls";
+    {
+        lastHostAttempt = null; hostRetryFailures = 0; nextHostRetry = DateTime.MaxValue;
+        hostAttemptClients = []; hostFailure = null;
+    }
     private Task CloseOwnedClickHost()
     {
         var session = ownedClickHost;

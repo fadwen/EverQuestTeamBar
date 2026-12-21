@@ -156,6 +156,17 @@ internal static class RepeatSchedulerTests
         Check(plan.TakeReady(4040).Single().ProcessId == 11, "Deferral never revives a stopped recipient.");
         plan.Clear();
         Check(!plan.DeferUnsent(5000) && plan.TakeReady(9999).Length == 0, "Cancellation cannot be undone by a late deferral.");
+        plan = new([first, second, other], _ => 1000);
+        plan.SkipCycle(11, 0);
+        Check(plan.TakeReady(0).Single().ProcessId == 22, "A recipient without a target skips its whole cycle without holding up its peer.");
+        bool refused = false; try { plan.SkipCycle(11, 5); } catch (InvalidOperationException) { refused = true; }
+        Check(refused, "A cycle cannot be skipped while a key awaits native release.");
+        plan.Acknowledge(10);
+        Check(plan.NextReadyAt == 1010 && plan.TakeReady(1010).Select(t => t.Key).Order().SequenceEqual(new[] { first.Key, other.Key }.Order()),
+            "A skipped recipient rejoins the next cycle from its first action.");
+        plan.Acknowledge(1020); plan.Clear();
+        plan = new([first, other], _ => 1000); plan.SkipCycle(11, 0); plan.SkipCycle(22, 0);
+        Check(plan.NextReadyAt == 1000 && plan.ActiveRecipients.Count() == 2, "Skipping every recipient keeps the repeat alive at its usual interval.");
         plan = new([first with { RepeatInterval = null }]); plan.TakeReady(0);
         Check(!plan.DeferUnsent(10) && plan.InFlight, "Finite clicks never acquire automatic retry behavior.");
         CollectorFormat.WriteNew(output, new { passed = true, checks, gameplayInput = false, processMemoryRead = false, processMemoryWritten = false });

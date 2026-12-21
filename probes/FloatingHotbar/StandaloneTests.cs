@@ -17,6 +17,7 @@ internal static class StandaloneTests
         var button = new StandaloneButton(1, "solo", "Independent", team.Characters, team.Personas,
             [new(new(CharacterId: "runa"), "1"), new(new(CharacterId: "fellwort"), "2")], []);
         Check(StandaloneButtons.Visible(button, []), "Always visibility must work without clients.");
+        TestAssist(button, clients, directory);
         var characterOnly = button with { ShowFor = [new(CharacterId: "runa")] };
         StandaloneButtons.Validate(characterOnly);
         Check(StandaloneButtons.Visible(characterOnly, clients) && !StandaloneButtons.Visible(characterOnly, [clients[1]]), "Character visibility matches the saved name, independently of class.");
@@ -71,5 +72,35 @@ internal static class StandaloneTests
         using (var grouped = new FloatingWorkspace(live with { Team = groupedTeam }, [], runtimeProfile + ".grouped", journal))
         { grouped.ReadIdentity = expected => expected; grouped.GroupedThemeSelfTest(); }
         File.WriteAllText(output, JsonSerializer.Serialize(new { passed = true, tests = "independent files and bar preservation; always/class OR/named persona/loading visibility; per-recipient routing; atomic invalid/concurrent-save protection; recoverable removal; WPF standalone create/edit/save/reload/remove-last; empty library apply and reload; empty condition validation; theme/navigation draft preservation; native disjoint region and WindowFromPoint; direct-click startup; one click/one tap; cancellation; independent position; automatic visibility and fail-closed persona change; controller disconnect", gameplayInput = false }));
+    }
+
+    private static void TestAssist(StandaloneButton button, DetectedClient[] clients, string directory)
+    {
+        var assist = button with { GroupAction = TeamBar.GroupCommand.Assist.Trigger, Rules = [] };
+        var follow = assist with { GroupAction = TeamBar.GroupCommand.Follow.Trigger };
+        Check(assist.ReceivesRepeatedAssist("NewCharacter") && !follow.CanRepeat && assist.CanRepeat &&
+            !StandaloneButtons.Display(assist, clients).SingleClick && StandaloneButtons.Display(follow, clients).SingleClick,
+            "Legacy Assist includes future members and Follow remains single-use.");
+        var chosen = assist with { RepeatAssistCharacters = ["Fellwort"], RepeatInterval = new(1500,3500) };
+        var profile = Path.Combine(directory, "assist", "team.json");
+        var path = StandaloneButtons.PathFor(profile, chosen.Id);
+        var saved = StandaloneButtons.Save(path, chosen, null);
+        var loaded = StandaloneButtons.Load(profile).Single().Value;
+        var roster = StandaloneButtons.Resolve(loaded, clients);
+        Check(loaded.ReceivesRepeatedAssist("fELLWORT") && !loaded.ReceivesRepeatedAssist("Runa") &&
+            !loaded.ReceivesRepeatedAssist("NewCharacter") && roster.Length == clients.Length &&
+            roster.All(t => t.RepeatInterval == chosen.RepeatInterval && t.GroupAction == chosen.GroupAction),
+            "Assist stores a name-based allow-list for repeats and keeps the full roster for clicks.");
+        StandaloneButtons.Save(path, chosen with { RepeatAssistCharacters = [] }, saved);
+        var manual = StandaloneButtons.Load(profile).Single().Value;
+        Check(manual.RepeatAssistCharacters is [] && !manual.ReceivesRepeatedAssist("Fellwort") &&
+            StandaloneButtons.Resolve(manual, clients).Length == clients.Length, "Manual-only Assist round-trips without becoming all characters.");
+        foreach (var invalid in new[] { button with { RepeatAssistCharacters = [] }, follow with { RepeatAssistCharacters = [] },
+            follow with { RepeatInterval = new(1000,2000) }, assist with { RepeatInterval = new(999,1000) },
+            assist with { RepeatAssistCharacters = ["Runa", "runa"] }, assist with { RepeatAssistCharacters = ["Missing"] } })
+        {
+            try { StandaloneButtons.Validate(invalid); throw new InvalidOperationException("Invalid Assist settings were accepted."); }
+            catch (InvalidDataException) { }
+        }
     }
 }

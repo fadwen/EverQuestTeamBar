@@ -17,7 +17,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
     private readonly Dictionary<(int, int, bool), SpellTile> rows = [];
     private readonly Dictionary<int, int> seenIcons = [];
     private readonly Dictionary<C.Border, (M.Brush Brush, W.Thickness Thickness, string? StatusColor)> normalSpellRepeatBorders = [];
-    private readonly Dictionary<C.Border, string> normalSpellRepeatHints = [];
+    private readonly Dictionary<C.Border, (string Text, AbilityAction? Source, bool HasCountdown)> spellHints = [];
     private string layoutKey = "";
     private W.Size naturalSize;
     private bool followsFrame, measureNeeded = true;
@@ -118,8 +118,12 @@ internal sealed partial class SpellOverlayWindow : W.Window
             && !HasClickMappings && !editingButtons && !CanEdit;
         var hintVisibility = UnifiedMember || hidePrompt ? W.Visibility.Collapsed : W.Visibility.Visible;
         if (hint.Visibility != hintVisibility) { hint.Visibility = hintVisibility; measureNeeded = true; }
-        if (!HasClickMappings && !editingButtons) { hint.TextWrapping = W.TextWrapping.Wrap; SetLabel(hint, state.Message); }
-        else UpdateClickHint();
+        if (!HasClickMappings && !editingButtons)
+        {
+            hint.TextWrapping = W.TextWrapping.Wrap;
+            SetLabel(hint, state.Rows.Length == 0 ? state.Message : "Display only · Record a shortcut in Action settings");
+            hint.ToolTip = hint.Text;
+        }
         if (Opacity != definition.Opacity) Opacity = definition.Opacity;
         double shellWidth=UnifiedShellWidth(definition);
         if (shell.Width != shellWidth) { shell.Width = shellWidth; measureNeeded = true; }
@@ -129,7 +133,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
         string key = definition.TightSpacing + ":" + string.Join(",",definition.ActionOrder ?? []) + ":" + definition.Width + ":" + editingButtons + ":" + string.Join("|", allRows.Select(r => $"{r.Row.Priority}:{r.Row.DisplayPriority}:{r.Row.Rule.SpellId}:{LayoutStatus(r.Row)}:{r.Row.Name}:{r.Child}:{r.Row.EffectiveKey}:{r.Row.SourceToken}:{r.Row.Rule.Target}:{r.Row.Rule.View}:{r.Row.Rule.ShowCompactName}"));
         if (key != layoutKey || rows.Count != allRows.Length)
         {
-            CancelSpellClick(); layoutKey = key; body.Children.Clear(); rows.Clear(); clickRows.Clear(); abilityTokens.Clear(); normalSpellRepeatBorders.Clear(); normalSpellRepeatHints.Clear(); measureNeeded = true;
+            CancelSpellClick(); layoutKey = key; body.Children.Clear(); rows.Clear(); clickRows.Clear(); abilityTokens.Clear(); normalSpellRepeatBorders.Clear(); spellHints.Clear(); measureNeeded = true;
             var packed = new DockActionGrid();
             if (allRows.Length > 0) body.Children.Add(packed.Grid);
             foreach (var (row, child) in allRows)
@@ -160,13 +164,14 @@ internal sealed partial class SpellOverlayWindow : W.Window
             SetLabel(label,tracked?.Time ?? "—");
             label.Foreground=Brush(tracked?.Missing==true ? "#FFB7BA" : theme.Accent);
         }
-        UpdateClickHint();
+        var reading = ActionReadingStatus();
         foreach (var (row, child) in allRows)
         {
             var controls = rows[(row.Priority, row.Rule.SpellId, child)];
             // Expanded effects share one cast. Only missing children inherit its running timer.
             var source = parents[row.Priority];
-            var action = child && !row.Missing ? null : source.Action;
+            var cast = reading == ActionReading.Live ? source.Action : null;
+            var action = child && !row.Missing ? null : cast;
             bool cooling = source.Rule.ShowCooldown && action?.OnCooldown == true;
             bool waiting = row.Missing && cooling;
             string countdown = source.Rule.ShowCooldown ? action?.Countdown ?? "Unknown" : "";
@@ -207,8 +212,6 @@ internal sealed partial class SpellOverlayWindow : W.Window
             string description = SpellHoverText(parent, row.Name);
             string hover = iconOnly && waiting ? description + "\nOn cooldown · " + countdown
                 : iconOnly ? description + "\n" + timer + (secondaryCooldown ? " · CD " + countdown : "") : description;
-            if (!child && parent.AutoKey && parent.ClickKey is null)
-                hover += "\n" + (action?.Binding ?? "No unique ability for this persona");
             if (iconOnly)
             {
                 controls.Time.Visibility = cooling || parent.ShowCooldown && parent.TimerOnly && action?.Seconds is null ? W.Visibility.Visible : W.Visibility.Collapsed;
@@ -219,13 +222,13 @@ internal sealed partial class SpellOverlayWindow : W.Window
                 controls.Time.Text = ready ? "" : action?.Seconds is int sec ? sec >= 3600 ? $"{sec / 3600}h" : sec >= 60 ? $"{sec / 60}m" : $"{sec}s" : "?";
             }
             if (iconOnly || row.Missing) ShowSpellStatus(controls, row, iconOnly, waiting);
-            controls.Border.ToolTip = hover;
-            normalSpellRepeatHints[controls.Border] = hover;
+            spellHints[controls.Border] = (hover, cast, iconOnly && cooling);
             W.Automation.AutomationProperties.SetName(controls.Border, description + (ready || cooling || row.Rule.ShowCooldown && row.Rule.TimerOnly ? " · Cooldown " + countdown : ""));
             var icon = icons.Get(IconFor(row));
             if (!ReferenceEquals(controls.Icon.Source, icon)) controls.Icon.Source = icon;
         }
         RefreshRepeatAppearance();
+        UpdateClickHint();
         if (measureNeeded)
         {
             contentStack.InvalidateMeasure(); columnFrame.InvalidateMeasure(); columnSurface.InvalidateMeasure();
@@ -257,7 +260,13 @@ internal sealed partial class SpellOverlayWindow : W.Window
     }
 
     internal static SpellTile BuildSpellTile(
+        FloatingTheme theme, SpellOverlayDefinition definition, WatchedSpellRow row, SpellWatch parent, bool child, M.ImageSource? artwork) =>
+        BuildSpellTile<C.Border>(theme, definition, row, parent, child, artwork);
+
+    // The editable preview supplies a focusable, invokable border around the same live artwork.
+    internal static SpellTile BuildSpellTile<TBorder>(
         FloatingTheme theme, SpellOverlayDefinition definition, WatchedSpellRow row, SpellWatch parent, bool child, M.ImageSource? artwork)
+        where TBorder : C.Border, new()
     {
         bool compact = !child && parent.View == OverlayButtonView.Compact;
         bool iconOnly = !child && parent.View == OverlayButtonView.IconOnly;
@@ -281,7 +290,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
             TextAlignment = W.TextAlignment.Right, TextWrapping = W.TextWrapping.Wrap,
             Foreground = Brush(row.Missing ? "#FFB7BA" : theme.Accent) };
         C.Grid.SetColumn(time, 2); grid.Children.Add(time);
-        var rowBorder = new C.Border { Background = row.Missing ? Brush(MissingBackground) : Brush(theme.Button),
+        var rowBorder = new TBorder { Background = row.Missing ? Brush(MissingBackground) : Brush(theme.Button),
             BorderBrush = row.Missing ? Brush(MissingBorder) : Brush(theme.ButtonBorder), BorderThickness = new(1),
             CornerRadius = new(5), Padding = new(7, 4, 7, 4), Margin = new(child ? 18 : 0, 0, 0, row.Children is null ? 5 : 3), Child = grid,
             ToolTip = SpellHoverText(parent, row.Name) };
@@ -379,7 +388,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
         {
             Show();
             QueueSurfaceRepaint();
-            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(this, false);
+            if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(false, this);
         }
         nint handle = new WindowInteropHelper(this).Handle;
         double dpi = GetDpiForWindow(handle) / 96.0;
@@ -423,7 +432,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
             if (!layoutLock.IsVisible)
             {
                 layoutLock.Show();
-                if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(layoutLock, false);
+                if (!TeamBarApplication.OverlayTopmost) GameViewStacking.SetOverlayBand(false, layoutLock);
             }
             var shellBounds = shell.TransformToAncestor(this).TransformBounds(new(0, 0, shell.ActualWidth, shell.ActualHeight));
             double factor = size.Width / naturalSize.Width;

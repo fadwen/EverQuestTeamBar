@@ -41,6 +41,8 @@ public partial class SetupWindow
         string? version = updates.AvailableVersion;
         bool hasOffer = version is not null && !updates.IsQueued;
         InstallUpdateButton.Visibility = hasOffer ? W.Visibility.Visible : W.Visibility.Collapsed;
+        ManualReleaseButton.Visibility = hasOffer && !updates.Busy && updates.ManualReleasePage is not null
+            ? W.Visibility.Visible : W.Visibility.Collapsed;
         SkipUpdateButton.Visibility = hasOffer && !updates.IsVersionSkipped(version!) ? W.Visibility.Visible : W.Visibility.Collapsed;
         QueueUpdateButton.Visibility = hasOffer && updates.Available is not null ? W.Visibility.Visible : W.Visibility.Collapsed;
         UpdateRequirements.Visibility = UpdateRequirements.Text.Length > 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
@@ -57,6 +59,8 @@ public partial class SetupWindow
         var updates = ReleaseUpdateCoordinator.Shared;
         if (!review && updates.AvailableVersion is { } version) await updates.InstallNow(version);
     }
+    private void ManualRelease_Click(object sender, W.RoutedEventArgs e)
+    { if (!review) ReleaseUpdateCoordinator.Shared.OpenManualReleasePage(); }
     private void SkipUpdate_Click(object sender, W.RoutedEventArgs e)
     {
         var updates = ReleaseUpdateCoordinator.Shared;

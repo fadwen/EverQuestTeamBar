@@ -43,19 +43,19 @@ public partial class SpellOverlayManagerWindow
         try
         {
             definitions.Add(fixture); OverlayList.SelectedItem = fixture; SetCatalog(names); dirty = false;
-            Pick(930003); WatchList.SelectedIndex = -1;
+            Pick(930003); SelectRule(-1);
             check(!AddAlternativeButton.IsEnabled && !AlternativeEditor.IsEnabled,
                 "alternatives require a selected watched rule");
             AddAlternative_Click(this, new());
             check(ReferenceEquals(selected, fixture) && !dirty, "adding without a watched rule cannot alter the draft");
-            WatchList.SelectedIndex = 0;
+            SelectRule(0);
             var picked = Pick(930003); AddAlternative_Click(this, new());
             check(selected!.Spells[0].Alternatives is [{ SpellId: 930003, Name: "Fixture bite", IconId: 56 }],
                 "adding an alternative retains the explicitly selected spell name, ID and icon");
             check((selected.Spells[0] with { Alternatives = null }) == primary,
                 "adding an alternative preserves primary rule settings");
             check(selected.Spells[1] == other, "adding an alternative preserves other watched rows");
-            check(dirty && WatchList.SelectedIndex == 0, "adding an alternative marks its selected watched rule dirty");
+            check(dirty && CurrentRuleIndex == 0, "adding an alternative marks its selected watched rule dirty");
             check(ReferenceEquals(SearchResults.SelectedItem, picked), "adding an alternative retains the picker selection");
             check(AlternativeTarget.Text.Contains(primary.Name), "adding an alternative retains the explicit watched-rule destination");
             check(AlternativeList.Items.OfType<SpellSearchChoice>().Single() is { Image: not null }
@@ -73,7 +73,7 @@ public partial class SpellOverlayManagerWindow
             check(selected!.Spells.Length == 3 && selected.Spells[2].SpellId == 930005
                 && selected.Spells[0].Alternatives!.Length == 2,
                 "a configured alternative may also be added as an independent watched row");
-            WatchList.SelectedIndex = 0;
+            SelectRule(0);
             Remove(930003);
             check(selected!.Spells[0].Alternatives is [{ SpellId: 930005 }] && selected.Spells[0].ClickKey == primary.ClickKey
                 && selected.Spells[1] == other && dirty,
@@ -87,7 +87,9 @@ public partial class SpellOverlayManagerWindow
             SetCatalog(names with { Sha256 = "refreshed-alternatives-fixture" });
             OverlayName.Text = "Renamed alternatives";
             CasterChoice.SelectedIndex = 0; TestRecordSpellKey("PageDown", System.Windows.Input.ModifierKeys.Alt);
-            Move(1); Move(-1);
+            var firstKey = ActionDocks.Items(selected!).First().Key;
+            MovePreviewAction(firstKey, 1);
+            MovePreviewAction(firstKey, 0);
             check(selected!.Spells[0].Alternatives!.SequenceEqual(approved.Spells[0].Alternatives!)
                 && selected.Spells[0].Caster == SpellCasterKind.Mine && selected.Spells[0].ClickKey == "Alt+PageDown"
                 && selected.X == fixture.X && selected.Y == fixture.Y && selected.Width == fixture.Width
@@ -111,7 +113,7 @@ public partial class SpellOverlayManagerWindow
             var full = selected; dirty = false; Add(930112);
             check(ReferenceEquals(selected, full) && selected!.Spells[0].Alternatives!.Length == 12 && !dirty
                 && StatusLabel.Text.Contains("12 alternatives"), "the editor bounds alternative lists without losing the current draft");
-            WatchList.SelectedIndex = 1;
+            SelectRule(1);
             check(AlternativeList.Items.Count == 0 && AlternativeTarget.Text.Contains(other.Name),
                 "switching watched rows updates the alternative list and explicit destination");
             RemoveSpell_Click(this, new()); RemoveSpell_Click(this, new());

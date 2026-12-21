@@ -32,6 +32,29 @@
   </ControlTemplate>
   <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="NoWrap"/></Style>
   <Style x:Key="Hint" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="12"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  <DataTemplate x:Key="ConnectionStateTemplate">
+   <StackPanel Margin="0,0,15,0">
+    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontWeight="SemiBold">
+     <TextBlock.Style>
+      <Style TargetType="TextBlock">
+       <Setter Property="Foreground" Value="{DynamicResource WarningText}"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Ready}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Success}"/></DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </TextBlock.Style>
+    </TextBlock>
+    <TextBlock Text="{Binding Detail}">
+     <TextBlock.Style>
+      <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Detail}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </TextBlock.Style>
+    </TextBlock>
+   </StackPanel>
+  </DataTemplate>
   <BooleanToVisibilityConverter x:Key="ShowWhenChecked"/>
   <Style x:Key="MasterResolutionClickHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
    <Setter Property="Text" Value="{x:Static local:GameViewLayoutWindow.FixedPreviewClickHint}"/>
@@ -118,9 +141,10 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="ListBoxItem">
+   <Setter Property="Padding" Value="14"/>
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Margin" Value="0,0,0,8"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-    <Border x:Name="Shell" CornerRadius="8" BorderBrush="Transparent" BorderThickness="1" Background="Transparent" Padding="14,14"><ContentPresenter/></Border>
+    <Border x:Name="Shell" CornerRadius="8" BorderBrush="Transparent" BorderThickness="1" Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Shell" Property="Background" Value="{DynamicResource ButtonSurface}"/></Trigger>
      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Shell" Property="Background" Value="{DynamicResource SelectedSurface}"/><Setter TargetName="Shell" Property="BorderBrush" Value="{DynamicResource SelectedBorder}"/></Trigger>
@@ -248,16 +272,37 @@
   <Style x:Key="StepAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="9,4"/><Setter Property="Margin" Value="0,2,5,2"/>
   </Style>
-  </ResourceDictionary>
+
+    <Style x:Key="SharingCard" TargetType="Border">
+     <Setter Property="Background" Value="{DynamicResource Surface}"/>
+     <Setter Property="BorderBrush" Value="{DynamicResource PanelLine}"/>
+     <Setter Property="BorderThickness" Value="1"/>
+     <Setter Property="CornerRadius" Value="12"/>
+     <Setter Property="Padding" Value="20,16"/>
+    </Style>
+    <Style x:Key="SharingHeading" TargetType="TextBlock">
+     <Setter Property="FontSize" Value="17"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+     <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+     <Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+
+</ResourceDictionary>
  </Window.Resources>
- <DockPanel Background="{DynamicResource AppBackground}">
+ <DockPanel x:Name="AppChrome" Background="{DynamicResource AppBackground}">
   <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource HeaderLine}" BorderThickness="0,0,0,1" Padding="26,16,26,12">
    <StackPanel>
     <DockPanel Margin="0,0,0,16">
      <Button x:Name="SettingsButton" DockPanel.Dock="Right" Content="⚙  Settings" Click="Settings_Click" AutomationProperties.Name="App settings"/>
-     <Border DockPanel.Dock="Right" Background="{DynamicResource Field}" CornerRadius="6" Padding="12,7" Margin="0,0,14,0" VerticalAlignment="Center">
-      <TextBlock x:Name="MemoryModeLabel" Text="Manual mode · memory reading off" FontSize="12" Foreground="{DynamicResource Muted}"/>
-     </Border>
+     <Button x:Name="ConnectionSummary" DockPanel.Dock="Right" Padding="12,6" Margin="0,0,12,0"
+             Click="ConnectionSummary_Click" PreviewKeyDown="ConnectionPanel_KeyDown" ToolTip="Show reading and sending status for each character">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock x:Name="ReadingTotal" Text="Reading —" FontSize="13" FontWeight="SemiBold"/>
+       <TextBlock Text="  ·  " Foreground="{DynamicResource Muted}"/>
+       <TextBlock x:Name="SendingTotal" Text="Sending —" FontSize="13" FontWeight="SemiBold"/>
+       <TextBlock x:Name="ConnectionChevron" Text="⌄" Margin="9,0,0,0"/>
+      </StackPanel>
+     </Button>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
       <Border Width="32" Height="32" Background="{DynamicResource BrandSurface}" CornerRadius="8" Margin="0,0,10,0"><Path Data="M 0 0 H 7 V 7 H 0 Z M 11 0 H 18 V 7 H 11 Z M 0 11 H 7 V 18 H 0 Z M 11 11 H 18 V 18 H 11 Z" Fill="{DynamicResource Accent}" Width="17" Height="17" Stretch="Uniform"/></Border>
       <TextBlock x:Name="EditionTitle" Text="Team Bar" FontSize="21" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -268,6 +313,7 @@
      <RadioButton x:Name="SpellOverlaysTab" Content="Action Docks" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True">
       <RadioButton.ContextMenu><ContextMenu><MenuItem Header="Action library…" Click="ActionLibrary_Click"/></ContextMenu></RadioButton.ContextMenu>
      </RadioButton>
+     <RadioButton x:Name="KeySharingTab" Content="Pass-throughs" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0"/>
      <RadioButton x:Name="DataCollectionTab" Content="Data Collection" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed" Margin="0,0,8,0" ToolTipService.ShowOnDisabled="True" Visibility="Collapsed"/>
      <RadioButton x:Name="ScreensTab" Content="Screens" GroupName="SettingsSection" Style="{StaticResource Mode}" Checked="SettingsTab_Changed">
       <RadioButton.ContextMenu><ContextMenu>
@@ -278,6 +324,50 @@
      </RadioButton>
     </StackPanel>
    </StackPanel>
+  </Border>
+  <Border x:Name="ConnectionPanel" DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource HeaderLine}"
+          BorderThickness="0,0,0,1" Padding="26,6,12,6" Visibility="Collapsed" PreviewKeyDown="ConnectionPanel_KeyDown">
+   <ScrollViewer x:Name="ConnectionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="220" Padding="0,0,10,0">
+    <StackPanel>
+     <Grid Margin="0,0,0,4">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
+      <TextBlock Text="Character" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="1" Text="Reading" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <TextBlock Grid.Column="2" Text="Sending" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <Expander Grid.Column="2" x:Name="ConnectionTechnical" Header="Technical details and logs" Foreground="{DynamicResource Text}"
+                Expanded="ConnectionTechnical_Expanded" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,154,0"/>
+      <Button Grid.Column="2" x:Name="RefreshConnections" HorizontalAlignment="Right" Content="Refresh characters" Padding="10,4" MinHeight="28" Click="RefreshConnections_Click"/>
+     </Grid>
+      <StackPanel Margin="0,8,0,6" Visibility="{Binding IsExpanded, ElementName=ConnectionTechnical, Converter={StaticResource ShowWhenChecked}}">
+       <DockPanel>
+        <Button DockPanel.Dock="Right" x:Name="OpenDockLogs" Content="Action Dock logs" Click="OpenConnectionLogs_Click" MinHeight="28" Padding="10,4"/>
+        <Button DockPanel.Dock="Right" x:Name="OpenTeamLogs" Content="Team logs" Click="OpenConnectionLogs_Click" MinHeight="28" Padding="10,4" Margin="0,0,8,0"/>
+        <TextBlock x:Name="MemoryModeLabel" Text="Manual mode · memory reading off" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+       </DockPanel>
+       <TextBlock x:Name="LogFolderFeedback" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+       <TextBox x:Name="ConnectionRaw" IsReadOnly="True" IsReadOnlyCaretVisible="True" FontSize="12" TextWrapping="Wrap"
+                Margin="0,6,0,0" AutomationProperties.Name="Technical connection details"/>
+      </StackPanel>
+     <TextBlock x:Name="ConnectionNotice" Style="{StaticResource Hint}" Visibility="Collapsed" Margin="0,6,0,6"/>
+     <ItemsControl x:Name="ConnectionRows" AutomationProperties.Name="Live character connections">
+      <ItemsControl.ItemTemplate>
+       <DataTemplate>
+        <Border BorderBrush="{DynamicResource PanelLine}" BorderThickness="0,1,0,0" Padding="0,6">
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
+          <StackPanel Margin="0,0,10,0">
+           <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+           <TextBlock Text="{Binding Persona}" Style="{StaticResource Hint}"/>
+          </StackPanel>
+          <ContentControl Grid.Column="1" HorizontalContentAlignment="Stretch" Content="{Binding Reading}" ContentTemplate="{StaticResource ConnectionStateTemplate}"/>
+          <ContentControl Grid.Column="2" HorizontalContentAlignment="Stretch" Content="{Binding Sending}" ContentTemplate="{StaticResource ConnectionStateTemplate}"/>
+         </Grid>
+        </Border>
+       </DataTemplate>
+      </ItemsControl.ItemTemplate>
+     </ItemsControl>
+    </StackPanel>
+   </ScrollViewer>
   </Border>
   <Border x:Name="ApplicationLifetimeFooter" DockPanel.Dock="Bottom" BorderBrush="{DynamicResource HeaderLine}" BorderThickness="0,1,0,0" Padding="26,6" Visibility="Collapsed">
    <Button x:Name="ExitTeamBarButton" HorizontalAlignment="Right" Content="Exit Team Bar" Click="ExitTeamBar_Click" AutomationProperties.Name="Exit Team Bar"
@@ -418,7 +508,7 @@
    </Border>
   </StackPanel>
  </ScrollViewer>
- <Grid x:Name="ReviewRoot" Background="{DynamicResource AppBackground}">
+ <Grid>
   <Grid.Resources>
    <Style TargetType="CheckBox" BasedOn="{StaticResource FloatingToggle}">
     <Setter Property="FontSize" Value="13"/>
@@ -430,11 +520,112 @@
     <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
    </Style>
   </Grid.Resources>
+  <Grid x:Name="PassThroughView" Visibility="Collapsed">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <StackPanel Margin="26,14,26,0">
+    <WrapPanel Margin="0,0,0,10">
+     <RadioButton x:Name="SharingKeysTab" Content="Keys" IsChecked="True" GroupName="PassThroughSection" Style="{StaticResource Mode}" Checked="PassThroughTab_Changed" Margin="0,0,8,0"/>
+     <RadioButton x:Name="MouseSharingTab" Content="Mouse Sharing" GroupName="PassThroughSection" Style="{StaticResource Mode}" Checked="PassThroughTab_Changed"/>
+    </WrapPanel>
+    <CheckBox x:Name="LinkPassThroughs" Content="Link Keys and Mouse Sharing" Click="LinkPassThroughs_Click"/>
+    <TextBlock x:Name="PassThroughLinkHint" Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+   </StackPanel>
+  <ScrollViewer Grid.Row="1" x:Name="MouseSharingView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Margin="26,14,26,16">
+    <Border Style="{StaticResource SharingCard}"><StackPanel>
+     <CheckBox x:Name="ShareMouse" Content="Enable mouse sharing" Click="ShareMouse_Click"/>
+     <TextBlock Style="{StaticResource Hint}" Text="Mirror left/right clicks and dragging from the active EQ window to the included characters. Your desktop cursor and focus stay on the source." Margin="0,10,0,12"/>
+     <WrapPanel>
+      <StackPanel x:Name="MouseToggleRow" MinWidth="390" Margin="0,0,16,0"/>
+      <CheckBox x:Name="AllowMouseToggleInChat" Content="Allow toggle even when chat is active" Click="AllowMouseToggleInChat_Click" VerticalAlignment="Center"/>
+     </WrapPanel>
+     <TextBlock x:Name="MouseShortcutFeedback" Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Unsaved}"/>
+     <CheckBox x:Name="ShowMouseCursors" Content="Show a cursor in receiving windows" Click="ShareMouse_Click"/>
+    </StackPanel></Border>
+    <Border Style="{StaticResource SharingCard}" Margin="0,14,0,0"><StackPanel>
+     <TextBlock Text="Included characters" Style="{StaticResource SharingHeading}"/>
+     <TextBlock Style="{StaticResource Hint}" Text="Checked characters can send and receive mouse input, across personas. Select at least two." Margin="0,0,0,12"/>
+     <WrapPanel x:Name="MouseSharingCharacters"/>
+     <TextBlock x:Name="MouseSharingEmpty" Style="{StaticResource Hint}" Text="Characters appear here when detected. Enable Screen Detection in Settings to connect them."/>
+    </StackPanel></Border>
+    <Border Style="{StaticResource SharingCard}" Margin="0,14,0,0"><StackPanel>
+     <TextBlock Style="{StaticResource Hint}" Text="Positions scale to each game's client area. Arrange matching UI layouts yourself. Right dragging uses relative mouse movement; matching sensitivity settings gives the closest result."/>
+     <TextBlock Style="{StaticResource Hint}" Text="Moving, resizing, minimizing or switching windows ends the current drag. Release the mouse buttons before starting again. Mouse wheel and middle/side buttons are not shared." Margin="0,10,0,0"/>
+    </StackPanel></Border>
+    <TextBlock x:Name="MouseSharingFeedback" Style="{StaticResource Hint}" Margin="0,4,0,12" AutomationProperties.LiveSetting="Polite"/>
+   </StackPanel>
+  </ScrollViewer>
+  <ScrollViewer Grid.Row="1" x:Name="KeySharingView" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+
+   <StackPanel Margin="26,14,26,16">
+    <Border Style="{StaticResource SharingCard}">
+     <StackPanel>
+      <CheckBox x:Name="ShareKeys" Content="Enable key pass-through" FontSize="17" FontWeight="SemiBold" Click="ShareKeys_Click"/>
+      <TextBlock Style="{StaticResource Hint}" Text="Share key presses, holds and releases between included EQ windows. Requires Screen Detection on a supported Live build." Margin="0,5,0,12"/>
+       <WrapPanel>
+        <StackPanel x:Name="SharingToggleRow" MinWidth="390" Margin="0,0,16,0"/>
+        <CheckBox x:Name="AllowToggleInChat" VerticalAlignment="Center" Margin="0,0,0,6" Click="ShareKeys_Click"
+                  Content="Allow toggle even when chat is active"
+                  ToolTip="Only the pass-through toggle can run in EQ chat. EQ still receives the original keystroke."/>
+       </WrapPanel>
+      <TextBlock x:Name="SharingShortcutFeedback" Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Unsaved}"/>
+      <TextBlock x:Name="SharingStatus" Style="{StaticResource FeedbackLine}"/>
+     </StackPanel>
+    </Border>
+    <Grid Margin="0,14,0,0">
+     <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+     <Border Style="{StaticResource SharingCard}">
+      <StackPanel>
+       <TextBlock Text="Shared keys" Style="{StaticResource SharingHeading}"/>
+       <Border Background="{DynamicResource Field}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1"
+               CornerRadius="8" Padding="3" HorizontalAlignment="Left" Margin="0,6,0,6">
+        <WrapPanel>
+         <RadioButton x:Name="ShareAll" GroupName="SharedKeyMode" Style="{StaticResource Mode}" Content="All" Click="SharingMode_Click"/>
+         <RadioButton x:Name="ShareWhiteList" GroupName="SharedKeyMode" Style="{StaticResource Mode}" Content="White List Only" Click="SharingMode_Click"/>
+         <RadioButton x:Name="ShareExceptBlacklist" GroupName="SharedKeyMode" Style="{StaticResource Mode}" Content="All Except Blacklist" Click="SharingMode_Click"/>
+        </WrapPanel>
+       </Border>
+       <TextBlock x:Name="SharingModeHint" Style="{StaticResource Hint}"/>
+       <StackPanel x:Name="SharingKeyEditor">
+        <WrapPanel x:Name="SharingKeys" Margin="0,8,0,4"/>
+        <WrapPanel>
+         <Button x:Name="AddSharedKey" Content="+ Add key" Click="AddSharedKey_Click" Margin="0,0,6,0"/>
+         <Button x:Name="ResetSharedKeys" Content="Reset to default" Click="ResetSharedKeys_Click"/>
+        </WrapPanel>
+       </StackPanel>
+       <TextBlock Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Unsaved}" x:Name="SharingWarning" Margin="0,8,0,0"/>
+       <Border Height="1" Background="{DynamicResource PanelLine}" Margin="0,16,0,14"/>
+       <TextBlock Style="{StaticResource Hint}" Text="These keys are shared even in chat. Typing can trigger game actions on characters whose chat is closed." TextWrapping="Wrap"/>
+      </StackPanel>
+     </Border>
+     <StackPanel Grid.Column="2">
+      <Border Style="{StaticResource SharingCard}">
+       <StackPanel>
+        <TextBlock Text="Included characters" Style="{StaticResource SharingHeading}"/>
+        <TextBlock Style="{StaticResource Hint}" Text="Checked characters can send and receive keys." Margin="0,0,0,10"/>
+        <WrapPanel x:Name="SharingCharacters"/>
+        <TextBlock x:Name="SharingEmpty" Style="{StaticResource Hint}" Text="Connect a character to see them here." Visibility="Collapsed"/>
+       </StackPanel>
+      </Border>
+      <Border Style="{StaticResource SharingCard}" Margin="0,14,0,0">
+       <StackPanel>
+        <TextBlock Text="Indicators" Style="{StaticResource SharingHeading}"/>
+        <CheckBox x:Name="ShowSharingBadge" Content="Show overall indicator while enabled" Click="ShareKeys_Click" Margin="0,4,0,6"/>
+        <CheckBox x:Name="ShowCharacterKeyIcons" Content="Show a keyboard icon on each EQ window" Click="ShareKeys_Click"
+                 ToolTip="Click an icon to include or exclude that character. Hold and drag to reposition it. It locks again after 3 seconds." Margin="0,0,0,12"/>
+       </StackPanel>
+      </Border>
+     </StackPanel>
+    </Grid>
+   </StackPanel>
+  </ScrollViewer>
+  </Grid>
+ <Grid x:Name="ReviewRoot" Background="{DynamicResource AppBackground}">
   <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Grid x:Name="EditorBody" Margin="26,14,26,14">
    <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="240"/><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="20"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <Border Grid.ColumnSpan="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" CornerRadius="12" Padding="20,12">
+   <Border x:Name="TeamSelectionPanel" Grid.ColumnSpan="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" CornerRadius="12" Padding="20,12">
     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <DockPanel Margin="0,0,0,8">
      <Button x:Name="RefreshCharactersButton" Content="↻  Refresh" DockPanel.Dock="Right" HorizontalAlignment="Right" Style="{StaticResource Quiet}" Padding="10,4" MinHeight="28" Click="Refresh_Click" ToolTipService.ShowOnDisabled="True"/>
@@ -547,60 +738,63 @@
    </Border>
    <Border x:Name="ButtonEditor" Grid.Row="2" Grid.Column="2" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="24,18">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
-     <StackPanel>
-      <TextBlock x:Name="ButtonHeading" Text="Button setup" FontSize="24" FontWeight="SemiBold"/>
-      <TextBlock Text="Button name (optional)" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,18,0,7"/>
-      <DockPanel>
-       <Button x:Name="ChooseButtonIcon" Width="40" Padding="2" Margin="0,0,7,0" Click="ChooseButtonIcon_Click"
-               Content="{Binding Icon, Converter={StaticResource EditorIconPreview}, Mode=OneWay}" ToolTip="Choose button icon" AutomationProperties.Name="Choose button icon"/>
-       <TextBox x:Name="NameField" MaxLength="24" TextChanged="NameField_TextChanged" AutomationProperties.Name="Button name"/>
-      </DockPanel>
-      <StackPanel Margin="0,12,0,0">
-      <TextBlock x:Name="ButtonConflictMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-      <TextBlock x:Name="GroupButtonHint" Style="{StaticResource Hint}" Visibility="Collapsed" Margin="0,0,0,10"/>
-      <local:ButtonSequenceEditor x:Name="Sequences"/>
-      <TextBlock x:Name="ButtonValidationMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-      </StackPanel>
-      <CheckBox x:Name="FloatButton" Content="Show as a floating button" ToolTip="Connect to the selected characters and show this button after its mappings are saved." Style="{StaticResource FloatingToggle}" Checked="FloatButton_Changed" Unchecked="FloatButton_Changed" Margin="0,14,0,0"/>
-      <TextBlock Text="Turn this off to use the button only in groups. Its mappings stay in your library." Style="{StaticResource Hint}" Margin="0,5,0,0"/>
-      <StackPanel x:Name="RecipientPanel">
-      <TextBlock Text="Overlay display" Style="{StaticResource Hint}" Margin="0,12,0,5"/>
-      <ComboBox x:Name="ButtonViewChoice" SelectionChanged="ButtonView_Changed" AutomationProperties.Name="Overlay display" MinHeight="32"><ComboBoxItem Content="Compact · three per row"/><ComboBoxItem Content="List · full row"/></ComboBox>
-      <Expander Foreground="{DynamicResource Text}" Header="Auto-show for character or persona" Margin="0,10,0,8">
-       <StackPanel><TextBlock Text="No selections = always shown" Style="{StaticResource Hint}" Margin="0,4,0,6"/>
-        <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ButtonVisibilityChoices"/></ScrollViewer>
+     <local:ActionEditor x:Name="ButtonActionEditor">
+      <local:ActionEditor.Identity>
+       <StackPanel>
+        <TextBlock x:Name="ButtonHeading" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"/>
+        <ContentControl x:Name="ButtonUsage" HorizontalContentAlignment="Stretch"/>
+        <TextBlock Text="Button name (optional)" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+        <DockPanel>
+         <Button x:Name="ChooseButtonIcon" Width="38" Height="36" Padding="2" Margin="0,0,6,0" Click="ChooseButtonIcon_Click"
+                 Content="{Binding Icon, Converter={StaticResource EditorIconPreview}, Mode=OneWay}" ToolTip="Choose button icon" AutomationProperties.Name="Choose button icon"/>
+         <TextBox x:Name="NameField" MaxLength="24" TextChanged="NameField_TextChanged" AutomationProperties.Name="Button name"/>
+        </DockPanel>
        </StackPanel>
-      </Expander>
-      <StackPanel x:Name="SequenceControls" Margin="0,0,0,14">
-       <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-        <TextBlock Text="Repeat every" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"
-                   ToolTip="Hold the button to repeat every action in order. All action pauses are kept, then a fresh random wait is added within this range. Click again to stop. Loading or reconnecting never starts repeat."/>
-        <StackPanel Orientation="Horizontal">
-         <TextBox x:Name="RepeatMinimumSeconds" Width="57" MaxLength="12" TextChanged="RepeatSeconds_Changed" AutomationProperties.Name="Minimum repeat seconds" ToolTip="Shortest interval in seconds, at least 1."/>
-         <TextBlock Text="to" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="6,0"/>
-         <TextBox x:Name="RepeatMaximumSeconds" Width="57" MaxLength="12" TextChanged="RepeatSeconds_Changed" AutomationProperties.Name="Maximum repeat seconds" ToolTip="Longest interval in seconds, no more than 600."/>
-         <TextBlock Text="seconds" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="6,0,0,0"/>
-        </StackPanel>
+      </local:ActionEditor.Identity>
+      <local:ActionEditor.Behavior>
+       <StackPanel>
+        <TextBlock x:Name="ButtonConflictMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+        <local:GroupActionDetails x:Name="GroupButtonHint"/>
+        <local:ButtonSequenceEditor x:Name="Sequences" Margin="0,12,0,0"/>
+        <TextBlock x:Name="ButtonValidationMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
        </StackPanel>
-       <TextBlock Text="Click once to run all actions. Hold the button to repeat; click it again to stop. Each cycle adds a fresh random wait." Style="{StaticResource Hint}" Margin="0,0,0,12"/>
-       <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="10"><StackPanel>
-       <TextBlock Text="Cast on" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-       <ComboBox x:Name="SequenceTargetRequirement" SelectedIndex="0" SelectionChanged="SequenceTargetRequirement_Changed" AutomationProperties.Name="Target requirement"
-                 ToolTip="Target filters require Settings → Memory Reading → Enable Spell Bar Data. NPC filtering includes friendly NPCs; it checks target type, not faction.">
-        <ComboBoxItem Content="Any target"/><ComboBoxItem Content="Players and player pets"/><ComboBoxItem Content="NPCs (excluding player pets)"/>
-       </ComboBox>
-       <StackPanel x:Name="TargetStopOptions"><StackPanel.Style><Style TargetType="StackPanel">
-        <Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=SequenceTargetRequirement}" Value="0"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
-       </Style></StackPanel.Style>
-       <CheckBox x:Name="StopSequenceOnTargetChange" Content="Stop when target changes or dies" Style="{StaticResource FloatingToggle}" Margin="0,10,0,0"
-                 Checked="StopSequenceOnTargetChange_Changed" Unchecked="StopSequenceOnTargetChange_Changed" AutomationProperties.Name="Stop when target changes or dies"
-                 ToolTip="Requires Enable Spell Bar Data. Cancels remaining keypresses for this recipient; a spell already casting continues."/>
-       <TextBlock Text="Uses each recipient's own target. Nonmatching targets are skipped. Stop cancels that recipient's remaining keypresses if its target changes, is lost or dies." Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+      </local:ActionEditor.Behavior>
+      <local:ActionEditor.Repeat>
+       <local:ActionRepeatFields x:Name="SequenceControls"/>
+      </local:ActionEditor.Repeat>
+      <local:ActionEditor.Guard>
+       <local:ActionGuardFields x:Name="ButtonGuard"/>
+      </local:ActionEditor.Guard>
+      <local:ActionEditor.Tracking>
+       <local:TrackedEffectFields x:Name="ButtonEffect" Visibility="Collapsed"/>
+      </local:ActionEditor.Tracking>
+      <local:ActionEditor.Display>
+       <StackPanel x:Name="RecipientPanel" Margin="0,14,0,0">
+        <TextBlock Text="Display in this location" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"/>
+        <CheckBox x:Name="FloatButton" Content="Show as a floating button" ToolTip="Connect to the selected characters and show this button after its mappings are saved." Style="{StaticResource FloatingToggle}" Checked="FloatButton_Changed" Unchecked="FloatButton_Changed"/>
+        <TextBlock Text="Grouped buttons and keyboard shortcuts still work when this is off." Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+        <TextBlock Text="Overlay display" Style="{StaticResource Hint}" Margin="0,10,0,5"/>
+        <ComboBox x:Name="ButtonViewChoice" SelectionChanged="ButtonView_Changed" AutomationProperties.Name="Overlay display" MinHeight="32">
+         <ComboBoxItem Content="Compact · three per row"/>
+         <ComboBoxItem Content="List · full row"/>
+        </ComboBox>
+        <Expander Foreground="{DynamicResource Text}" Header="Auto-show for character or persona" Margin="0,10,0,0">
+         <StackPanel>
+          <TextBlock Text="No selections = always shown" Style="{StaticResource Hint}" Margin="0,4,0,6"/>
+          <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ButtonVisibilityChoices"/></ScrollViewer>
+         </StackPanel>
+        </Expander>
        </StackPanel>
-       </StackPanel></Border>
-      </StackPanel>
-      </StackPanel>
-     </StackPanel>
+      </local:ActionEditor.Display>
+      <local:ActionEditor.Advanced>
+       <StackPanel x:Name="ButtonAdvanced" Margin="0,12,0,0">
+        <Expander Header="Advanced · Keyboard shortcuts" Foreground="{DynamicResource Text}" HorizontalContentAlignment="Stretch">
+         <StackPanel x:Name="ButtonShortcutRows" Margin="0,6,0,0"/>
+        </Expander>
+        <TextBlock x:Name="ButtonShortcutFeedback" Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Unsaved}"/>
+       </StackPanel>
+      </local:ActionEditor.Advanced>
+     </local:ActionEditor>
     </ScrollViewer>
    </Border>
    <Border x:Name="GroupEditor" Grid.Row="2" Grid.Column="2" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="24,18">
@@ -670,6 +864,7 @@
      <Button x:Name="MemoryPreferencesNav" Content="Memory Reading" Click="MemoryPreferences_Click" Margin="0,8,0,0"/>
      <Button x:Name="FloatingPreferencesNav" Content="Floating controls" Click="FloatingPreferences_Click" Margin="0,8,0,0"/>
      <Button x:Name="ShortcutPreferencesNav" Content="Keyboard Shortcuts" Click="ShortcutPreferences_Click" Margin="0,8,0,0"/>
+     <Button x:Name="DiagnosticPreferencesNav" Content="Diagnostics" Click="DiagnosticPreferences_Click" Margin="0,8,0,0"/>
     </StackPanel>
    </Border>
    <Border x:Name="GeneralPreferencePanel" Grid.Column="2" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
@@ -719,6 +914,7 @@
        <WrapPanel Margin="0,14,0,0">
         <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="CheckUpdates_Click" IsEnabled="False" Margin="0,0,8,8"/>
         <Button x:Name="InstallUpdateButton" Content="Download and install" Click="InstallUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
+        <Button x:Name="ManualReleaseButton" Content="Open release on GitHub" Click="ManualRelease_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
         <Button x:Name="SkipUpdateButton" Content="Skip this version" Click="SkipUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
         <Button x:Name="QueueUpdateButton" Content="Install when I exit" Click="QueueUpdate_Click" Visibility="Collapsed" Margin="0,0,8,8"/>
         <Button x:Name="CancelUpdateButton" Content="Cancel queued update" Click="CancelUpdate_Click" Visibility="Collapsed" Margin="0,0,0,8"/>
@@ -749,6 +945,83 @@
      <TextBlock Margin="0,8,0,0" FontSize="12"><Hyperlink Foreground="{DynamicResource Accent}" NavigateUri="https://www.daybreakgames.com/terms-of-service" RequestNavigate="GameTerms_Navigate">Read Daybreak’s Terms of Service ↗</Hyperlink></TextBlock>
     </StackPanel></ScrollViewer>
    </Border>
+   <Border x:Name="DiagnosticPreferencePanel" Grid.Column="2" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}"
+           BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="24,20" IsVisibleChanged="DiagnosticVisibility_Changed">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
+     <StackPanel>
+      <DockPanel>
+       <Button DockPanel.Dock="Right" x:Name="DiagnosticRefresh" Content="Refresh" Padding="12,5" MinHeight="30" Click="DiagnosticRefresh_Click"/>
+       <TextBlock Text="Inventory key test" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <TextBlock Style="{StaticResource Hint}" Margin="0,5,0,16" Text="Pause pass-throughs and repeats, then select one character to test."/>
+      <TextBlock x:Name="DiagnosticNotice" TextWrapping="Wrap" Foreground="{DynamicResource WarningText}" Margin="0,0,0,12" AutomationProperties.LiveSetting="Polite"/>
+      <StackPanel x:Name="DiagnosticTable" Visibility="Collapsed">
+       <Grid Margin="14,0,14,6">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="1.45*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <TextBlock Text="Character" Style="{StaticResource Hint}"/>
+        <TextBlock Text="Inventory key" Style="{StaticResource Hint}" Grid.Column="1"/>
+        <TextBlock Text="Sender" Style="{StaticResource Hint}" Grid.Column="2"/>
+        <TextBlock Text="Test result" Style="{StaticResource Hint}" Grid.Column="3"/>
+       </Grid>
+       <ListBox x:Name="DiagnosticClients" Background="Transparent" Foreground="{DynamicResource Text}" BorderThickness="0" MaxHeight="205" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.CanContentScroll="False" SelectionChanged="DiagnosticSelection_Changed" AutomationProperties.Name="Characters to test">
+        <ListBox.ItemContainerStyle>
+         <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+          <Setter Property="Margin" Value="0,0,0,3"/><Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="Padding" Value="12,8"/>
+          <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleLabel}"/>
+         </Style>
+        </ListBox.ItemContainerStyle>
+        <ListBox.ItemTemplate>
+         <DataTemplate>
+          <Grid>
+           <Grid.ColumnDefinitions><ColumnDefinition Width="1.45*"/><ColumnDefinition Width="1.1*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+           <TextBlock Text="{Binding Name}" Foreground="{DynamicResource Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" ToolTip="{Binding Name}"/>
+           <TextBlock Text="{Binding Shortcut}" Foreground="{DynamicResource Text}" Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip="{Binding BindingDetail}"/>
+           <TextBlock Text="{Binding Sender.Label}" Grid.Column="2" VerticalAlignment="Center" ToolTip="{Binding Sender.Detail}" TextWrapping="Wrap">
+            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource WarningText}"/>
+             <Style.Triggers><DataTrigger Binding="{Binding Sender.Ready}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Success}"/></DataTrigger></Style.Triggers>
+            </Style></TextBlock.Style>
+           </TextBlock>
+           <TextBlock Text="{Binding Result}" Grid.Column="3" VerticalAlignment="Center" TextWrapping="Wrap">
+            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+             <Style.Triggers>
+              <DataTrigger Binding="{Binding Passed}" Value="True"><Setter Property="Foreground" Value="{DynamicResource Success}"/></DataTrigger>
+              <DataTrigger Binding="{Binding Problem}" Value="True"><Setter Property="Foreground" Value="{DynamicResource WarningText}"/></DataTrigger>
+             </Style.Triggers>
+            </Style></TextBlock.Style>
+           </TextBlock>
+          </Grid>
+         </DataTemplate>
+        </ListBox.ItemTemplate>
+       </ListBox>
+      </StackPanel>
+      <Border x:Name="DiagnosticGuide" Visibility="Collapsed" Margin="0,12,0,0" Background="{DynamicResource Sidebar}" CornerRadius="9" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="18,15">
+       <StackPanel>
+        <TextBlock x:Name="DiagnosticStep" Foreground="{DynamicResource Accent}" FontSize="12" FontWeight="SemiBold"/>
+        <TextBlock x:Name="DiagnosticTitle" FontSize="17" Margin="0,5,0,0" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+        <TextBlock x:Name="DiagnosticInstruction" Margin="0,5,0,0" TextWrapping="Wrap"/>
+        <TextBlock x:Name="DiagnosticDetail" Style="{StaticResource Hint}" Margin="0,6,0,0"/>
+        <DockPanel x:Name="DiagnosticActions" Margin="0,16,0,0">
+         <Button x:Name="DiagnosticSend" DockPanel.Dock="Right" Click="DiagnosticSend_Click" Style="{StaticResource Primary}"/>
+         <WrapPanel>
+          <Button x:Name="DiagnosticYes" Content="Yes, it changed" Style="{StaticResource Primary}" Click="DiagnosticAnswer_Click"/>
+          <Button x:Name="DiagnosticNo" Content="No change" Margin="8,0,0,0" Click="DiagnosticAnswer_Click"/>
+          <Button x:Name="DiagnosticAgain" Content="Start over" Click="DiagnosticAgain_Click"/>
+          <Button x:Name="DiagnosticNext" Content="Next character" Margin="8,0,0,0" Style="{StaticResource Primary}" Click="DiagnosticNext_Click"/>
+         </WrapPanel>
+        </DockPanel>
+       </StackPanel>
+      </Border>
+      <TextBlock x:Name="DiagnosticGroupCheck" Style="{StaticResource Hint}" Margin="0,12,0,0" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+      <WrapPanel Margin="0,16,0,0">
+       <Button x:Name="DiagnosticCopy" Content="Copy results" Click="DiagnosticCopy_Click" ToolTip="Copy a local summary without names, paths or game data." Padding="12,6" MinHeight="32" Margin="0,0,8,0"/>
+       <Button x:Name="DiagnosticLogs" Content="Open session logs" Click="OpenConnectionLogs_Click" Padding="12,6" MinHeight="32"/>
+      </WrapPanel>
+      <TextBlock x:Name="DiagnosticFeedback" Margin="0,6,0,0" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
   </Grid>
   <Border x:Name="FloatingPreferencePanel" Margin="268,14,26,14" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
    <ScrollViewer x:Name="FloatingSettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"><StackPanel>
@@ -770,8 +1043,15 @@
           Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">
    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
     <StackPanel>
+     <TextBlock Style="{StaticResource Hint}" Margin="0,0,0,10" Text="Shortcuts pause in EQ chat by default. Checking chat focus requires Screen Detection on a supported Live build."/>
      <TextBlock x:Name="ShortcutStatus" Style="{StaticResource FeedbackLine}"/>
      <StackPanel x:Name="ShortcutRows"/>
+     <Border BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,8,0,10">
+      <StackPanel>
+       <TextBlock Text="Switch to character" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,0,10"/>
+       <StackPanel x:Name="SwitchRows"/>
+      </StackPanel>
+     </Border>
      <local:GroupShortcutPanel x:Name="FollowPanel"/>
      <local:GroupShortcutPanel x:Name="AssistPanel"/>
     </StackPanel>
@@ -789,6 +1069,7 @@
    <TextBlock x:Name="SettingsState" Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Success}"/>
    <TextBlock x:Name="SettingsFeedback" Style="{StaticResource FeedbackLine}"/>
   </StackPanel>
+ </Grid>
  </Grid>
  </Grid></DockPanel>
 </Window>

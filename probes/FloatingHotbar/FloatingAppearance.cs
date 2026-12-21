@@ -132,7 +132,7 @@ internal static class FloatingPainter
     }
     internal static void Draw(Graphics g, string heading, ButtonMapping[] actions, FloatingAppearance appearance,
         bool busy = false, int pressed = -1, int hovered = -1, RectangleF[]? cells = null, Size? canvas = null, bool standalone = false,
-        int repeating = -1)
+        int repeating = -1, int repeatingAssist = -1)
     {
         if (actions.Length == 0 && canvas is null) return;
         var handle = HandleFor(heading, appearance, standalone);
@@ -160,7 +160,7 @@ internal static class FloatingPainter
         {
             var r = cells?[i] ?? ActionBounds(i, handle); var action = actions[i];
             bool disabled = action.DisabledReason is not null;
-            bool running = i == repeating;
+            bool running = i == repeating || i == repeatingAssist;
             var color = FloatingThemes.Color(theme.Button);
             if (disabled) color = Mix(color, conflictColor, .16f);
             else if (i == pressed) color = Mix(color, accent, .24f); else if (running) color = Mix(color, accent, .16f); else if (i == hovered) color = Mix(color, accent, .1f);

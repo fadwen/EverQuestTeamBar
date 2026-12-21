@@ -63,6 +63,13 @@ internal sealed partial class Backend
             Check(initial.Length >= 2 && initial[0].GetProperty("type").GetString() == "status"
                 && initial[0].GetProperty("clients").GetArrayLength() == 0, "Initial status did not describe the input-free fixture.");
             Reject(first.Start, "The same backend started twice.");
+            Check(System.Runtime.InteropServices.Marshal.SizeOf<SharedMouseSnapshot>()==80,"Mouse snapshot ABI changed.");
+            Check(first.ConfigureMouse(false,[]) && first.TickMouse()==0,"Disabled mouse relay must remain idle.");
+            Check(!first.ConfigureMouse(true,[101,102]),"Mouse sharing cannot enroll unknown PIDs or create another sender.");
+            Check(first.RawMouse(25,-12,1,false) && first.TickMouse()==0 && !first.ReadMouse(101,out _),
+                "Disabled mouse packets cannot produce receiver snapshots.");
+            Check(first.ConfigureMouse(false,[]),"Mouse stop is idempotent and independent of keyboard commands.");
+
 
             using (var competing = new Backend(library))
             {

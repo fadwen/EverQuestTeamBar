@@ -44,6 +44,8 @@ internal static class ActionDockTests
         var mixed = bar with { Spells = [first, new(911, "Player", SpellTargetKind.Player), bar.Spells[1],
             new(912, "Always", SpellTargetKind.Cooldown), new(913, "Both", SpellTargetKind.Either)], DockGroups = null };
         var all = ActionDocks.Items(mixed);
+        check(all.Where(a => a.VisibleFor(SpellTargetKind.Cooldown)).Single().Ability?.SpellId == 912,
+            "Always visible excludes spells that still require either an NPC or a player.");
         var reordered = ActionDocks.MoveVisible(mixed, SpellTargetKind.Npc, all[3].Key, 1);
         check(ActionDocks.Items(reordered).Select(a => a.Key).SequenceEqual(new[] {all[0].Key, all[3].Key, all[2].Key, all[1].Key, all[4].Key})
             && ActionDocks.Items(reordered).Where(a => a.VisibleFor(SpellTargetKind.Player)).Select(a => a.Ability!.SpellId).SequenceEqual(new[] {912,911,913})

@@ -76,6 +76,91 @@ internal static class GitHubReleaseDownloadTests
         check(await Rejected(request => new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request,
             Content = new StreamContent(new NonSeekable(new byte[bytes.Length + 1])) }),
             "An unbounded HTTP response is stopped as soon as it exceeds the release asset size.");
+
+        string folder = Path.GetDirectoryName(file)!;
+        string legacy = Path.Combine(folder, "TeamBar-Setup.exe");
+        string older = Path.Combine(folder, (notice with { Version = "1.2.3-beta.4" }).InstallerName);
+        string newer = Path.Combine(folder, offered.InstallerName);
+        string unrelated = Path.Combine(folder, "TeamBar-unknown-win-x64-Setup.exe");
+        foreach (string path in new[] { legacy, older, newer, unrelated }) File.WriteAllText(path, "old");
+        File.SetAttributes(legacy, FileAttributes.ReadOnly);
+        try
+        {
+            using var locked = File.OpenRead(older);
+            check(Path.GetFileName(file) == notice.InstallerName, "The download cache uses the exact versioned asset name.");
+            File.WriteAllText(file, "invalid");
+            check(await client.Stage(notice, directory) == file && File.ReadAllBytes(file).SequenceEqual(bytes) &&
+                File.ReadAllText(legacy) == "old" && File.Exists(older) && File.Exists(newer) && File.Exists(unrelated),
+                "A read-only legacy installer and locked earlier version do not prevent staging a verified update.");
+        }
+        finally { File.SetAttributes(legacy, FileAttributes.Normal); }
+        File.WriteAllText(file, "invalid");
+        await client.Stage(notice, directory);
+        check(!File.Exists(legacy) && !File.Exists(older) && File.Exists(newer) && File.Exists(unrelated),
+            "Cleanup is limited to older, unlocked Team Bar installers in the update cache.");
+
+        int requests = urls.Count;
+        Task<string> pending;
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            pending = client.Stage(notice, directory);
+            await Task.Delay(225);
+            check(!pending.IsCompleted, "A temporary sharing violation waits for the cached installer.");
+        }
+        check(await pending == file && urls.Count == requests, "A brief lock clears without a second download.");
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (var cancel = new CancellationTokenSource())
+        {
+            var waiting = client.Stage(notice, directory, cancel.Token);
+            cancel.CancelAfter(75);
+            bool canceled = false;
+            try { await waiting; }
+            catch (OperationCanceledException) { canceled = true; }
+            check(canceled && urls.Count == requests, "Cancel interrupts a cache retry without downloading or launching.");
+        }
+
+        // Force cleanup itself to fail so it cannot conceal a digest or security-zone failure.
+        foreach (bool corrupt in new[] { true, false })
+        {
+            string? partial = null;
+            using var blocked = new HttpClient(new GitHubReleaseNoticesTests.Handler(request =>
+                new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StreamContent(new ReadOnlyDownload(corrupt ? new byte[bytes.Length] : bytes, () =>
+                    {
+                        partial = Directory.EnumerateFiles(folder, "*.partial").Single();
+                        File.SetAttributes(partial, FileAttributes.ReadOnly);
+                    }))
+                }));
+            var next = notice with { Version = "1.2.3-beta.7" };
+            try
+            {
+                Exception? failure = null;
+                try { await new GitHubReleaseNotices(blocked).Stage(next, directory); }
+                catch (Exception error) when (error is InvalidDataException or UpdateCacheAccessException) { failure = error; }
+                check(partial is not null && File.Exists(partial) && !File.Exists(Path.Combine(folder, next.InstallerName)) &&
+                    (corrupt ? failure is InvalidDataException : failure is UpdateCacheAccessException && failure.Message.Contains("security zone")),
+                    corrupt ? "Cleanup denial preserves a failed digest check." : "Windows zone denial stops the download before promotion and identifies the blocked step.");
+            }
+            finally
+            {
+                if (partial is not null && File.Exists(partial))
+                {
+                    File.SetAttributes(partial, FileAttributes.Normal);
+                    File.Delete(partial);
+                }
+            }
+        }
+    }
+
+    private sealed class ReadOnlyDownload(byte[] bytes, Action protect) : MemoryStream(bytes)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == 0) protect();
+            return base.ReadAsync(buffer, cancellationToken);
+        }
     }
 
     private sealed class NonSeekable(byte[] bytes) : MemoryStream(bytes)

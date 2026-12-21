@@ -29,16 +29,21 @@ internal sealed partial class SpellOverlayWindow
     private System.Windows.Threading.DispatcherTimer? repeatHoldTimer;
     private bool heldSpellStarted;
     private string clickMessage = "Connecting spell buttons…";
-    private string? repeatingActionKey;
+    private string? repeatingActionKey, repeatingAssistKey;
     internal const int RepeatHoldMilliseconds = RepeatActionKeys.LongClickMilliseconds;
     internal Func<long> ClickGestureClock = () => Environment.TickCount64;
     private bool IsRepeatingSpell(SpellWatch spell) => currentDefinition is { } definition
         && repeatingActionKey == RepeatActionKeys.Spell(definition.Id, spell.SpellId, spell.Target);
-    private bool IsRepeatingDock(string buttonId) => repeatingActionKey == RepeatActionKeys.Saved(buttonId);
+    private bool IsRepeatingDock(string buttonId)
+    {
+        string key = RepeatActionKeys.Saved(buttonId);
+        return key == repeatingActionKey || key == repeatingAssistKey;
+    }
     private bool HasClickMappings => currentDefinition?.HasClickMappings == true;
     private bool ClickSurface => !editingButtons && !CanEdit && clickConnected && HasClickMappings;
     internal void SetClickContext(TargetCapture? capture)
     {
+        clickObservedAt = capture?.ObservedAtUtc;
         var next = capture?.Target is { } target && MyTargetSpells.Matches(capture) ? new SpellClickRequest("tap",
             ProcessId: capture.ProcessId, Started: capture.ProcessStartedUtcTicks, TargetId: target.SpawnId,
             TargetName: target.Name, Class: capture.CharacterClass, ZoneId: capture.Zone.Id) : null;
@@ -50,41 +55,46 @@ internal sealed partial class SpellOverlayWindow
         dockClickContext = dockNext;
     }
     internal void SetClickConnection(bool connected, bool paused, string message, Func<SpellClickRequest, Task<SpellClickReply?>> sender,
-        string? repeatingActionKey = null)
+        string? repeatingActionKey = null, string? repeatingAssistKey = null)
     {
         if ((!connected || paused) && clickConnected) StopRepeatFromUi();
-        clickConnected = connected; clickPaused = paused; clickMessage = message; sendClick = sender;
-        SetRepeatingAction(connected && !paused ? repeatingActionKey : null);
+        clickConnected = connected; clickPaused = paused; sendClick = sender;
+        clickMessage = SenderFeedback(message);
+        if (!connected || paused) lastRejectedClick = null;
+        SetRepeatingAction(connected && !paused ? repeatingActionKey : null, connected && !paused ? repeatingAssistKey : null);
         clickLeaseUntil = connected ? Environment.TickCount64 + 2000 : 0;
         if (!connected || paused) CancelSpellClick();
         UpdateInputMode(); UpdateClickHint();
     }
     private async void StopRepeatFromUi()
     {
-        if (repeatingActionKey is null || currentDefinition is not { } definition || sendClick is not { } sender) return;
-        var dock = dockRows.FirstOrDefault(r => IsRepeatingDock(r.Button.Id));
-        var spell = clickRows.FirstOrDefault(r => IsRepeatingSpell(r.Parent));
-        if (dock.Border is null && spell.Border is null) return;
-        var request = new SpellClickRequest("stop-repeat", Window: new WindowInteropHelper(this).Handle.ToInt64(),
+        if (repeatingActionKey == null && repeatingAssistKey == null || currentDefinition is not { } definition || sendClick is not { } sender) return;
+        var stop = new SpellClickRequest("stop-repeat", Window: new WindowInteropHelper(this).Handle.ToInt64(),
             OverlayId: definition.Id, Foreground: Native.GetForegroundWindow().ToInt64());
-        request = dock.Border is not null ? request with { GroupId = dock.Group, ButtonId = dock.Button.Id }
-            : request with { SpellId = spell.Parent.SpellId, Target = spell.Parent.Target };
-        // Cleanup can only stop an already active key. It has no input payload,
-        // does not restart on reconnect, and is also fenced by the host source.
+        // Both repeats can be on the same dock. Snapshot their identities before
+        // awaiting either stop, and send no taps during disconnect or editing.
+        var requests = dockRows.Where(r => IsRepeatingDock(r.Button.Id)).DistinctBy(r => r.Button.Id)
+            .Select(r => stop with { GroupId = r.Group, ButtonId = r.Button.Id }).ToList();
+        var spell = clickRows.FirstOrDefault(r => IsRepeatingSpell(r.Parent));
+        if (spell.Border != null) requests.Add(stop with { SpellId = spell.Parent.SpellId, Target = spell.Parent.Target });
         SetRepeatingAction(null);
-        try { await sender(request); }
-        catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException
-            or OperationCanceledException or ObjectDisposedException) { }
+        foreach (var request in requests)
+        {
+            try { await sender(request); }
+            catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException
+                or OperationCanceledException or ObjectDisposedException) { }
+        }
     }
     private void UpdateClickHint()
     {
+        var status = UpdateActionFeedback();
         if (!HasClickMappings && !editingButtons) return;
-        string value = editingButtons ? buttonEditError ?? "Editing buttons" : CanEdit ? "Editing layout · casting disabled" : clickMessage;
+        string value = editingButtons ? buttonEditError ?? "Editing buttons" : CanEdit ? "Editing layout · casting disabled" : status;
         // Fixed one-line footer: status updates must not resize the overlay.
         hint.TextWrapping = W.TextWrapping.NoWrap; hint.TextTrimming = W.TextTrimming.CharacterEllipsis;
-        hint.Text = value; hint.ToolTip = value;
-        foreach (var row in clickRows) row.Border.Cursor = editingButtons ? System.Windows.Input.Cursors.Hand : CanEdit ? System.Windows.Input.Cursors.SizeAll
-            : CanClickSpell(row.Parent) ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
+        hint.Text = !editingButtons && !CanEdit && sendClick != null && !clickConnected
+            ? "Check Connections · " + value : value;
+        hint.ToolTip = value;
     }
     private void UpdateClickShield()
     {
@@ -121,15 +131,19 @@ internal sealed partial class SpellOverlayWindow
     private async Task SendSpellGesture(SpellClickRequest request)
     {
         clickBusy = true;
+        lastRejectedClick = null;
         try
         {
             var reply = await sendClick!(request);
-            clickMessage = reply?.Message ?? "Reconnecting spell buttons…";
-            if (reply?.Ok == true) SetRepeatingAction(reply.RepeatingActionKey);
+            clickMessage = reply == null ? "Reconnecting spell buttons…" : SenderFeedback(reply.Message);
+            if (reply is { Ok: false, ReconnectRequired: false, RefreshCharactersRequired: false } && clickConnected)
+                lastRejectedClick = new(request, new ActionDisplayState(Eligibility: ActionEligibility.ExecutionFailed,
+                    Detail: reply.Message).Message, ClickGestureClock() + 6000);
+            if (reply?.Ok == true) SetRepeatingAction(reply.RepeatingActionKey, reply.RepeatingAssistKey);
             if (reply is null || reply.ReconnectRequired || reply.RefreshCharactersRequired) { clickConnected = false; CancelSpellClick(); }
             if (!clickConnected) SetRepeatingAction(null);
         }
-        catch (Exception error) { StopRepeatFromUi(); clickMessage = error.Message; clickConnected = false; SetRepeatingAction(null); CancelSpellClick(); }
+        catch (Exception error) { StopRepeatFromUi(); clickMessage = InputConnectionProblems.Describe(error).Display(false); clickConnected = false; SetRepeatingAction(null); CancelSpellClick(); }
         finally { clickBusy = false; UpdateInputMode(); UpdateClickHint(); }
     }
     private async void RoutedSpellMouse(int message, System.Drawing.Point screen)

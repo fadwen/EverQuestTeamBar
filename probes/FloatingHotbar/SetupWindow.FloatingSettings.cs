@@ -26,7 +26,7 @@ public partial class SetupWindow
         finally { settingFloating = false; }
         UpdateFloatingPreview(settings.Floating);
     }
-    private enum PreferencePage { General, MemoryReading, Floating, Shortcuts }
+    private enum PreferencePage { General, MemoryReading, Floating, Shortcuts, Diagnostics }
     private void ShowPreferencePage(PreferencePage page)
     {
         GeneralPreferencePanel.Visibility = page == PreferencePage.General ? W.Visibility.Visible : W.Visibility.Collapsed;
@@ -34,9 +34,11 @@ public partial class SetupWindow
         FloatingPreferencePanel.Visibility = page == PreferencePage.Floating && GeneralSettingsView.Visibility == W.Visibility.Visible ? W.Visibility.Visible : W.Visibility.Collapsed;
         ShortcutPreferencePanel.Visibility = page == PreferencePage.Shortcuts && GeneralSettingsView.Visibility == W.Visibility.Visible
             ? W.Visibility.Visible : W.Visibility.Collapsed;
+        DiagnosticPreferencePanel.Visibility = page == PreferencePage.Diagnostics ? W.Visibility.Visible : W.Visibility.Collapsed;
         if (page != PreferencePage.Shortcuts) KeyRecorder.Stop();
         foreach (var (button, section) in new[] { (GeneralPreferencesNav, PreferencePage.General), (MemoryPreferencesNav, PreferencePage.MemoryReading),
-            (FloatingPreferencesNav, PreferencePage.Floating), (ShortcutPreferencesNav, PreferencePage.Shortcuts) })
+            (FloatingPreferencesNav, PreferencePage.Floating), (ShortcutPreferencesNav, PreferencePage.Shortcuts),
+            (DiagnosticPreferencesNav, PreferencePage.Diagnostics) })
         {
             button.SetResourceReference(C.Control.BackgroundProperty, page == section ? "SelectedSurface" : "ButtonSurface");
             button.SetResourceReference(C.Control.BorderBrushProperty, page == section ? "SelectedBorder" : "Line");

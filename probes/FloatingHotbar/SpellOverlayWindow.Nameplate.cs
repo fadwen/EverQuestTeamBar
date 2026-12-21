@@ -19,7 +19,7 @@ internal sealed partial class SpellOverlayWindow
         InitializeCharacterFocus();
         UpdateNameplateTheme();
     }
-    private static C.Grid NameplateContent(CharacterNameplateResources fill, C.TextBlock name, W.FrameworkElement detail)
+    internal static C.Grid NameplateContent(CharacterNameplateResources fill, C.TextBlock name, W.FrameworkElement detail)
     {
         var row = new C.Grid { Margin = new(10, 7, 10, 7) };
         row.ColumnDefinitions.Add(new() { Width = new(1, W.GridUnitType.Star) });

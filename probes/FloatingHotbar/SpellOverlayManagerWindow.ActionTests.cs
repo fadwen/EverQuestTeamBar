@@ -8,6 +8,7 @@ public partial class SpellOverlayManagerWindow
         var manager=new SpellOverlayManagerWindow(path,reviewOnly:true);
         try
         {
+            manager.OverlayList.SelectedIndex = 0;
             manager.savedDockButtons=SpellDockTests.Buttons();
             manager.RefreshActionRows();
             check(manager.previewTiles.Count == 4 && C.Grid.GetColumn(manager.previewTiles[1]) == 1 &&

@@ -15,7 +15,7 @@ internal sealed record GitHubReleaseNotice(string Version, long Bytes, string Sh
 internal sealed partial class GitHubReleaseNotices(HttpClient http)
 {
     internal const string Repository = "Ewiclip/EverQuestTeamBar";
-    private static readonly Regex NumberedBeta = new(@"\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-beta\.(?:0|[1-9][0-9]*)\z", RegexOptions.CultureInvariant);
+    private static readonly Regex NumberedBeta = new(@"\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-beta\.(?:0|[1-9][0-9]*)(?:\.[1-9][0-9]*)?\z", RegexOptions.CultureInvariant);
     private const int PageSize = 100, PageLimit = 10, PageByteLimit = 4 * 1024 * 1024;
     private static readonly HttpClient shared = new(new HttpClientHandler
     {

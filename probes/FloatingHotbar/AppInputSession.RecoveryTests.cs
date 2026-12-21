@@ -55,7 +55,13 @@ internal static partial class AppInputSessionTests
                 "A client disconnect automatically restores the shared runtime and floating controls for the verified survivor.");
             check(active!.RecoverySnapshot().Buttons.Length == buttons.Length && active.RecoverySequenceCount == 0,
                 "Recovery retains standalone buttons and does not replay the interrupted sequence.");
+            check(AppInputSession.LoadingToggleWindow((nint)second.Window, (uint)second.ProcessId) == second
+                && restored!.ShortcutClients.All(c => c.ProcessId != second.ProcessId)
+                && AppInputSession.LoadingToggleWindow((nint)second.Window, (uint)primary.ProcessId) == null,
+                "A reconnecting EQ window is retained only for local toggles, never for forwarding.");
             original.CloseIfOwned();
+            check(AppInputSession.LoadingToggleWindow((nint)second.Window, (uint)second.ProcessId) == null,
+                "Closing the recovered session forgets waiting windows.");
             check(AppInputSession.Current is null && restored!.IsClosed && !AppInputSession.HasPendingReconnect,
                 "The logical input owner can close its automatic recovery successor and cancel monitoring.");
             AppInputSession.Stop();
@@ -77,7 +83,11 @@ internal static partial class AppInputSessionTests
             cancellable.AcquireRecoveryTransition = () => new MemoryStream();
             active!.DisconnectRecoveryFixture();
             check(AppInputSession.IsRecovering, "Recovery holds application lifetime while rebuilding input.");
+            check(AppInputSession.LoadingToggleWindow((nint)primary.Window, (uint)primary.ProcessId) == primary,
+                "A local pass-through toggle can find the enrolled window while its sender is being rebuilt.");
             AppInputSession.Stop(); gate.Set();
+            check(AppInputSession.LoadingToggleWindow((nint)primary.Window, (uint)primary.ProcessId) == null,
+                "Stopping recovery also stops accepting toggles from that window.");
             await Until(() => !AppInputSession.IsRecovering);
             check(AppInputSession.Current is null, "An explicit stop during recovery prevents controls from reopening.");
         }

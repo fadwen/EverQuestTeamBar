@@ -24,7 +24,7 @@ foreach ($name in @('TeamBridge.dll', 'TeamControllerHost.dll')) {
 }
 if ($ReleaseFeedBaseUrl -and ($ReleaseFeedBaseUrl.Scheme -ne 'https' -or $ReleaseFeedBaseUrl.UserInfo -or $ReleaseFeedBaseUrl.Query -or $ReleaseFeedBaseUrl.Fragment)) { throw 'Release feed URL must be HTTPS without credentials, queries or fragments.' }
 if ([bool]$ReleaseFeedBaseUrl -ne [bool]$ReleaseManifestSignerSha256) { throw 'Configure both the update feed URL and its trusted manifest signer, or omit both for manual updates.' }
-if ($GitHubReleaseNotices -and ($Channel -ne 'beta' -or $Version -cnotmatch '^\d+\.\d+\.\d+-beta\.(0|[1-9]\d*)$' -or $ReleaseFeedBaseUrl)) {
+if ($GitHubReleaseNotices -and ($Channel -ne 'beta' -or $Version -cnotmatch '^\d+\.\d+\.\d+-beta\.(0|[1-9]\d*)(\.[1-9]\d*)?$' -or $ReleaseFeedBaseUrl)) {
     throw 'GitHub release notices require a numbered beta build with no signed update feed.'
 }
 $dotnet = (Get-Command $DotNetPath -ErrorAction Stop).Source

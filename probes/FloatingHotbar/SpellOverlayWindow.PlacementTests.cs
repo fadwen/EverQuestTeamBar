@@ -90,13 +90,15 @@ public partial class SpellOverlayManagerWindow
                     foreach (var nested in Descendants(child)) yield return nested;
                 }
             }
+            OpenColumnTools(manage: true); UpdateLayout();
             var row = (C.ListBoxItem)OverlayList.ItemContainerGenerator.ContainerFromItem(selected);
             var remove = Descendants(row).OfType<C.Button>().Single();
             check(remove.IsVisible && remove.Content.ToString() == "×", "the bar library uses an inline delete X beside its name");
+            CloseColumnTools();
             var toggle = BarSettingsToggle;
-            check(toggle.IsVisible && toggle.Content.ToString() == "›  Bar settings", "bar settings have their own labeled toggle in the editor");
+            check(toggle.IsVisible && toggle.Content.ToString() == "›  Column settings", "bar settings have their own labeled toggle in the editor");
             toggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent)); UpdateLayout();
-            check(BarSettingsPanel.IsVisible && toggle.Content.ToString() == "⌄  Bar settings" && fullHeight - SpellWorkspace.ActualHeight > 160,
+            check(BarSettingsPanel.IsVisible && toggle.Content.ToString() == "⌄  Column settings" && !SpellWorkspace.IsVisible,
                 "expanding reveals general settings and collapsing can return that height to the spell editor");
             var appearance = BarAppearanceOptions.Children.OfType<C.CheckBox>().ToArray();
             check(appearance.Length == 2 && appearance.All(input => input.IsVisible
@@ -111,12 +113,10 @@ public partial class SpellOverlayManagerWindow
             toggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent)); UpdateLayout();
             check(SpellWorkspace.ActualHeight == fullHeight && selected == original && dirty == oldDirty,
                 "collapsing reclaims all panel space without changing or saving the overlay");
-            PlacementChoice.SelectedIndex = 1;
-            check(selected is { FollowCharacterWindow: false, FreePosition: not null } && selected.Locked == original.Locked,
-                "free placement captures a desktop position without changing the movement lock");
-            var free = selected!.FreePosition; PlacementChoice.SelectedIndex = 0;
-            check(selected.FollowCharacterWindow && selected.FreePosition == free, "switching to follow mode retains the free position for later");
-            expandedBarSettings.Add(selected.Id); ApplyBarSettingsExpansion();
+            check(!Descendants(BarSettingsPanel).OfType<C.ComboBox>().Any(c =>
+                W.Automation.AutomationProperties.GetName(c) == "Column placement"),
+                "Placement is managed by the dock without a hidden per-column selector.");
+            expandedBarSettings.Add(selected!.Id); ApplyBarSettingsExpansion();
             Replace(selected with { Name = selected.Name + " edited" }); UpdateLayout();
             check(BarSettingsPanel.IsVisible, "editing a bar does not close its expanded settings");
         }

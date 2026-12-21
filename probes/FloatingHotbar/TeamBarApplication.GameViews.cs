@@ -86,7 +86,9 @@ internal sealed partial class TeamBarApplication
         if (session is null)
         {
             var positions = new GameViewSwapButtonPositions(file);
+            InvalidateCharacterIcons();
             session = GameViewSession.Start(layout, slots, namedClients, positions.Read, positions.Save, gameViewTheme);
+            session.VisibleTilesChanging += OnVisibleTilesChanging;
             session.Ended += GameViewEnded;
             session.StatusChanged += LayoutStatusChanged;
         }
@@ -204,6 +206,7 @@ internal sealed partial class TeamBarApplication
         layoutUiLoad?.Cancel();
         layoutRosterTimer.Stop();
         layoutRosterTimer.Tick -= RefreshLayoutRoster;
+        running.Session.VisibleTilesChanging -= OnVisibleTilesChanging;
         running.Session.Ended -= GameViewEnded;
         running.Session.StatusChanged -= LayoutStatusChanged;
         activeGameView = null;

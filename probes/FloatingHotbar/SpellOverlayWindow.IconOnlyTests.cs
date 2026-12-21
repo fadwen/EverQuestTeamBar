@@ -61,6 +61,7 @@ internal sealed partial class SpellOverlayWindow
         }
         finally { window.Close(); }
         TestIconOnlyGroups(check);
+        TestLiveActionFeedback(check);
     }
 
     private static void RenderIconOnlyPreview(string path, Action<bool,string> check)

@@ -7,7 +7,30 @@ internal sealed partial class AppInputSession
     internal static bool IsRecovering => recovery?.Rebuilding == true;
     internal static bool HasPendingReconnect => recovery?.PendingReconnect == true;
     internal static string? ActiveProfile => Current?.Profile ?? recovery?.Profile;
+    private static (DetectedClient[] Clients, InputConnectionProblem Problem, string Technical)? senderFailure;
+    internal static ConnectionState? SendingStatus(DetectedClient client)
+    {
+        if (Current is { IsClosed: false } session && session.workspace.SendingStatus(client) is { } state) return state;
+        if (recovery is not { } watch || !watch.WaitingFor(client.Character.Name)) return null;
+        return FailedSendingStatus(client, retry: true) ??
+            ConnectionState.Send(ActionSender.Waiting, "Retrying", "Finish loading this character to reconnect.", true);
+    }
+    internal static ConnectionState? FailedSendingStatus(DetectedClient client, bool retry = false) =>
+        senderFailure is { } failure && failure.Clients.Any(c => ConnectionSnapshot.MatchesSender(c, client))
+            ? ConnectionState.Failure(failure.Problem, retry, failure.Technical) : null;
     internal DetectedClient[] ConnectedIdentities => IsClosed ? [] : workspace.RecoverySnapshot().Setup.Identities?.ToArray() ?? [];
+    // This lookup is for local pass-through switches only. A loading character
+    // remains enrolled even when omitted from the current input routing roster.
+    internal static DetectedClient? LoadingToggleWindow(nint window, uint pid)
+    {
+        if (window == 0 || pid == 0 || !GameDataAccess.IsEnabled(MemoryFeature.ScreenDetection)) return null;
+        bool Matches(DetectedClient client) => !client.UserAssigned && client.ClientChannel == "Live"
+            && client.ProcessId == pid && client.Window == window.ToInt64() && client.StartedUtcTicks > 0;
+        if (Current is { IsClosed: false, reportedReady: true } session && session.workspace.LoadingWindows.FirstOrDefault(Matches) is { } loading)
+            return loading;
+        return recovery?.WaitingWindow(Matches);
+    }
+
     internal Func<DetectedClient, DetectedClient> VerifyRecoveryClient;
     internal Func<Discovery> DiscoverRecoveryClients;
     internal Func<IDisposable?> AcquireRecoveryTransition = () => SpellOverlayInputHost.TryBeginTransition();
@@ -151,6 +174,17 @@ internal sealed partial class AppInputSession
         internal bool PendingReconnect => Owner is null || wanted.Any(w => !setup.Identities!.Any(c =>
             c.Character.Name.Equals(w.Character.Name, StringComparison.OrdinalIgnoreCase)));
 
+        internal DetectedClient? WaitingWindow(Func<DetectedClient, bool> matches)
+        {
+            if (Owner is null && CurrentOwner && !Stop.IsCancellationRequested &&
+                setup.Identities?.FirstOrDefault(matches) is { } client) return client;
+            return wanted.FirstOrDefault(c => matches(c) && WaitingFor(c.Character.Name));
+        }
+        internal bool WaitingFor(string name) => !Stop.IsCancellationRequested && CurrentOwner
+            && (!RequireSpellRegistrations || Owner is null || Owner.workspace.HasSpellRegistrations)
+            && wanted.Any(w => w.Character.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            && (Owner is null || !setup.Identities!.Any(c => c.Character.Name.Equals(name, StringComparison.OrdinalIgnoreCase)));
+
         internal RecoveryWatch(AppInputSession source, LiveSetup initial, SavedButton[] saved,
             IUserSettingsStore? settings, Action<FloatingWorkspace>? configureWorkspace)
         {
@@ -208,7 +242,15 @@ internal sealed partial class AppInputSession
                     {
                         failures = Math.Min(failures + 1, 4);
                         previousScan = [];
-                        Report("Waiting to reconnect your selected characters: " + error.Message);
+                        var problem = InputConnectionProblems.Describe(error);
+                        senderFailure ??= (setup.Identities ?? [], problem, error.ToString());
+                        bool blocked = problem.Code is "access_denied" or "bridge_mismatch" or "input_conflict"
+                            or "bridge_load_timeout" or "component_unavailable";
+                        Report(blocked || problem.RetryAutomatically ? problem.Display(!blocked)
+                            : "Sender waiting to reconnect: " + error.Message + " Retrying automatically.");
+                        // Do not repeatedly attach to a client with an incompatible
+                        // component or a loader thread whose completion is unknown.
+                        if (blocked) break;
                     }
                     finally
                     {
@@ -281,7 +323,9 @@ internal sealed partial class AppInputSession
             var restored = await Start(next, buttons, Profile, log, preferences, configure, continuingRecovery: true, continuingOwnership: Ownership);
             if (Stop.IsCancellationRequested) { restored.CloseIfOwned(); return; }
             Owner = restored; setup = next;
-            wanted = wanted.Concat(additions).DistinctBy(c => c.Character.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+            // A relog replaces the enrolled process. Keep the last verified window
+            // for each name if it zones again before the next recovery.
+            wanted = confirmed.Concat(wanted).DistinctBy(c => c.Character.Name, StringComparer.OrdinalIgnoreCase).ToArray();
             restored.VerifyRecoveryClient = verify; restored.DiscoverRecoveryClients = discover;
             restored.AcquireRecoveryTransition = transition; restored.RecoveryPollInterval = interval;
             var missing = wanted.Where(w => !confirmed.Any(c => c.Character.Name.Equals(w.Character.Name, StringComparison.OrdinalIgnoreCase)))
@@ -297,6 +341,20 @@ internal sealed partial class AppInputSession
 
 internal sealed partial class FloatingWorkspace
 {
+    internal DetectedClient[] LoadingWindows =>
+        identityUnavailable && !identityBlocked ? live.Identities ?? [] : [];
+
+    internal ConnectionState? SendingStatus(DetectedClient client)
+    {
+        if (live.Identities?.Any(active => ConnectionSnapshot.MatchesSender(active, client)) != true) return null;
+        if (!Ready) return ConnectionState.Send(ActionSender.Waiting, "Connecting", "Wait for the input session to start.");
+        if (EqUiInputPause.Active) return ConnectionState.Send(ActionSender.Paused, "Paused", "Wait for the UI layout change to finish.");
+        var state = SpellStatus();
+        return !state.Ok || state.Paused
+            ? ConnectionState.Send(ActionSender.Paused, "Paused", state.Message)
+            : ConnectionState.Send(ActionSender.Connected, "Connected", "The input session includes this character.");
+    }
+
     internal bool HasSpellRegistrations => spellWindows.Count > 0;
     internal bool CanReconnect => !TeamBar.EqUiInputPause.Active && Ready && !busy && !cancelInFlight && pressed is null && dragged is null && !Capture;
     internal Action? HotkeysClearing;

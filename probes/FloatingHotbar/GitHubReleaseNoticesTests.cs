@@ -55,6 +55,16 @@ internal static class GitHubReleaseNoticesTests
             check(await new GitHubReleaseNotices(http).FindNewer("1.2.3-beta.4") is null,
                 releases.Length == 0 ? "An empty public release list has no update." : "The same or an older beta is never advertised.");
         }
+        foreach (var scenario in new[] {
+            (Current: "0.1.0-beta.40", Releases: new[] { "0.1.0-beta.40", "0.1.0-beta.40.1", "0.1.0-beta.40.01", "0.1.0-beta.40.2.1" }, Expected: "0.1.0-beta.40.1"),
+            (Current: "0.1.0-beta.40.1", Releases: new[] { "0.1.0-beta.40.2", "0.1.0-beta.40.10" }, Expected: "0.1.0-beta.40.10"),
+            (Current: "0.1.0-beta.40.1", Releases: new[] { "0.1.0-beta.40.10", "0.1.0-beta.41" }, Expected: "0.1.0-beta.41"),
+            (Current: "0.1.0-beta.41", Releases: new[] { "0.1.0-beta.40.1", "0.1.0-beta.41" }, Expected: (string?)null) })
+        {
+            using var http = new HttpClient(new Handler(request => Page(request, scenario.Releases.Select(v => Release(v)).ToArray())));
+            check((await new GitHubReleaseNotices(http).FindNewer(scenario.Current))?.Version == scenario.Expected,
+                "Beta patch releases order numerically, reject malformed patches, and preserve upgrade ordering from " + scenario.Current);
+        }
         static async Task<bool> Fails(Func<HttpRequestMessage, HttpResponseMessage> respond)
         {
             using var http = new HttpClient(new Handler(respond));

@@ -35,9 +35,16 @@ public partial class SpellOverlayManagerWindow
             button.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, button));
         }
         OverlayButtonEditor Editor() => bar.OwnedWindows.OfType<OverlayButtonEditor>().Single(w => w.IsVisible);
+        void LinkButton(string name)
+        {
+            Click(Editor(), "Use existing");
+            Click(Editor(), name);
+            Click(Editor(), "Add linked action");
+        }
         void CreateButton(string name, string key)
         {
-            Click(Editor(), "+  Create button…");
+            Click(Editor(), "Create new");
+            Click(Editor(), "Key sequence");
             var editor = Editor();
             Control<C.TextBox>(editor, "Button name").Text = name;
             var row = OverlayTestControls(editor).OfType<InlineSequenceRow>().Single(v => v.EnabledKey.IsChecked == true);
@@ -60,12 +67,12 @@ public partial class SpellOverlayManagerWindow
         await Draw();
         bar.ToggleButtonEditing();
         Click(bar, "Add a button on the left");
-        Click(Editor(), "Assist fixture");
+        LinkButton("Assist fixture");
         await Draw();
         var linked = SpellContainers.Editable(savedLibrary,overlayId).DockGroups!.Single(g => g.Side == SpellDockSide.Left);
         check(linked.ButtonIds.SequenceEqual(["assist"]) && !IsVisible, "The overlay edge picker links the chosen saved button while Settings stays closed.");
         Click(bar, "Add a button on the right");
-        Click(Editor(), "Assist fixture");
+        LinkButton("Assist fixture");
         await Draw();
         await bar.TestShortcutEditorSource("assist", linked.Id, Draw, check);
         Click(bar, "Edit Assist fixture");
@@ -101,13 +108,16 @@ public partial class SpellOverlayManagerWindow
             "Closing the new-column picker keeps the saved layout and button library intact.");
 
         Click(bar, addColumn);
-        Click(Editor(), "My assist");
+        LinkButton("My assist");
         await Draw();
         var twoColumns = SavedGroup();
         check(twoColumns.Columns == 2 && twoColumns.PositionedLayout.ToHashSet().SetEquals([new ButtonPlacement(firstId, 0, 0), new("assist", 1, 0)]),
             "Picking a synced button for a new column saves exactly one new column with the button in its first row.");
         Click(bar, $"Add a row to {empty.Name}, column 2");
-        check(!Control<C.Button>(Editor(), "My assist").IsEnabled, "A saved button already in this group cannot be placed twice.");
+        Click(Editor(), "Use existing");
+        Click(Editor(), "My assist");
+        check(!Control<C.Button>(Editor(), "Add linked action").IsEnabled && Control<C.Button>(Editor(), "Make independent copy").IsEnabled,
+            "An action already in the group can be copied but cannot be linked twice.");
         CreateButton("Target fixture", "F3");
         await Draw();
         var withRow = SavedGroup();
@@ -220,7 +230,7 @@ public partial class SpellOverlayManagerWindow
         check(AtCell(lower.Value.Id, 1, 2) && SavedGroup().PositionedLayout.Count(p => p.Column == 1) == 1,
             "Removing an upper button from the sparse column keeps its lower neighbor aligned.");
         Click(bar, middleCell);
-        Click(Editor(), "Middle fixture");
+        LinkButton("Middle fixture");
         await Draw();
         check(AtCell(middleButton.Value.Id, 1, 1) && AtCell(lower.Value.Id, 1, 2) &&
             SavedGroup().PositionedLayout.All(p => p.Column != 1 || p.Row != 0),

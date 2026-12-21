@@ -65,6 +65,10 @@ internal static partial class AppInputSessionTests
             var survivor = AppInputSession.Current!;
             check(AppInputSession.HasPendingReconnect && active!.RecoverySnapshot().Setup.Clients.Length == 1,
                 "Healthy survivors remain connected while the app watches for missing selected characters.");
+            var connections = ConnectionSnapshot.Capture([primary, newClient], []);
+            check(connections.SendingCount == 1 && connections.Rows.Single(r => r.Name == "Returning").Sending.Retrying
+                && !ConnectionSnapshot.Capture([primary with { StartedUtcTicks = primary.StartedUtcTicks + 1 }], []).Rows.Single().Sending.Ready,
+                "A healthy sender reports only its bound survivor. A returning client waits for the real reconnect watch.");
             int beforeReturn = workspacesCreated;
             using (var action = active!.BeginRecoveryActionFixture())
             {
@@ -85,6 +89,8 @@ internal static partial class AppInputSessionTests
                 "A restarted character on a newly validated Live build reconnects alongside its older-build peer with current persona, saved buttons, and no replayed keys.");
             check(returned.Setup.Identities!.Select(c => c.BuildSha256).Distinct().Count() == 2,
                 "Mixed-build recovery preserves each client's independently verified image identity.");
+            check(ConnectionSnapshot.Capture([primary, newClient], []).SendingCount == 2,
+                "Both clients show connected when the replacement sender owns both identities.");
             original.CloseIfOwned(); survivor.CloseIfOwned();
             check(AppInputSession.Current is null && !AppInputSession.HasPendingReconnect,
                 "The original manager owner closes its automatically reconnected runtime without leaving a watch.");

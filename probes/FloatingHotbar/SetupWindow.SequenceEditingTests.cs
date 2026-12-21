@@ -23,6 +23,10 @@ public partial class SetupWindow
         try
         {
             Sequences.ShowButtonKeys(); Settle();
+            check(ButtonActionEditor.Repeat == SequenceControls && ButtonActionEditor.Guard == ButtonGuard
+                && ButtonActionEditor.Tracking == ButtonEffect && ButtonActionEditor.Display == RecipientPanel
+                && ButtonActionEditor.Advanced == ButtonAdvanced && ButtonHeading.Text == "Key sequence",
+                "The action library puts sequence settings in the shared editor with local display and shortcut options.");
             Children(Sequences.RuleList).OfType<InlineSequenceRow>().Single(v => v.Actions.Contains(Sequences.rows[0])).Edit(Sequences.rows[0]);
             Settle();
             var pause = Children(Sequences.RuleList).OfType<C.TextBox>().First(c => c.IsVisible &&
@@ -52,7 +56,7 @@ public partial class SetupWindow
                 "Sequence pauses and target guards survive the normal save path.");
             Settle();
             GroupEditorTests.Screenshot(ButtonEditor, profilePath + ".sequence-editor.png");
-            GroupEditorTests.Screenshot(RecipientPanel, profilePath + ".sequence-actions.png");
+            GroupEditorTests.Screenshot(ButtonActionEditor, profilePath + ".sequence-actions.png");
 
             foreach (string invalid in new[] { "", "-1", "NaN", "Infinity", "601", ActionSequenceSettings.FormatPauseSeconds(600001) })
             {

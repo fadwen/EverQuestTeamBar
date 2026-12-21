@@ -75,7 +75,8 @@ public partial class SetupWindow
     }
     private StandaloneButton DocumentFor(ButtonDraft draft) => new(1, draft.Id, draft.Label, team.Characters, team.Personas, draft.Build().Rules, draft.ShowFor, draft.FollowCharacterId, draft.Floating)
     {
-        GroupAction = draft.Document?.GroupAction, TrackedEffect = draft.Document?.TrackedEffect, Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
+        GroupAction = draft.Document?.GroupAction, RepeatAssistCharacters = draft.Document?.RepeatAssistCharacters,
+        TrackedEffect = draft.Document?.TrackedEffect, Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
         TargetRequirement = draft.TargetRequirement, StopOnTargetChange = draft.StopOnTargetChange, RepeatInterval = draft.RepeatInterval
     };
     private void Library_Changed(object sender, W.RoutedEventArgs e)
@@ -99,7 +100,7 @@ public partial class SetupWindow
             : "Copy this group's layout using the same saved buttons.";
         LibraryEmptyHint.Text = searching ? IsStandalone ? "No matching buttons" : "No matching groups" : IsStandalone ? "No buttons yet" : "No groups yet";
         LibraryEmptyHint.Visibility = ButtonList.Items.Count == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
-        ButtonHeading.Text = "Button";
+        ButtonHeading.Text = selected?.Document?.Preset?.Title ?? "Key sequence";
         ChooseButtonIcon.DataContext = selected;
         ChooseButtonIcon.IsEnabled = !review;
         ButtonEditor.Visibility = IsStandalone && selected is not null ? W.Visibility.Visible : W.Visibility.Collapsed;
@@ -199,20 +200,43 @@ public partial class SetupWindow
 
         foreach (var client in clients) client.Included = false;
         StandaloneTests.Check(SaveControl.IsEnabled && !CanConnectHotkeys, "Offline standalone save should work without enabling Apply.");
-        SaveStandalone(); RemoveSelectedLibraryItem();
+        SaveStandalone(); ReferenceDeletionSelfTest(StandaloneTests.Check);
         StandaloneTests.Check(StandaloneButtons.Load(profilePath).Length == 0 && !File.Exists(StandaloneButtons.PathFor(profilePath, id)),
             "Deleting the last standalone must leave an empty library without restoring archived buttons.");
         foreach (var command in new[] { GroupCommand.Follow, GroupCommand.Assist })
         {
             AddLibraryButton(command); Settle();
-            StandaloneTests.Check(Sequences.Visibility == W.Visibility.Collapsed && SequenceControls.Visibility == W.Visibility.Collapsed &&
-                GroupButtonHint.Text.Contains(command.Title) && SaveControl.IsEnabled,
-                "Preset buttons share command settings and hide custom actions.");
+            bool assist = command == GroupCommand.Assist;
+            StandaloneTests.Check(Sequences.Visibility == W.Visibility.Collapsed &&
+                (SequenceControls.Visibility == W.Visibility.Visible) == assist &&
+                ButtonGuard.Visibility == W.Visibility.Collapsed && ButtonEffect.Visibility == W.Visibility.Collapsed &&
+                (ButtonAdvanced.Visibility == W.Visibility.Visible) == assist && ButtonHeading.Text == command.Title &&
+                ButtonShortcutRows.Children.Count == (assist ? 2 : 0) &&
+                GroupButtonHint.Visibility == W.Visibility.Visible && GroupButtonHint.Text.Contains(command.Title) && SaveControl.IsEnabled,
+                "Only Assist among the group commands offers repeat timing, recipients and saved-button shortcuts.");
             NameField.Text = "Group " + command.Name;
+            if (assist)
+            {
+                RepeatMinimumSeconds.Text = "0";
+                StandaloneTests.Check(!SaveControl.IsEnabled, "An invalid Assist repeat range blocks saving.");
+                RepeatMinimumSeconds.Text = "2";
+                RepeatMaximumSeconds.Text = "4";
+                var healer = SettingsDescendants(SequenceControls).OfType<C.CheckBox>()
+                    .Single(box => W.Automation.AutomationProperties.GetName(box) == "Repeat Assist for Runa");
+                StandaloneTests.Check(healer.IsChecked == true && SequenceControls.AssistCharacters == null, "Assist includes everyone by default.");
+                healer.IsChecked = false;
+                healer.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, healer));
+                LoadButton();
+                StandaloneTests.Check(SequenceControls.AssistCharacters is ["Fellwort"] && selected!.Dirty,
+                    "Refreshing the roster keeps offline choices on the draft.");
+            }
             SaveStandalone();
             var preset = StandaloneButtons.Load(profilePath).Single().Value;
             StandaloneTests.Check(preset.Preset == command && preset.Label == NameField.Text && preset.Icon == command.ButtonIcon,
                 "Preset, icon and edited label survive the standalone library round trip.");
+            if (assist)
+                StandaloneTests.Check(preset.RepeatAssistCharacters is ["Fellwort"] && preset.RepeatInterval == new RepeatInterval(2000,4000),
+                    "The standalone editor persists Assist recipients and timing.");
             RemoveSelectedLibraryItem();
         }
         EmptyApplySelfTest(StandaloneTests.Check); Close();

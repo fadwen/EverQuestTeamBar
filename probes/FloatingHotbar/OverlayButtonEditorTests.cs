@@ -68,24 +68,58 @@ internal partial class OverlayButtonEditor
         void Press(C.Button button) => button.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, button));
 
         SavedButton? picked = null;
-        var picker = (OverlayButtonEditor)CreatePicker(theme, saved, ["assist"], b => picked = b, () => { });
+        ReusableAction[] Options(bool placing) => saved.Select(b => ReusableAction.ForButton(b.Value,
+            b.Value.Id == "assist" ? ["Oak · Quick actions"] : [], placing && b.Value.Id == "assist", _ => picked = b)).ToArray();
+        var picker = AddActions(theme);
+        picker.HostPicker(new AddActionPicker("Quick actions", Options(true), _ => { }, null, _ => [], picker.Close));
         try
         {
             check(!picker.IsShortcutEditor && picker.HeaderGrip.Visibility == W.Visibility.Collapsed
                 && picker.EditorOutline.Visibility == W.Visibility.Collapsed,
                 "The saved-button picker keeps its anchored header and ordinary border.");
-            check(!Find<C.Button>(picker, "Assist & Attack").IsEnabled
-                && !Descendants(picker.PanelRoot).OfType<C.Button>().Any(b => W.Automation.AutomationProperties.GetName(b) is "Keep synced" or "Independent copy"),
-                "The picker offers saved buttons directly and disables a button already in this group.");
+            Click(picker, "Use existing");
+            Click(picker, "Assist & Attack");
+            check(!Find<C.Button>(picker, "Add linked action").IsEnabled && Find<C.Button>(picker, "Make independent copy").IsEnabled,
+                "A saved button already placed in the group only permits an independent copy.");
             GroupEditorTests.Screenshot(picker.PanelRoot, output + ".button-picker.png");
-            Find<C.TextBox>(picker, "Search saved buttons").Text = "follow";
+            Find<C.TextBox>(picker, "Search saved actions").Text = "follow";
             check(Find<C.Button>(picker, "Follow Oak").IsEnabled
                 && !Descendants(picker.PanelRoot).OfType<C.Button>().Any(b => W.Automation.AutomationProperties.GetName(b) == "Assist & Attack"),
                 "Typing in the overlay picker filters saved buttons.");
             Click(picker, "Follow Oak");
+            check(picked == null, "Selecting a saved action inspects it without creating a placement.");
+            Click(picker, "Add linked action");
             check(picked == saved[1], "Selecting a saved button passes its original definition directly to placement storage.");
         }
         finally { picker.Close(); }
+
+        var library = AddActions(theme, "Action library");
+        bool canceled = false;
+        GroupCommand? created = null;
+        picked = null;
+        library.HostPicker(new AddActionPicker("", Options(false), command => created = command,
+            null, _ => [], () => canceled = true, manageLibrary: true));
+        try
+        {
+            var filter = Find<C.ComboBox>(library, "Action type");
+            filter.SelectedIndex = 1;
+            Layout(library);
+            check(!Descendants(library.PanelRoot).OfType<C.Button>().Any(b => W.Automation.AutomationProperties.GetName(b) == "Follow Oak"),
+                "The library starts on saved actions and can filter sequences out of spell results.");
+            filter.SelectedIndex = 3;
+            var search = Find<C.TextBox>(library, "Search saved actions");
+            search.Text = "follow";
+            Click(library, "Follow Oak");
+            check(picked == saved[1], "Managing a saved action opens its definition directly without placing it.");
+            Click(library, "Create new");
+            Click(library, GroupCommand.Assist.ButtonLabel);
+            check(created == GroupCommand.Assist, "Creation in the library shares the same group command choices.");
+            var source = Interop.HwndSource.FromHwnd(new Interop.WindowInteropHelper(library).EnsureHandle());
+            var escape = new I.KeyEventArgs(I.Keyboard.PrimaryDevice, source, 0, I.Key.Escape) { RoutedEvent = I.Keyboard.KeyDownEvent };
+            search.RaiseEvent(escape);
+            check(escape.Handled && canceled, "Escape cancels the shared picker from the search field.");
+        }
+        finally { library.Close(); }
 
         bool HasPlacementOptions(OverlayButtonEditor panel) => Descendants(panel.PanelRoot).Any(element =>
         {
@@ -94,8 +128,33 @@ internal partial class OverlayButtonEditor
                 || label.StartsWith("Auto-show for ", StringComparison.Ordinal);
         });
 
+        void CheckPresetDetails(OverlayButtonEditor panel, GroupCommand command)
+        {
+            Layout(panel);
+            var details = Descendants(panel.PanelRoot).OfType<GroupActionDetails>().Single();
+            var fields = Descendants(details);
+            var labels = fields.OfType<C.TextBlock>().Where(t => t.Visibility == W.Visibility.Visible)
+                .Select(t => t.Text).ToArray();
+            check(details.Visibility == W.Visibility.Visible && labels.Contains("When clicked") &&
+                labels.Any(t => t.Contains(command.Slash)) &&
+                labels.Any(t => t.Contains("Settings → Keyboard Shortcuts → " + command.Title)) &&
+                !fields.OfType<C.Button>().Any(b => b.Visibility == W.Visibility.Visible),
+                "The pencil explains the group action and points to its shared settings without navigating away.");
+            check(labels.Any(t => t.Contains("Return to previous target")) == (command == GroupCommand.Follow)
+                && !HasPlacementOptions(panel), "Only Follow shows target restoration. Attached presets hide standalone placement.");
+            var keys = fields.OfType<C.Expander>().Single();
+            var rows = (C.StackPanel)keys.Content;
+            check(!keys.IsExpanded && rows.Children.Count == 0, "Opening a preset does not look up EQ keys.");
+            keys.IsExpanded = true;
+            Layout(panel);
+            check(rows.Children.OfType<C.TextBlock>().Any(t => t.Text.Contains("Connect a Live character")),
+                "The offline pencil explains why it cannot show character bindings.");
+        }
+
         StandaloneButton? groupSaved = null;
-        var preset = value with { GroupAction = GroupCommand.Follow.Trigger, Rules = [], Label = "Follow me" };
+        var preset = value with { GroupAction = GroupCommand.Follow.Trigger, Rules = [], Label = "Follow me",
+            TargetRequirement = TargetRequirement.Any, StopOnTargetChange = false, RepeatInterval = null };
+        StandaloneButtons.Validate(preset);
         var groupEditor = (OverlayButtonEditor)CreateEditor(theme, preset, false, 1, b => groupSaved = b);
         try
         {
@@ -103,11 +162,34 @@ internal partial class OverlayButtonEditor
             check(!Descendants(groupEditor.PanelRoot).OfType<ButtonSequenceEditor>().Any(),
                 "Preset pencil editing keeps the shared command without showing custom sequences.");
             Find<C.TextBox>(groupEditor, "Button name").Text = "Gather up";
+            CheckPresetDetails(groupEditor, GroupCommand.Follow);
+            check(groupSaved is null, "Inspecting Follow bindings keeps the edited button pending.");
             Click(groupEditor, "Done");
             check(groupSaved is { Label: "Gather up", Rules.Length: 0 } && groupSaved.Preset == GroupCommand.Follow,
                 "A renamed pencil preset retains the follow command.");
         }
         finally { groupEditor.Close(); }
+        var assistPreset = preset with { GroupAction = GroupCommand.Assist.Trigger, Label = "Assist me" };
+        StandaloneButton? assistSaved = null;
+        var assistEditor = (OverlayButtonEditor)CreateEditor(theme, assistPreset, false, 1, b => assistSaved = b,
+            advanced: _ => new C.TextBlock { Text = "Fixture shortcuts" });
+        try
+        {
+            CheckPresetDetails(assistEditor, GroupCommand.Assist);
+            var assist = Descendants(assistEditor.PanelRoot).OfType<SequenceActionEditor>().Single();
+            check(assistSaved is null && assist.Advanced is not null && assist.Repeat is ActionRepeatFields &&
+                assist.Capture().RepeatAssistCharacters is null && assist.Capture().RepeatInterval is null,
+                "An unchanged Assist shows repeat and shortcut controls while retaining absent defaults.");
+            var skip = Find<C.CheckBox>(assistEditor,"Repeat Assist for Birch");
+            skip.IsChecked = false;
+            skip.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, skip));
+            Find<C.TextBox>(assistEditor, "Maximum repeat seconds").Text = "5";
+            Click(assistEditor, "Done");
+            check(assistSaved is { Rules.Length: 0, RepeatAssistCharacters: ["Oak"], RepeatInterval.MaximumMilliseconds: 5000 }
+                && assistSaved.Preset == GroupCommand.Assist,
+                "The pencil saves repeat recipients and timing while retaining the group action.");
+        }
+        finally { assistEditor.Close(); }
         StandaloneButton? targetSaved = null;
         var groupTargetEditor = (OverlayButtonEditor)CreateEditor(theme, value, false, 1, b => targetSaved = b);
         try
@@ -390,6 +472,12 @@ internal partial class OverlayButtonEditor
             Raise(otherHandle, 0x0100, 'X', InputKeys.Scan("X"));
             check(shown.Recording && active.Actions.Single().Chord == "Alt+3", "An unrelated window's message cannot update the selected overlay recipient.");
             nint editorHwnd = new Interop.WindowInteropHelper(shown).Handle;
+            active.ChooseKey.IsOpen = true; shown.UpdateLayout(); active.ChooseKey.Key.Focus();
+            check(!shown.Recording && !Raise(editorHwnd, 0x0100, 'H', InputKeys.Scan("H")) && active.Actions.Single().Chord == "Alt+3",
+                "Typing in Choose a key stops recording and leaves the step unchanged.");
+            Press(active.Record); active.ChooseKey.Key.Focus();
+            check(!shown.Recording && active.Actions.Single().Chord == "Alt+3", "Recording started with the picker open stops when the picker takes focus.");
+            active.ChooseKey.IsOpen = false; Press(active.Record);
             bool down = Raise(editorHwnd, 0x0100, 'Y', InputKeys.Scan("Y"));
             bool up = Raise(editorHwnd, 0x0101, 'Y', InputKeys.Scan("Y"));
             Click(shown, "Done");

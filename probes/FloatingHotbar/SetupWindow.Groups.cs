@@ -19,6 +19,7 @@ public partial class SetupWindow
         if (selected.Floating) pendingFloatingButtons.Add(selected.Id);
         else pendingFloatingButtons.Remove(selected.Id);
         selected.VisibilityChanged();
+        ShowButtonReferences();
         MarkChanged();
     }
     private void AddGroup()

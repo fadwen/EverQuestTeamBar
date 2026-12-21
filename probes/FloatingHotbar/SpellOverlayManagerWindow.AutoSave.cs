@@ -4,13 +4,97 @@ namespace TeamBar;
 public partial class SpellOverlayManagerWindow
 {
     private readonly W.Threading.DispatcherTimer autoSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly W.Threading.DispatcherTimer savedLabelTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool overlaysHidden;
     private bool savedRefreshPending;
     private int savedRefreshRetryMilliseconds = 500;
-    private void InitializeAutoSave() => autoSaveTimer.Tick += (_, _) => FlushAutoSave();
+    private string? saveFailure, refreshFailure;
+
+    private void InitializeAutoSave()
+    {
+        autoSaveTimer.Tick += (_, _) => FlushAutoSave();
+        savedLabelTimer.Tick += (_, _) => SaveLabel("");
+    }
+
+    private void SaveLabel(string text)
+    {
+        savedLabelTimer.Stop();
+        if (review || closed) return;
+        if (SaveFeedback.Text != text)
+        {
+            SaveFeedback.Text = text;
+            SaveFeedback.Visibility = text.Length == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
+            SaveFeedback.SetResourceReference(W.Controls.TextBlock.ForegroundProperty, saveFailure is null ? "Accent" : "Error");
+        }
+        if (text == "Saved") savedLabelTimer.Start();
+    }
+
+    // Retain a failed draft across navigation, polling and unrelated successful
+    // layout writes. Only committing that draft (or explicitly discarding it)
+    // can remove its warning. The display refresh has its own retry lifecycle.
+    private T PersistChange<T>(Func<T> write, bool includesDraft = false)
+    {
+        T result;
+        try { result = write(); }
+        catch (Exception error)
+        {
+            if (!review && (includesDraft || !dirty || saveFailure is null))
+            {
+                string reason = error switch
+                {
+                    UnauthorizedAccessException => "Check write access to the Team Bar settings folder and try again.",
+                    IOException when (error.HResult & 0xffff) is 32 or 33 =>
+                        "The settings file is in use. Close the other editor and try again.",
+                    IOException when (error.HResult & 0xffff) is 39 or 112 =>
+                        "Free some disk space and try again.",
+                    _ => error.Message
+                };
+                saveFailure = "Changes not saved. " + reason;
+                SaveLabel(dirty ? "Unsaved" : "Failed");
+                Status("");
+            }
+            throw;
+        }
+        if (includesDraft) dirty = false;
+        if (!review && !dirty)
+        {
+            saveFailure = null;
+            SaveLabel("Saved");
+            Status("");
+        }
+        return result;
+    }
+
+    private void PersistLibrary(SpellOverlayLibrary library, byte[]? expected, bool includesDraft = false)
+    {
+        savedBytes = PersistChange(() => SpellOverlayStore.Save(path, library, expected), includesDraft);
+        savedLibrary = library;
+    }
+
+    private void PersistDraft(int? version = null)
+    {
+        (savedLibrary, savedBytes) = PersistChange(() =>
+        {
+            if (upgradeBlocked) throw new IOException("Reopen Action Docks to finish upgrading your settings.");
+            var library = DraftLibrary();
+            if (version is int value) library = library with { Version = value };
+            return (library, SpellOverlayStore.Save(path, library, savedBytes));
+        }, includesDraft: true);
+    }
+
+    private void DiscardEditorChanges()
+    {
+        CloseAttached();
+        if (dirty) RestoreSavedDraft();
+        saveFailure = null;
+        SaveLabel("");
+        Status("");
+    }
+
     private void ScheduleAutoSave()
     {
         if (review || closed) return;
+        if (saveFailure is null) SaveLabel("Saving…");
         autoSaveTimer.Interval = TimeSpan.FromMilliseconds(500);
         autoSaveTimer.Stop(); autoSaveTimer.Start();
     }
@@ -18,21 +102,11 @@ public partial class SpellOverlayManagerWindow
     {
         autoSaveTimer.Stop();
         if (review || closed) return true;
-        if (dirty && upgradeBlocked)
-        { Status("Reopen Action Docks to finish upgrading your settings.",true); return false; }
         if (dirty)
         {
-            try
-            {
-                var library = DraftLibrary();
-                savedBytes = SpellOverlayStore.Save(path, library, savedBytes); savedLibrary = library; dirty = false;
-                savedRefreshPending = true; savedRefreshRetryMilliseconds = 500;
-            }
-            catch (Exception error)
-            {
-                Status("Changes not saved: " + error.Message + " Your last saved settings are still in use.", true);
-                return false;
-            }
+            try { PersistDraft(); }
+            catch { return false; } // PersistChange already reported the failure and retained the draft.
+            savedRefreshPending = true; savedRefreshRetryMilliseconds = 500;
         }
         if (!savedRefreshPending) return true;
         try
@@ -42,13 +116,16 @@ public partial class SpellOverlayManagerWindow
             if (!overlaysHidden) ReconcileSaved();
             savedRefreshPending = false; savedRefreshRetryMilliseconds = 500;
             autoSaveTimer.Interval = TimeSpan.FromMilliseconds(500);
+            refreshFailure = null;
             Status("");
         }
         catch (Exception error)
         {
             // Persistence has succeeded. Retry adoption without rewriting the file or
             // telling the user to discard edits that are already safely on disk.
-            Status("Changes saved. Display refresh pending; retrying: " + error.Message, true);
+            refreshFailure = "Changes saved. " + (!exiting && !closed ? "Retrying the display refresh. " : "Reopen Action Docks to refresh. ")
+                + error.Message;
+            Status("");
             if (!exiting && !closed)
             {
                 autoSaveTimer.Interval = TimeSpan.FromMilliseconds(savedRefreshRetryMilliseconds);

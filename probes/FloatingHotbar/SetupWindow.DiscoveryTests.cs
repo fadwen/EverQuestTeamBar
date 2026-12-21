@@ -147,9 +147,100 @@ public partial class SetupWindow
             host.DiscoverySetup(profile).Show();
             Await(() => !setup.refreshing && setup.clients.Count == 1 && connections == 6 && !setup.restoreFloatingPending,
                 "Close floating buttons cancels startup even when EQ launches later and the tray is reopened.");
+            setup.CloseForExit();
+            TeamEditing.Save(profile, team, []);
+            store.UpdateKeyboardBindings(_ => [new(KeyboardShortcuts.SwitchTo("Rowan"), "Shift+Alt+1")]);
+            setup = host.DiscoverySetup(profile);
+            setup.Show();
+            Await(() => connections == 7 && !setup.restoreFloatingPending,
+                "A character shortcut reconnects without visible controls.");
+            setup.CloseForExit();
+            store.UpdateKeyboardBindings(_ => []);
+            StandaloneButtons.Remove(saved.Path, File.ReadAllBytes(saved.Path));
+            store.SaveSharing(new() { Enabled = true, ShowIndicator = false });
+            setup = host.DiscoverySetup(profile);
+            setup.Show();
+            Await(() => connections == 8 && !setup.HasButtonDrafts && !setup.restoreFloatingPending,
+                "Pass-through connects a team with an empty button library.");
+            setup.CloseForExit();
+            store.SaveSharing(new() { Enabled = false, ShowCharacterIcons = true });
+            setup = host.DiscoverySetup(profile);
+            setup.Show();
+            Await(() => connections == 9 && !setup.restoreFloatingPending, "Icons can edit membership while pass-through is paused.");
+            var retryNow=DateTime.UtcNow;
+            setup.FloatingConnectClock=()=>retryNow;
+            setup.connectHotkeys=()=>{ connections++; throw new IOException("Expected one restored EQ window"); };
+            setup.floatingConnectionPending=true; setup.TryConnectFloating();
+            Await(()=>!setup.applying && connections==10 && setup.floatingConnectionPending && setup.floatingRetryTimer.IsEnabled,
+                "A temporary sender startup failure keeps the automatic connection request pending.");
+            setup.ConnectionSummary_Click(setup, new());
+            setup.Settle();
+            Await(() => setup.ConnectionRows.Items.OfType<ConnectionRow>().Any(row => row.Sending.Retrying && row.Sending.Label == "Retrying")
+                && !setup.ConnectionTechnical.IsExpanded && !setup.ConnectionRaw.IsVisible,
+                "Only a scheduled retry is shown as retrying. Raw details start collapsed.");
+            setup.TryConnectFloating();
+            Await(()=>connections==10,"Discovery cannot busy-loop sender startup while retry backoff is active.");
+            retryNow=retryNow.AddSeconds(5); setup.connectHotkeys=()=>{connections++;return Task.CompletedTask;};
+            setup.RetryFloatingConnection();
+            Await(()=>!setup.applying && connections==11 && !setup.floatingConnectionPending && !setup.floatingRetryTimer.IsEnabled
+                && !setup.ConnectionRows.Items.OfType<ConnectionRow>().Any(row => row.Sending.Retrying),
+                "The unchanged selected clients reconnect automatically after a temporary failure clears.");
+            setup.connectHotkeys=()=>{connections++;throw new IOException("Input API already redirected by another component");};
+            setup.floatingConnectionPending=true;setup.TryConnectFloating();
+            Await(()=>!setup.applying && connections==12,"An input component conflict is reported.");
+            retryNow=retryNow.AddMinutes(1);setup.TryConnectFloating();
+            setup.ConnectionTechnical.IsExpanded = true;
+            setup.Settle();
+            Await(()=>connections==12 && !setup.floatingConnectionPending && !setup.floatingRetryTimer.IsEnabled
+                && setup.ConnectionRows.Items.OfType<ConnectionRow>().Any(row => row.Sending.Label == "Failed" && !row.Sending.Retrying)
+                && setup.ConnectionRaw.Text.Contains("Input API already redirected by another component"),
+                "An input conflict has no scheduled retry. The original failure remains available in technical details.");
+            setup.TestConnectionPanel(root, checks);
+            Await(() => connections == 12, "Inspecting the connection panel does not start a sender.");
         }
         finally { setup.CloseForExit(); }
         CollectorFormat.WriteNew(output, new { passed = true, checks, gameInputSent = false, processMemoryRead = false });
+    }
+
+    private void TestConnectionPanel(string directory, List<string> checks)
+    {
+        void Check(bool ok, string explanation) { if (!ok) throw new InvalidOperationException(explanation); checks.Add(explanation); }
+        var live = new ConnectionState(true, "Live", "Character and target data are current.");
+        var online = new ConnectionState(true, "Connected", "");
+        var retry = ConnectionState.Failure(InputConnectionProblems.Describe(new IOException("Expected one restored EQ window")),
+            true, "Simulated temporary startup failure");
+        var blocked = ConnectionState.Failure(InputConnectionProblems.Describe(new UnauthorizedAccessException()),
+            false, "Simulated Windows access failure");
+        var offline = ConnectionState.Read(ActionReading.Offline, "Offline", "Log in and finish loading this character.");
+        var sample = new ConnectionSnapshot([new("Rowan", "Ranger", live, online), new("Ivy", "Cleric", live, retry),
+            new("Thorn", "Bard", new(false, "Waiting", "Finish loading or refresh characters."), blocked),
+            new("Larch", "", offline, offline)]);
+        Width = 960; Height = 680;
+        ConnectionTechnical.IsExpanded = false;
+        ConnectionScroll.ScrollToTop();
+        ClearFloatingStartup();
+        Status("");
+        Settle();
+        EditionTitle.Text = "Team Bar · Sample";
+        DisplayConnections(sample);
+        UpdateLayout();
+        Check(ReadingTotal.Text == "Reading 2/3" && SendingTotal.Text == "Sending 1/3" && ConnectionRows.Items.Count == 4,
+            "Header counts separate reading from sending and exclude offline names without losing their rows.");
+        Check(ConnectionSummary.ActualWidth > 0 && ConnectionSummary.ActualWidth + SettingsButton.ActualWidth +
+            EditionTitle.ActualWidth + 60 < AppChrome.ActualWidth && ConnectionScroll.ActualHeight <= 205
+            && LibraryPanel.ActualHeight > 175 && !TeamSelectionPanel.IsVisible, "At minimum size the header and expanded panel leave the editor usable.");
+        GroupEditorTests.Screenshot(AppChrome, Path.Combine(directory, "connections-compact.png"));
+        ConnectionTechnical.IsExpanded = true;
+        Settle();
+        DisplayConnections(sample);
+        UpdateLayout();
+        Check(ConnectionRaw.Text.Contains("Simulated Windows access failure") && ConnectionRaw.IsVisible
+            && ConnectionRaw.TranslatePoint(new(0,0), ConnectionScroll).Y < ConnectionScroll.ActualHeight,
+            "Technical details expose the original errors separately from the plain-language rows.");
+        GroupEditorTests.Screenshot(AppChrome, Path.Combine(directory, "connections-technical.png"));
+        CloseConnectionPanel();
+        Check(!ConnectionPanel.IsVisible && !ConnectionTechnical.IsExpanded && TeamSelectionPanel.IsVisible,
+            "Closing the connection panel hides technical data and restores the team selection panel.");
     }
 }
 

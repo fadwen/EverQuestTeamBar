@@ -39,8 +39,11 @@ public partial class SpellOverlayManagerWindow
     private void LoadColumnSettings()
     {
         columnGroupInput.Text = selected?.ColumnGroup ?? ""; columnOrderInput.Text = ((selected?.ColumnOrder ?? 0) + 1).ToString();
-        columnResourcesInput.IsChecked = selected?.ShowNameplateResources ?? true;
-        columnTargetNameplateInput.IsChecked = selected?.ShowTargetNameplate ?? true;
+        bool inherit = selected?.UseDockNameplates == true && SelectedContainer is not null;
+        UseDockNameplates.IsChecked = inherit;
+        BarAppearanceOptions.IsEnabled = !inherit;
+        columnResourcesInput.IsChecked = inherit ? SelectedContainer!.ShowNameplateResources : selected?.ShowNameplateResources ?? true;
+        columnTargetNameplateInput.IsChecked = inherit ? SelectedContainer!.ShowTargetNameplate : selected?.ShowTargetNameplate ?? true;
     }
     private void SaveColumnSettings()
     {
@@ -48,7 +51,7 @@ public partial class SpellOverlayManagerWindow
         if (!int.TryParse(columnOrderInput.Text, out int order) || order is < 1 or > 128)
         { Status("Column position must be 1–128.", true); return; }
         string? group = string.IsNullOrWhiteSpace(columnGroupInput.Text) ? null : columnGroupInput.Text.Trim();
-        var value = selected with { ColumnGroup = group, ColumnOrder = order - 1,
+        var value = selected with { ColumnGroup = group, ColumnOrder = order - 1, UseDockNameplates = false,
             ShowNameplateResources = columnResourcesInput.IsChecked == true,
             ShowTargetNameplate = columnTargetNameplateInput.IsChecked == true };
         if (SpellColumnLayout.Key(value) != SpellColumnLayout.Key(selected) && group is not null
@@ -61,7 +64,9 @@ public partial class SpellOverlayManagerWindow
         Screens = anchor.Screens, Scale = anchor.Scale, Locked = anchor.Locked };
     private void OpenColumnSpellSettings(string id, int spellId, SpellTargetKind target)
     {
-        OpenOverlaySettings(id);
+        ReopenSettings();
+        if (!LeaveAttached()) return;
+        SelectPreviewColumn(id, settings: false);
         if (selected?.Id != id) return;
         int index = Array.FindIndex(selected.Spells, r => r.SpellId == spellId && r.Target == target);
         if (index >= 0) { SelectRule(index, target == SpellTargetKind.Player ? "Player" : "NPC"); ShowConfigure(); }
@@ -179,7 +184,7 @@ public partial class SpellOverlayManagerWindow
         }
         var changed = members.ToDictionary(d => d.Id, d => shared.Apply(d));
         var library = savedLibrary with { Overlays = savedLibrary.Overlays.Select(d => changed.GetValueOrDefault(d.Id, d)).ToArray() };
-        savedBytes = SpellOverlayStore.Save(path, library, savedBytes); savedLibrary = library;
+        PersistLibrary(library, savedBytes);
         loading = true;
         try
         {
@@ -190,6 +195,6 @@ public partial class SpellOverlayManagerWindow
         generation++; applied = applied.Select(d => changed.GetValueOrDefault(d.Id, d)).ToArray();
         foreach (var member in changed.Values)
             if (floating.TryGetValue(member.Id, out var window)) window.AcceptColumnLayout(member);
-        Status("Column layout saved"); return changed[original.Id];
+        return changed[original.Id];
     }
 }

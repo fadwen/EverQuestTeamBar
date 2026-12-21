@@ -124,6 +124,9 @@ public partial class SpellOverlayManagerWindow
         try
         {
             await Loaded(first);
+            check(first.SelectedContainer is not null && first.DockInspector.Visibility == W.Visibility.Visible &&
+                first.DockStarter.Visibility == W.Visibility.Collapsed, "Returning users open their migrated dock directly.");
+            first.SelectPreviewColumn(definition.Id);
             first.nextClickCheck = DateTime.MinValue; await first.RefreshClickSession();
             check(first.clickRegistrations.Keys.SequenceEqual([definition.Id]), "only the visible persona bar registers for spell clicks");
             requests.Clear(); registrations.Clear();
@@ -135,7 +138,13 @@ public partial class SpellOverlayManagerWindow
             check(requests.Any(r => r.Kind == "status" && r.Window != 0 && r.OverlayId == definition.Id)
                 && requests.All(r => r.Kind != "register"), "healthy window registration is verified without repeatedly registering it");
             long handle = first.clickRegistrations[definition.Id];
+            var sender = first.ConnectionFor(definition.Character) with
+            { Sending = ConnectionState.Send(ActionSender.Connected, "Connected", "Fixture sender") };
+            check(first.WithRegistration(sender, definition).Sending.Ready,
+                "A healthy column registration keeps the bound character's connected status.");
             first.clickRegistrations[definition.Id] = -1; requests.Clear();
+            check(!first.WithRegistration(sender, definition).Sending.Ready && requests.Count == 0,
+                "A replacement overlay cannot inherit a stale registration. Checking it requests no input or refresh.");
             first.nextClickCheck = DateTime.MinValue; await first.RefreshClickSession();
             check(first.clickRegistrations[definition.Id] == handle && requests.Any(r => r.Kind == "register" && r.Window == handle),
                 "a cached old window handle cannot authorize its replacement");
@@ -205,12 +214,20 @@ public partial class SpellOverlayManagerWindow
                         GameViewStacking.IsTopmost(new System.Windows.Interop.WindowInteropHelper(window).Handle);
                     foreground(settingsWindow);
                     check(reopened.IsVisible && IsPinned(reopened), "Spell overlays are pinned while Team Bar is active.");
-                    foreground(0);
-                    check(reopened.IsVisible && !IsPinned(reopened) && reopened.LayoutLock is { IsVisible: true } corner && !IsPinned(corner) &&
-                        second.pollTimer.IsEnabled && store.Load().SpellOverlaysLoaded,
-                        "Losing focus unpins the visible overlay and lock without stopping polls.");
                     using var cover = new System.Windows.Forms.Form { ShowInTaskbar = false };
                     cover.Show();
+                    bool Covered(W.Window shown)
+                    {
+                        for (nint above = new System.Windows.Interop.WindowInteropHelper(shown).Handle; (above = OverlayFixtureGetWindow(above, 3)) != 0;)
+                            if (above == cover.Handle) return true;
+                        return false;
+                    }
+                    GameViewStacking.ActiveWindow = () => cover.Handle;
+                    try { foreground(0); }
+                    finally { GameViewStacking.ActiveWindow = Native.GetForegroundWindow; }
+                    check(reopened.IsVisible && !IsPinned(reopened) && reopened.LayoutLock is { IsVisible: true } corner && !IsPinned(corner) &&
+                        Covered(reopened) && Covered(corner) && second.pollTimer.IsEnabled && store.Load().SpellOverlaysLoaded,
+                        "Losing focus unpins the visible overlay and its owned lock below the active app without stopping polls.");
                     var bounds = reopened.ColumnBounds;
                     check(Native.SetWindowPos(cover.Handle, 0, bounds.Left, bounds.Top, bounds.Width, bounds.Height, 0x10),
                         "An ordinary fixture window can be placed over the unpinned overlay.");
@@ -222,11 +239,7 @@ public partial class SpellOverlayManagerWindow
                     for (int i = 0; i < 100 && second.polling; i++) await Task.Delay(20);
                     check(!second.polling, "The hidden overlay completes its active read.");
                     await second.Poll();
-                    nint window = new System.Windows.Interop.WindowInteropHelper(reopened).Handle;
-                    bool covered = false;
-                    for (nint above = window; (above = OverlayFixtureGetWindow(above, 3)) != 0;)
-                        if (above == cover.Handle) { covered = true; break; }
-                    check(reopened.IsVisible && !IsPinned(reopened) && !IsPinned(reopened.LayoutLock!) && covered &&
+                    check(reopened.IsVisible && !IsPinned(reopened) && !IsPinned(reopened.LayoutLock!) && Covered(reopened) &&
                         reopened.ColumnBounds != bounds,
                         "An ordinary window stays above the unpinned overlay even when polling moves the overlay.");
                     check(OverlayTestControls(reopened).OfType<System.Windows.Controls.TextBlock>().Any(t => t.Text == "0:55"),
@@ -237,6 +250,35 @@ public partial class SpellOverlayManagerWindow
                     foreground(settingsWindow);
                     check(reopened.IsVisible && IsPinned(reopened) && IsPinned(reopened.LayoutLock!) && reopened.ColumnBounds == beforeRepin,
                         "Returning repins the same overlay and its lock in place.");
+                    var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+                    var gameSlot = new Rectangle(area.X + 40, area.Y + 40, 320, 200);
+                    using var game = new System.Windows.Forms.Form { ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Bounds = gameSlot };
+                    using var taskbar = new System.Windows.Forms.Form { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, ShowInTaskbar = false, TopMost = true,
+                        StartPosition = System.Windows.Forms.FormStartPosition.Manual, Bounds = new(gameSlot.Left + 20, gameSlot.Bottom - 30, 120, 20) };
+                    game.Show(); taskbar.Show();
+                    nint dock = new System.Windows.Interop.WindowInteropHelper(reopened).Handle, lockWindow = new System.Windows.Interop.WindowInteropHelper(reopened.LayoutLock!).Handle;
+                    nint layoutForeground = game.Handle;
+                    var placements = new GameViewPlacements(false);
+                    try
+                    {
+                        placements.PrepareSources([(game.Handle, Environment.ProcessId)], ["Fixture"], [gameSlot]);
+                        using var stacking = new GameViewStacking(placements, w => w == dock || w == lockWindow, () => [taskbar.Handle], () => layoutForeground);
+                        var layout = new GameViewLayout("Overlay fixture", GameViewKind.Grid, System.Windows.Forms.Screen.FromHandle(game.Handle).DeviceName, true, ["Fixture"])
+                            { AvoidTaskbar = false };
+                        GameViewStacking.Seat[] seats = [new(game.Handle, Environment.ProcessId, game.Handle, gameSlot)];
+                        stacking.Apply(layout, seats, 0);
+                        check(GameViewStacking.IsTopmost(game.Handle) && IsPinned(reopened) && IsPinned(reopened.LayoutLock!),
+                            "A layout covering the taskbar pins its game while the overlay and lock stay pinned.");
+                        layoutForeground = cover.Handle;
+                        GameViewStacking.ActiveWindow = () => cover.Handle;
+                        try { foreground(0); stacking.Apply(layout, seats, 0); }
+                        finally { GameViewStacking.ActiveWindow = Native.GetForegroundWindow; }
+                        check(!GameViewStacking.IsTopmost(game.Handle) && !IsPinned(reopened) && !IsPinned(reopened.LayoutLock!) &&
+                            Covered(reopened) && Covered(reopened.LayoutLock!),
+                            "Releasing a taskbar layout after switching apps leaves the unpinned overlay and lock below the active app.");
+                    }
+                    finally { placements.Restore(); }
+                    foreground(settingsWindow);
                     second.Hide_Click(second, new());
                     foreground(0);
                     foreground(settingsWindow);

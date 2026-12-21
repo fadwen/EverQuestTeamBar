@@ -72,20 +72,28 @@ internal static class AnchorPositions
     internal static GameFrame? ReadFrame(DetectedClient client) =>
         ReadFrame(client, TeamBar.TeamBarApplication.Current?.ActiveGameViewSession);
 
-    internal static GameFrame? ReadFrame(DetectedClient client, TeamBar.GameViewSession? session)
+    internal static GameFrame? ReadFrame(DetectedClient client, TeamBar.GameViewSession? session) =>
+        ReadFrame(client, session, out _);
+
+    internal static GameFrame? ReadFrame(DetectedClient client, TeamBar.GameViewSession? session, out nint surface, bool requireVisibleSlot = false)
     {
-        nint window = (nint)client.Window; GetWindowThreadProcessId(window, out uint owner);
+        nint window = (nint)client.Window;
+        surface = window; GetWindowThreadProcessId(window, out uint owner);
         if (owner != client.ProcessId || !IsWindowVisible(window) || IsIconic(window)) return null;
         Rectangle area;
         Screen screen;
-        if (session is not null && session.TryGetVisibleClientRect(window, out var visible))
+        if (session is not null && session.TryGetVisibleTile(window, out var tile, out var visible, requireVisibleSlot))
         {
+            surface = tile;
             // A live tile can occupy the full monitor, including the usual taskbar area.
             screen = Screen.FromRectangle(visible);
             area = Rectangle.Intersect(visible, screen.Bounds);
         }
         else
         {
+            // An unavailable preview can have a real EQ window parked behind the master.
+            // Never use that window as a substitute for an icon's assigned tile.
+            if (requireVisibleSlot && session?.ManagesSource(window) == true) return null;
             var origin = new Native.Point();
             if (!GetClientRect(window, out var rect) || !ClientToScreen(window, ref origin)) return null;
             screen = Screen.FromHandle(window);

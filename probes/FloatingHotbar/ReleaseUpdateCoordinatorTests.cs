@@ -70,7 +70,7 @@ internal static class ReleaseUpdateCoordinatorTests
         finally { blocked.TrySetResult(); feed.OnDownload = null; }
         feed.DamageDownload = true;
         await session.InstallNow(next);
-        check(launches.Count == 0 && !session.Busy && feed.Downloads == 2,
+        check(launches.Count == 0 && !session.Busy && feed.Downloads == 2 && session.ManualReleasePage is null,
             "Failed verification leaves the app open and permits another attempt.");
         feed.DamageDownload = false;
         var downloadReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -123,6 +123,32 @@ internal static class ReleaseUpdateCoordinatorTests
         feed.Version = "1.0.0-beta.10";
         await session.Check(manual: false, onOpen: true);
         check(prompts.SequenceEqual([first, next, feed.Version]), "A release newer than the skipped version resumes automatic prompting.");
+
+        string current = Path.Combine(data, "github", session.Notice!.InstallerName);
+        File.WriteAllText(current, "invalid");
+        File.SetAttributes(current, FileAttributes.ReadOnly);
+        int priorLaunches = launches.Count, requests = feed.Downloads;
+        try
+        {
+            check(!await session.InstallNow(feed.Version) && !session.Busy && launches.Count == priorLaunches &&
+                feed.Downloads == requests + 1 && !Directory.EnumerateFiles(Path.GetDirectoryName(current)!, "*.partial").Any() &&
+                session.Status.Contains("save the verified installer") && !session.Status.Contains(data) &&
+                session.ManualReleasePage?.AbsoluteUri == $"https://github.com/{GitHubReleaseNotices.Repository}/releases/tag/v{feed.Version}",
+                "Persistent access denial identifies the failed operation and offers only the current GitHub release without launching.");
+        }
+        finally { File.SetAttributes(current, FileAttributes.Normal); }
+        check(await session.InstallNow(feed.Version) && session.ManualReleasePage is null && launches.Count == priorLaunches + 1,
+            "Retry clears the manual recovery link and runs only the verified installer once.");
+        using (File.Open(current, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            check(!await session.InstallNow(feed.Version) && !session.Busy && session.ManualReleasePage is not null &&
+                session.Status.Contains("check the installer cache") && launches.Count == priorLaunches + 1,
+                "A locked current installer cannot launch and shows a recoverable cache error.");
+        }
+        feed.Version = "1.0.0-beta.11";
+        await session.Check(manual: true);
+        check(session.AvailableVersion == feed.Version && session.ManualReleasePage is null,
+            "A new update check never keeps a recovery link to an earlier release.");
     }
 
     private sealed class Feed : HttpMessageHandler

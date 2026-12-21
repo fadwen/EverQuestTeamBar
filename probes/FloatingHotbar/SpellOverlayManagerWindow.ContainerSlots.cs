@@ -68,8 +68,22 @@ public partial class SpellOverlayManagerWindow
         var choices=definitions.Where(b=>!container.BarIds.Contains(b.Id)).OrderBy(b=>b.EditorName)
             .Select(b=>(Bar:b,From:containers.FirstOrDefault(c=>c.BarIds.Contains(b.Id))?.Name)).ToArray();
         var expected=container.BarIds.ToArray();
+        var sources = choices.ToDictionary(c => c.Bar.Id, c => containers.FirstOrDefault(dock => dock.BarIds.Contains(c.Bar.Id))?.Id);
         owner.ShowPicker(OverlayButtonEditor.CreateSpellBarPicker(FloatingThemes.ForApplication(preferences.Load()).Selected,label,choices,
-            id=>InsertFloatingBar(containerId,before,id,expected)));
+            id =>
+            {
+                var source = containers.FirstOrDefault(c => c.BarIds.Contains(id));
+                if (!sources.TryGetValue(id, out var expectedSource) || source?.Id != expectedSource)
+                    throw new InvalidDataException("This column moved. Reopen the picker.");
+                if (source?.BarIds.Length == 1)
+                {
+                    var column = definitions.Single(b => b.Id == id);
+                    if (!ConfirmColumnMove(owner.Picker ?? owner,
+                        new("Move the last column?", column.EditorName, $"Moving it to {container.Name} leaves {source.Name} empty. Use Duplicate column in Action Docks to keep both placements.", "move"))) return;
+                    if (!containers.Contains(source)) throw new InvalidDataException("This column moved. Reopen the picker.");
+                }
+                InsertFloatingBar(containerId, before, id, expected);
+            }));
     }
     private void InsertFloatingBar(string containerId,string? before,string barId,string[] expected)
     {
@@ -84,9 +98,8 @@ public partial class SpellOverlayManagerWindow
         var updated=containers.Select(c=>c.Id==containerId?c with { BarIds=ids.ToArray() }:c with { BarIds=c.BarIds.Where(id=>id!=barId).ToArray() }).ToArray();
         var library=SpellContainers.Normalize(DraftLibrary() with { Containers=updated });
         // Publish one validated save before changing the visible layout.
-        savedBytes=SpellOverlayStore.Save(path,library,savedBytes);savedLibrary=library;dirty=false;RestoreSavedDraft();
+        PersistLibrary(library, savedBytes, includesDraft: true); RestoreSavedDraft();
         emptyContainerBounds.Remove(containerId);
         if(!review) ReconcileSaved();
-        Status("Column added to container");
     }
 }

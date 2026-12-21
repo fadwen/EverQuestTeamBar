@@ -29,7 +29,7 @@ internal static class GroupEditorTests
         Check(original.SequenceEqual(File.ReadAllBytes(sourceProfile)) && buttons.All(b => b.Bytes.SequenceEqual(File.ReadAllBytes(b.Path))), "Source team and saved buttons remain byte-for-byte unchanged.");
         CollectorFormat.WriteNew(output, new { passed = true, tests = checks, gameInputSent = false, processMemoryRead = false });
     }
-    internal static void Screenshot(W.FrameworkElement element, string file)
+    internal static void Screenshot(W.FrameworkElement element, string file, bool clipToBounds = false)
     {
         element.UpdateLayout();
         var image = new M.Imaging.RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth), (int)Math.Ceiling(element.ActualHeight), 96, 96, M.PixelFormats.Pbgra32);
@@ -38,7 +38,10 @@ internal static class GroupEditorTests
         {
             var bounds = new W.Rect(0, 0, element.ActualWidth, element.ActualHeight);
             draw.DrawRectangle((M.Brush)element.FindResource("Surface"), null, bounds);
-            draw.DrawRectangle(new M.VisualBrush(element) { Stretch = M.Stretch.Fill }, null, bounds);
+            var view = new M.VisualBrush(element) { Stretch = M.Stretch.Fill };
+            // Scrollable editors can have offscreen descendants beyond their layout slot.
+            if (clipToBounds) { view.ViewboxUnits = M.BrushMappingMode.Absolute; view.Viewbox = bounds; }
+            draw.DrawRectangle(view, null, bounds);
         }
         image.Render(visual); var encoder = new M.Imaging.PngBitmapEncoder(); encoder.Frames.Add(M.Imaging.BitmapFrame.Create(image));
         using var stream = File.Create(file); encoder.Save(stream);

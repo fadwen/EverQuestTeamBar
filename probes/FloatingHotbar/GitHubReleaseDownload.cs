@@ -4,10 +4,11 @@ using System.Text;
 
 namespace TeamBar;
 
+internal sealed class UpdateCacheAccessException(string operation, Exception cause)
+    : IOException($"Windows could not {operation} because access was denied or the file is in use.", cause);
+
 internal sealed partial class GitHubReleaseNotices
 {
-    private const string CachedInstallerName = "TeamBar-Setup.exe";
-
     internal async Task<string> Stage(GitHubReleaseNotice notice, string cacheDirectory, CancellationToken cancellationToken = default)
     {
         ValidateInstaller(notice);
@@ -15,10 +16,15 @@ internal sealed partial class GitHubReleaseNotices
         deadline.CancelAfter(TimeSpan.FromMinutes(10));
         var token = deadline.Token;
         string directory = Path.Combine(Path.GetFullPath(cacheDirectory), "github");
-        string destination = Path.Combine(directory, CachedInstallerName);
-        RequireOrdinaryPath(destination);
-        Directory.CreateDirectory(directory);
-        if (File.Exists(destination) && await Task.Run(() => CacheMatches(destination, notice), token).ConfigureAwait(false))
+        // Setup from an earlier release can still be open or locked by Windows.
+        string destination = Path.Combine(directory, notice.InstallerName);
+        bool cached = await Task.Run(() => CacheAccess("check the installer cache", () =>
+        {
+            RequireOrdinaryPath(destination);
+            Directory.CreateDirectory(directory);
+            return File.Exists(destination) && CacheMatches(destination, notice);
+        }, token), token).ConfigureAwait(false);
+        if (cached)
             return destination;
 
         string partial = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".partial");
@@ -26,26 +32,88 @@ internal sealed partial class GitHubReleaseNotices
         try
         {
             using var response = await DownloadResponse(notice.DownloadUri, token).ConfigureAwait(false);
-            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            await using (var output = await CacheAccess("create the temporary download", () =>
+            {
+                RequireOrdinaryPath(partial);
+                return new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+            }, token).ConfigureAwait(false))
             {
                 created = true;
-                await ReleaseInstallerFile.WriteVerified(response.Content, output, notice.Bytes, notice.Sha256, token).ConfigureAwait(false);
+                try { await ReleaseInstallerFile.WriteVerified(response.Content, output, notice.Bytes, notice.Sha256, token).ConfigureAwait(false); }
+                catch (Exception error) when (AccessBlocked(error)) { throw new UpdateCacheAccessException("write the temporary download", error); }
             }
-            MarkInternetDownload(partial);
-            token.ThrowIfCancellationRequested();
-            RequireOrdinaryPath(destination);
-            // One verified installer per user. A failed transfer leaves the last complete file intact.
-            File.Move(partial, destination, overwrite: true);
+            await CacheAccess("mark the download with its Windows security zone", () =>
+            {
+                RequireOrdinaryPath(partial);
+                MarkInternetDownload(partial);
+                return true;
+            }, token).ConfigureAwait(false);
+            await CacheAccess("save the verified installer", () =>
+            {
+                RequireOrdinaryPath(partial);
+                RequireOrdinaryPath(destination);
+                File.Move(partial, destination, overwrite: true);
+                return true;
+            }, token).ConfigureAwait(false);
             created = false;
+            RemoveOldInstallers(directory, notice);
             return destination;
         }
-        finally { if (created) File.Delete(partial); }
+        finally { if (created) TryRemove(partial); }
     }
+
+    // Retry only the local file operation. Never repeat the HTTP request or launch Setup twice.
+    private static async Task<T> CacheAccess<T>(string operation, Func<T> access, CancellationToken token)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            try { return access(); }
+            catch (Exception error) when (AccessBlocked(error))
+            {
+                if (attempt == 3) throw new UpdateCacheAccessException(operation, error);
+                await Task.Delay(150 << attempt, token).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static bool AccessBlocked(Exception error) => error is UnauthorizedAccessException ||
+        error is IOException { HResult: unchecked((int)0x80070020) or unchecked((int)0x80070021) }; // Sharing or lock violation.
+
+    private static void TryRemove(string path)
+    {
+        // A locked file must never hide the original failure or prevent a later update.
+        try { RequireOrdinaryPath(path); File.Delete(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static void RemoveOldInstallers(string directory, GitHubReleaseNotice notice)
+    {
+        TryRemove(Path.Combine(directory, "TeamBar-Setup.exe")); // Shared filename through beta 41.
+        const string prefix = "TeamBar-", suffix = "-win-x64-Setup.exe";
+        var current = ReleaseUpdateVersion.Parse(notice.Version);
+        try
+        {
+            foreach (string path in Directory.EnumerateFiles(directory, prefix + "*" + suffix))
+            {
+                string name = Path.GetFileName(path);
+                if (!name.StartsWith(prefix, StringComparison.Ordinal) || !name.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                string version = name[prefix.Length..^suffix.Length];
+                if (version.Length > 80 || !NumberedBeta.IsMatch(version)) continue;
+                try { if (ReleaseUpdateVersion.Parse(version).CompareTo(current) < 0) TryRemove(path); }
+                catch (InvalidDataException) { }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    internal Task<FileStream> OpenForLaunch(string path, GitHubReleaseNotice notice, CancellationToken token) =>
+        Task.Run(() => CacheAccess("verify the saved installer", () => OpenVerifiedInstaller(path, notice), token), token);
 
     internal FileStream OpenVerifiedInstaller(string path, GitHubReleaseNotice notice)
     {
         ValidateInstaller(notice);
-        if (!Path.IsPathFullyQualified(path) || Path.GetFileName(path) != CachedInstallerName)
+        if (!Path.IsPathFullyQualified(path) || Path.GetFileName(path) != notice.InstallerName)
             throw new InvalidDataException("Unexpected staged installer path.");
         RequireOrdinaryPath(path);
         var locked = ReleaseInstallerFile.OpenVerified(path, notice.Bytes, notice.Sha256);

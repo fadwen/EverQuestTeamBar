@@ -8,10 +8,20 @@ public partial class SpellOverlayManagerWindow
     private TargetCapture? pickerCapture;
     private (string Id, string Character, string? Class)? pickerOwner;
     private bool changingSource;
+    // Keep an explicit tracking choice while the user switches sources. The
+    // standalone catalog otherwise starts keyless and live abilities use Auto.
+    private bool? displayOnlyChoice;
+    private void DisplayOnly_Click(object sender, W.RoutedEventArgs e) => displayOnlyChoice = NewDisplayOnly.IsChecked;
+    private void ResetTrackingChoice()
+    {
+        displayOnlyChoice = null;
+        NewDisplayOnly.IsChecked = SpellSourceChoice.SelectedIndex < 2;
+    }
     private void ResetPickerForBar()
     {
-        var owner = selected is null ? ((string, string, string?)?)null : (selected.Id, selected.Character, selected.PersonaClass);
+        var owner = selected is null ? ((string, string, string?)?)null : (selected.Id, selected.Character, selected.PersonaLabel);
         if (owner == pickerOwner) return;
+        ResetTrackingChoice();
         pickerOwner = owner; pickerCapture = null; editorAbilities = new([]); lookupGeneration++;
         if (initialized && SpellSourceChoice.SelectedIndex != 0) RefreshSearchResults();
     }
@@ -20,6 +30,7 @@ public partial class SpellOverlayManagerWindow
     private async void Source_Changed(object sender, C.SelectionChangedEventArgs e)
     {
         if (!initialized || changingSource) return;
+        NewDisplayOnly.IsChecked = displayOnlyChoice ?? SpellSourceChoice.SelectedIndex < 2;
         if (SpellSourceChoice.SelectedIndex is 2 or 3) AddTargetChoice.SelectedIndex = 2;
         else if (AddTargetChoice.SelectedIndex == 2) AddTargetChoice.SelectedIndex = 0;
         resultsFromTarget = SpellSourceChoice.SelectedIndex == 1; lookupGeneration++; pickerCapture = null;
@@ -29,6 +40,7 @@ public partial class SpellOverlayManagerWindow
     }
     private async void CurrentTarget_Click(object sender, W.RoutedEventArgs e)
     {
+        NewDisplayOnly.IsChecked = displayOnlyChoice ?? true;
         changingSource = true; SpellSourceChoice.SelectedIndex = 1; changingSource = false;
         resultsFromTarget = true;
         if (!review) await ReadTargetForPicker(); else RefreshSearchResults();
@@ -58,6 +70,7 @@ public partial class SpellOverlayManagerWindow
             || capture.Target is not { RawType: 0 or 1 } || !MyTargetSpells.Matches(capture))
             throw new InvalidDataException("Waiting for a verified NPC or player target spell list.");
         pickerCapture = capture;
+        NewDisplayOnly.IsChecked = displayOnlyChoice ?? true;
         changingSource = true; SpellSourceChoice.SelectedIndex = 1; changingSource = false;
         resultsFromTarget = true;
         AddTargetChoice.SelectedIndex = capture.Target.RawType == 0 ? 1 : 0;

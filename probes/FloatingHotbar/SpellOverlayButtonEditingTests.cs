@@ -117,6 +117,138 @@ internal static class SpellOverlayButtonEditingTests
         check(StandaloneButtons.Load(profile).Length == 21 && Read(next).Value.Id != created,
             "Creating a button beyond twenty saves a separate definition without an account.");
         TestColumnPlacements(check, profile, Path.Combine(root, "columns.json"), added, [legacy.Id, next, "legacy-action"]);
+        Change(first.Id, new(OverlayButtonAction.Link, SpellDockSide.Inline, Source: added));
+        Change(other.Id, new(OverlayButtonAction.Link, SpellDockSide.Inline, Source: added));
+        var inlineId = library.Overlays[0].DockGroups!.Single(g => g.Side == SpellDockSide.Inline).Id;
+        var update = new OverlayButtonChange(OverlayButtonAction.EditSynced, SpellDockSide.Inline, inlineId,
+            added, added.Value with { Label = "Rescue", RepeatInterval = new(2000, 3500),
+                TrackedEffect = new(111, "Rescue effect") }, View: OverlayButtonView.SpellList);
+        using (var held = new FileStream(overlayPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            bool denied = false;
+            try { Change(first.Id, update); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { denied = true; }
+            check(denied && Read(created).Bytes.SequenceEqual(added.Bytes) && File.ReadAllBytes(overlayPath).SequenceEqual(bytes!),
+                "A failed placement update rolls back the shared action revision.");
+        }
+        Change(first.Id, update);
+        var resized = SpellOverlayStore.Load(overlayPath).Library;
+        var saved = Read(created).Value;
+        check(saved.Label == "Rescue" && saved.TrackedEffect?.SpellId == 111 && saved.RepeatInterval == new RepeatInterval(2000, 3500) &&
+            saved.View == added.Value.View && ActionDocks.Items(resized.Overlays[0]).Single().View(saved) == OverlayButtonView.SpellList &&
+            ActionDocks.Items(resized.Overlays[1]).Single().View(saved) == added.Value.View,
+            "After reopening, linked sequence edits are shared and size changes stay on the edited placement.");
+        string sharedPath = Path.Combine(root, "empty-dock.json");
+        var side = new SpellDockGroup("side", "Support", SpellDockSide.Left, [created]);
+        var emptyDock = new SpellBarContainer("empty", "Empty", []) { DockGroups = [side] };
+        var noColumns = new SpellOverlayLibrary(3, []) { Containers = [emptyDock] };
+        var sharedBytes = SpellOverlayStore.Save(sharedPath, noColumns, null);
+        var changed = SpellOverlayButtonEditing.Save(profile, sharedPath, noColumns, sharedBytes, emptyDock.Id,
+            new(OverlayButtonAction.EditSynced, side.Side, side.Id, Read(created), saved with { Label = "Updated" }, SharedDock: true));
+        check(Read(created).Value.Label == "Updated" && changed.Bytes!.SequenceEqual(sharedBytes),
+            "A shared button belongs to its dock without depending on a first character column.");
+        var removed = SpellOverlayButtonEditing.Save(profile, sharedPath, noColumns, sharedBytes, emptyDock.Id,
+            new(OverlayButtonAction.Remove, side.Side, side.Id, Read(created), SharedDock: true));
+        check(removed.Library.Containers!.Single().DockGroups!.Single().ButtonIds.Length == 0 &&
+            Read(created).Value.Label == "Updated", "Removing a shared placement keeps the action available to other docks.");
+        TestIndependentButtons(check, profile, Path.Combine(root, "independent.json"), original);
+    }
+
+    private static void TestIndependentButtons(Action<bool, string> check, string profile, string path, StandaloneButton original)
+    {
+        var sequence = original with
+        {
+            Id = "sequence", Label = "Ward", Icon = "swords", View = OverlayButtonView.SpellList,
+            Rules = [new(new(CharacterId: "cedar"), "Alt+1") { PauseAfterMilliseconds = 3000 },
+                new(new(CharacterId: "cedar"), "Alt+2"), new(new(PersonaId: "cedar-brd"), "Alt+3")],
+            TargetRequirement = TargetRequirement.Beneficial, StopOnTargetChange = true,
+            RepeatInterval = new(1200, 2500), TrackedEffect = new(112, "Ward")
+        };
+        StandaloneButtons.Save(StandaloneButtons.PathFor(profile, sequence.Id), sequence, null);
+        SavedButton Read(string id) => StandaloneButtons.Load(profile).Single(b => b.Value.Id == id);
+        var source = Read(sequence.Id);
+        var slot = new ButtonPlacement(sequence.Id, 1, 2) { View = OverlayButtonView.IconOnly };
+        var group = new SpellDockGroup("keys", "Keys", SpellDockSide.Inline, [sequence.Id], Columns: 2,
+            Placements: [slot]) { ColumnNames = ["Empty", "Main"] };
+        var shared = new SpellDockGroup("shared", "Team", SpellDockSide.Right, [], Columns: 2)
+            { ColumnNames = ["Other", "Support"] };
+        var spell = new SpellWatch(114, "Shield") { ActionId = "shield" };
+        var bar = new SpellOverlayDefinition("support", "Support", "Cedar", [spell], PersonaClass: "Bard", DockGroups: [group])
+            { ActionOrder = [ActionDocks.ButtonKey(group.Id, sequence.Id), "a:shield"] };
+        var dock = new SpellBarContainer("party", "Party", [bar.Id]) { DockGroups = [shared] };
+        var library = new SpellOverlayLibrary(3, [bar]) { Containers = [dock], ActionButtons = [spell] };
+        byte[]? bytes = SpellOverlayStore.Save(path, library, null);
+        string Apply(OverlayButtonChange change)
+        {
+            var result = SpellOverlayButtonEditing.Save(profile, path, library, bytes, change.SharedDock ? dock.Id : bar.Id, change);
+            (library, bytes) = SpellOverlayStore.Load(path);
+            return result.ButtonId;
+        }
+        SpellDockGroup Outer() => library.Containers!.Single().DockGroups!.Single(g => g.Id == shared.Id);
+        var link = new OverlayButtonChange(OverlayButtonAction.Link, shared.Side, shared.Id, source, Column: 1, Row: 0, SharedDock: true);
+        Apply(link);
+        check(Outer().Layout.Single() == new ButtonPlacement(sequence.Id, 1, 0) && Outer().Columns == 2,
+            "A shared link can fill a named empty column without compacting it first.");
+        var copy = link with { Action = OverlayButtonAction.Copy, Row = 1 };
+        string copyId = Apply(copy);
+        var copied = Read(copyId);
+        check(copyId != sequence.Id && Outer().Layout.Last() == new ButtonPlacement(copyId, 1, 1) &&
+            JsonSerializer.Serialize(copied.Value, Program.Json) ==
+            JsonSerializer.Serialize(source.Value with { Id = copyId, Floating = false }, Program.Json),
+            "Copying an already placed sequence gives it a unique ID and retains its defaults, override, pauses, guards, repeat, tracking and icon.");
+        var detach = new OverlayButtonChange(OverlayButtonAction.Detach, group.Side, group.Id, source, PlacementId: sequence.Id);
+        int count = StandaloneButtons.Load(profile).Length;
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            bool denied = false;
+            try { Apply(detach); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { denied = true; }
+            check(denied && Read(sequence.Id).Bytes.SequenceEqual(source.Bytes) &&
+                StandaloneButtons.Load(profile).Length == count && File.ReadAllBytes(path).SequenceEqual(bytes!),
+                "When detaching cannot write the layout, the source and placement stay intact and the new definition is rolled back.");
+        }
+        string independent = Apply(detach with { Draft = source.Value with { Label = "New ward" } });
+        var updated = library.Overlays.Single();
+        var keys = updated.DockGroups!.Single();
+        check(independent != sequence.Id && independent != copyId &&
+            keys.Layout.Single() == (slot with { ButtonId = independent }) && keys.ColumnNames!.SequenceEqual(group.ColumnNames!) &&
+            updated.ActionOrder!.SequenceEqual([ActionDocks.ButtonKey(group.Id, independent), "a:shield"]) &&
+            ActionDocks.Items(updated).First().Placement?.ButtonId == independent &&
+            Outer().ButtonIds.SequenceEqual([sequence.Id, copyId]) &&
+            Read(independent).Value is { Label: "New ward", Floating: false } && Read(sequence.Id).Bytes.SequenceEqual(source.Bytes),
+            "Make independent here saves any draft edits only to the new identity, in the same sparse slot and mixed order, preserving its local view.");
+        string newId = Apply(new(OverlayButtonAction.Create, SpellDockSide.Bottom, Draft: original with
+            { Label = "Follow me", GroupAction = GroupCommand.Follow.Trigger, Rules = [] }, SharedDock: true));
+        var bottom = library.Containers!.Single().DockGroups!.Single(g => g.Side == SpellDockSide.Bottom);
+        var replacement = Apply(new(OverlayButtonAction.Detach, bottom.Side, bottom.Id, Read(newId), SharedDock: true));
+        check(newId != replacement && Read(replacement).Value.Preset == GroupCommand.Follow && Read(newId).Value.Preset == GroupCommand.Follow &&
+            library.Containers!.Single().DockGroups!.Single(g => g.Id == bottom.Id).ButtonIds.Single() == replacement,
+            "A new shared group can create and detach a Follow button without converting the preset into a sequence.");
+        string assistId = Apply(new(OverlayButtonAction.Create, SpellDockSide.Top, Draft: original with
+            { Label = "Assist me", GroupAction = GroupCommand.Assist.Trigger, Rules = [] }, SharedDock: true));
+        var top = library.Containers!.Single().DockGroups!.Single(g => g.Side == SpellDockSide.Top);
+        var assist = Read(assistId);
+        var update = assist.Value with { RepeatAssistCharacters = ["Cedar"], RepeatInterval = new(1000, 3500) };
+        Apply(new(OverlayButtonAction.EditSynced, top.Side, top.Id, assist, update, SharedDock: true));
+        var updatedAssist = Read(assistId);
+        var assistCopy = Apply(new(OverlayButtonAction.Copy, top.Side, top.Id, updatedAssist, SharedDock: true));
+        var detached = Apply(new(OverlayButtonAction.Detach, top.Side, top.Id, updatedAssist,
+            update with { RepeatAssistCharacters = [] }, SharedDock: true));
+        check(updatedAssist.Value.RepeatAssistCharacters is ["Cedar"] && updatedAssist.Value.RepeatInterval == update.RepeatInterval &&
+            Read(assistCopy).Value.RepeatAssistCharacters is ["Cedar"] && Read(detached).Value.RepeatAssistCharacters is [] &&
+            Read(assistId).Value.RepeatAssistCharacters is ["Cedar"],
+            "A synced Assist edit, independent copy and detach preserve each saved repeat roster.");
+        var newer = source.Value with { Label = "Changed elsewhere" };
+        StandaloneButtons.Save(source.Path, newer, source.Bytes);
+        count = StandaloneButtons.Load(profile).Length;
+        foreach (var stale in new[] { copy with { Row = 2 }, link with { Action = OverlayButtonAction.Detach, Row = null } })
+        {
+            bool denied = false;
+            try { Apply(stale); }
+            catch (IOException) { denied = true; }
+            check(denied && Read(sequence.Id).Value.Label == newer.Label && StandaloneButtons.Load(profile).Length == count &&
+                bytes!.SequenceEqual(File.ReadAllBytes(path)), $"{stale.Action} rejects a stale source before allocating a replacement definition.");
+        }
     }
 
     private static void TestColumnPlacements(Action<bool, string> check, string profile, string path, SavedButton source, string[] legacyIds)

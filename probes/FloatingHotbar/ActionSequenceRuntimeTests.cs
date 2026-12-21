@@ -24,6 +24,7 @@ internal static class ActionSequenceRuntimeTests
         Check(plan.TakeReady(5010).Single().ProcessId == 2, "Stopping one recipient preserves another recipient's sequence.");
         plan.Clear(); Check(plan.Count == 0 && plan.TakeReady(long.MaxValue).Length == 0, "Cancellation discards every future action permanently.");
 
+        TeamBar.InputConnectionProblemsTests.Run(Check);
         var now = DateTimeOffset.UtcNow;
         var client = new DetectedClient(1, 100, 1, 0, new("Fixture", 10, 130));
         var npc = new ObservedTarget(25, "Target", 130, 1, "NPC") { IsPlayerPet = false };
@@ -72,6 +73,15 @@ internal static class ActionSequenceRuntimeTests
             "Target-change diagnostics remain distinct from unavailable or mismatched target types.");
         Check(Failure(capture) == ActionTargetFailure.None && Failure(player, friendly) == ActionTargetFailure.None,
             "Successful target checks produce no stop reason.");
+        var waiting = harmful with { StopOnTargetChange = false };
+        ActionTargetFailure[] waits = [ActionTargetFailure.NoTarget, ActionTargetFailure.TargetNotLiving, ActionTargetFailure.InvalidTarget,
+            ActionTargetFailure.PetOwnershipUnknown, ActionTargetFailure.TargetTypeMismatch, ActionTargetFailure.ReadFailed, ActionTargetFailure.SnapshotFuture, ActionTargetFailure.SnapshotStale];
+        Check(Enum.GetValues<ActionTargetFailure>().All(f => ActionSequenceTargetGuard.CanWait(waiting, f, 1) == waits.Contains(f)
+            && !ActionSequenceTargetGuard.CanWait(harmful, f, 1)), "Only a missing or unsuitable target or an unusable reading can be waited out, and never with stop-on-change.");
+        Check(waits.All(f => ActionSequenceTargetGuard.CanWait(waiting, f, 10) && ActionSequenceTargetGuard.CanWait(waiting, f, 11) != ActionSequenceTargetGuard.Unreadable(f)),
+            "A reader that stays broken still stops the repeat, but a missing target never does.");
+        TeamBar.KeySharingTests.Run(Check);
+        TeamBar.PassThroughSettingsTests.Run(Check);
         ActionTargetReaderTests.Run(Check);
         Task.Run(() => GroupCommandTests.Run(Check)).GetAwaiter().GetResult();
         CollectorFormat.WriteNew(output, new { passed = true, checks, gameInput = false, processMemoryRead = false });

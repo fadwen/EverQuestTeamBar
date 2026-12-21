@@ -11,6 +11,8 @@ internal sealed partial class FloatingWorkspace
     }
     private void CancelPendingInput(string source, string? reasonCode = null)
     {
+        inputRevision++;
+        StopAssistRepeat(reasonCode ?? "cancelled");
         if (repeatingActionKey is not null)
         {
             lastRepeatCancellationStatus = "Repeat stopped · " + source;
@@ -33,6 +35,8 @@ internal sealed partial class FloatingWorkspace
     }
     private void ReceiveCancelled()
     {
+        inputRevision++;
+        StopAssistRepeat("cancelled");
         repeatingActionKey = null;
         repeatSourceWindow = 0; repeatSourceValid = null;
         ClearSequences();

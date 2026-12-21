@@ -12,6 +12,9 @@ public partial class SpellOverlayManagerWindow
         public void SaveSpellOverlaysLoaded(bool value) => inner.SaveSpellOverlaysLoaded(value);
         public void SaveRestoreAfterFollow(bool value) => inner.SaveRestoreAfterFollow(value);
         public void SaveUnpinOverlaysWhenInactive(bool value) => inner.SaveUnpinOverlaysWhenInactive(value);
+        public void SaveSharing(KeySharing sharing) => inner.SaveSharing(sharing);
+        public void SavePassThroughLink(bool linked) => inner.SavePassThroughLink(linked);
+        public void SaveMouseSharing(MouseSharing sharing) => inner.SaveMouseSharing(sharing);
         public ShortcutBinding[] UpdateKeyboardBindings(Func<ShortcutBinding[], ShortcutBinding[]> update) => inner.UpdateKeyboardBindings(update);
         public void SaveScreenDetection(bool value) => inner.SaveScreenDetection(value);
         public void SaveSpellBarData(bool value) => inner.SaveSpellBarData(value);
@@ -31,13 +34,22 @@ public partial class SpellOverlayManagerWindow
         manager.CaptureTarget = (_, _) => throw new InvalidOperationException("Save fixture must not read a game.");
         try
         {
+            manager.SelectPreviewColumn(bar.Id);
             manager.Replace(manager.selected! with { Name = "Persisted rename" });
+            check(manager.SaveFeedback.Text == "Saving…" && manager.SaveFeedback.Visibility == System.Windows.Visibility.Visible
+                && !manager.savedLabelTimer.IsEnabled && manager.autoSaveTimer.IsEnabled,
+                "Editing shows short saving feedback during the existing autosave delay.");
             preferences.FailReads = true;
             check(manager.FlushAutoSave() && !manager.dirty && manager.savedRefreshPending,
                 "A post-save refresh failure preserves the successful save and a pending runtime refresh.");
             check(SpellOverlayStore.Load(path).Library.Overlays.Single().Name == "Persisted rename"
+                && manager.SaveFeedback.Text == "Saved" && manager.savedLabelTimer.IsEnabled
                 && manager.StatusLabel.Text.StartsWith("Changes saved.", StringComparison.Ordinal),
                 "A committed rename is reported as saved even when display preferences cannot be read.");
+            var warning = manager.StatusLabel.Text;
+            manager.Status("Waiting for a character");
+            manager.Status("");
+            check(manager.StatusLabel.Text == warning, "Discovery and selection messages leave a pending refresh warning intact.");
             byte[] bytes = File.ReadAllBytes(path);
             var timestamp = new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
             File.SetLastWriteTimeUtc(path, timestamp);
@@ -45,18 +57,44 @@ public partial class SpellOverlayManagerWindow
                 "A clean saved draft still retries a failed runtime refresh with a scheduled backoff.");
             preferences.FailReads = false;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            while (manager.savedRefreshPending) await Task.Delay(20, timeout.Token);
+            while (manager.savedRefreshPending || manager.savedLabelTimer.IsEnabled) await Task.Delay(20, timeout.Token);
             check(!manager.autoSaveTimer.IsEnabled && !manager.dirty && manager.StatusLabel.Visibility == System.Windows.Visibility.Collapsed
+                && manager.SaveFeedback.Visibility == System.Windows.Visibility.Collapsed
                 && File.ReadAllBytes(path).SequenceEqual(bytes) && File.GetLastWriteTimeUtc(path) == timestamp,
-                "Automatic refresh recovery clears pending state without rewriting the saved library.");
+                "The saved label expires and automatic refresh recovery clears pending state without rewriting the saved library.");
 
             manager.Replace(manager.selected! with { Name = "Conflicting draft" });
             var external = SpellOverlayStore.Load(path);
             SpellOverlayStore.Save(path, external.Library with { Overlays = [external.Library.Overlays[0] with { Name = "External rename" }] }, external.Bytes);
             check(!manager.FlushAutoSave() && manager.dirty && manager.StatusLabel.Text.StartsWith("Changes not saved", StringComparison.Ordinal)
+                && manager.StatusLabel.Text.Contains("Reopen") && manager.SaveFeedback.Text == "Unsaved"
                 && SpellOverlayStore.Load(path).Library.Overlays.Single().Name == "External rename",
                 "A real persistence conflict remains unsaved and preserves the external file.");
-            manager.dirty = false;
+            var conflict = manager.StatusLabel.Text;
+            manager.OpenContainerSettings(manager.containers.Single());
+            manager.SelectPreviewColumn(bar.Id);
+            manager.Status("Reading unavailable", true);
+            manager.Dirty();
+            check(manager.StatusLabel.Text == conflict && manager.SaveFeedback.Text == "Unsaved"
+                && !manager.savedLabelTimer.IsEnabled && manager.dirty,
+                "Selection, other messages and another scheduled save cannot dismiss a failed draft.");
+            File.WriteAllBytes(path, bytes); // Simulate the other editor restoring the original revision.
+            manager.PersistLibrary(manager.savedLibrary, manager.savedBytes);
+            check(manager.dirty && manager.SaveFeedback.Text == "Unsaved" && manager.StatusLabel.Text == conflict,
+                "A separate layout save cannot report that the pending editor draft was saved.");
+            check(manager.FlushAutoSave() && !manager.dirty && manager.SaveFeedback.Text == "Saved"
+                && manager.StatusLabel.Visibility == System.Windows.Visibility.Collapsed
+                && SpellOverlayStore.Load(path).Library.Overlays.Single().Name == "Conflicting draft",
+                "Only a successful draft write clears the conflict and starts a fresh saved confirmation.");
+            var currentDock = manager.containers.Single().Id;
+            manager.selectedContainerId = currentDock;
+            manager.ShowContainerEditor();
+            manager.AddDockGroup();
+            check(manager.FlushAutoSave(), "The new shared group saves before reopening.");
+            manager.OpenSharedGroups(currentDock);
+            manager.RestoreSavedDraft();
+            check(manager.SelectedContainer?.Id == currentDock && manager.selected is null && manager.sharedGroupsSelected,
+                "Adopting a saved library leaves the selected dock and shared controls open.");
         }
         finally { preferences.FailReads = false; manager.exiting = true; manager.Close(); }
     }

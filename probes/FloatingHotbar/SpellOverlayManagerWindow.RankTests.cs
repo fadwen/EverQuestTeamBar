@@ -37,9 +37,9 @@ public partial class SpellOverlayManagerWindow
             definitions.Add(fixture); OverlayList.SelectedItem = fixture; SetCatalog(names); dirty = false;
             foreach (int id in new[] { 910001, 910003, 910002 })
             {
-                WatchList.SelectedIndex = -1; Add(id);
+                SelectRule(-1); Add(id);
                 check(ReferenceEquals(selected, fixture) && selected!.Spells.Length == 1 && !dirty
-                    && WatchList.SelectedIndex == 0 && StatusLabel.Text.Contains("already listed"),
+                    && CurrentRuleIndex == 0 && StatusLabel.Text.Contains("already listed"),
                     "adding a watched rank selects its existing rule without changing saved settings: " + id);
             }
             check(TriggeredHint.Text.Contains("Any rank counts"), "ordinary spell help explains automatic rank matching");
@@ -53,7 +53,7 @@ public partial class SpellOverlayManagerWindow
             Replace(legacy); LoadEditor();
             SetCatalog(names with { Sha256 = "reloaded-rank-fixture" });
             OverlayName.Text = "Renamed legacy overlay";
-            check(selected!.Spells.SequenceEqual(legacy.Spells) && WatchList.Items.Count == 3,
+            check(selected!.Spells.SequenceEqual(legacy.Spells) && watchChoices.Count == 3,
                 "loading, refreshing the catalog and renaming preserve existing saved rank duplicates and their settings");
 
             Replace(fixture); LoadEditor();

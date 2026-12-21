@@ -91,19 +91,56 @@ internal sealed partial class SpellOverlayWindow
         AbilityAction Map(AbilityAction source, string[] character, params string[] keys) =>
             new AbilityKeys(new(character, ["[KeyMaps]", .. keys])).Bind(source);
         var auto = Map(gem, []);
-        check(auto.Key == "Alt+5" && Map(gem with { Gem = 12 }, []).Key is null &&
+        check(auto.Key == "Alt+5" && Map(gem with { Gem = 15 }, []).Key is null &&
             Map(gem, ["[KeyMaps]", "KEYMAPPING_CAST5_1=0"], "KEYMAPPING_CAST5_1=30").Key is null &&
             Map(gem, [], "KEYMAPPING_HOT1_2_1=268435462").Key is null &&
             Map(gem, ["[KeyMaps]", "KEYMAPPING_CAST5_1=30"], "KEYMAPPING_CAST5_1=31").Key == "A" &&
             Map(gem, [], "KEYMAPPING_CAST5_1=0","KEYMAPPING_CAST5_2=31").Key == "S",
             "Saved persona, alternate, unbound, inferred and conflicting gem shortcuts resolve safely.");
+        string[] defaults = ["1","2","3","4","5","6","7","8","9","0","-","=","[","]"];
+        for (int i = 0; i < defaults.Length; i++)
+            check(Map(gem with { Gem = i + 1 }, []).Key == "Alt+" + defaults[i],
+                $"Unsaved default for gem {i + 1} resolves, including punctuation keys.");
+        var lastGem = gem with { Gem = 14 };
+        check(Map(lastGem, [], "KEYMAPPING_CAST14_1=268435483").Key == "Alt+]" &&
+            Map(lastGem, [], "KEYMAPPING_CAST14_1=0", "KEYMAPPING_CAST14_2=268435483").Key == "Alt+]" &&
+            Map(lastGem, ["[KeyMaps]", "KEYMAPPING_CAST14_1=30"], "KEYMAPPING_CAST14_1=268435483").Key == "A" &&
+            Map(lastGem, [], "KEYMAPPING_CAST14_1=0").Key is null &&
+            Map(lastGem, [], "KEYMAPPING_HOT1_1_1=268435483").Key is null &&
+            Map(lastGem, [], "KEYMAPPING_CAST14_1=268435483", "KEYMAPPING_HOT1_1_1=268435483").Key is null,
+            "Alt+] supports primary and alternate saves while respecting persona overrides, unbinding and conflicts.");
         string[] slots = ["[HotButtons3]","Page1Button8=E606,@-1,0,0,,"];
         const string binding = "KEYMAPPING_HOT3_8_1=30";
+        check(Map(ability, slots, "KEYMAPPING_HOT3_8_1=268435483").Key is null &&
+            Map(ability, slots, "KEYMAPPING_HOT3_8_1=268435483", "KEYMAPPING_CAST14_1=0").Key == "Alt+]",
+            "AA bindings cannot silently shadow the implicit Alt+] gem shortcut; explicitly clearing it allows reuse.");
         var aa = Map(ability, slots,binding);
         check(aa.Key == "A" && Map(ability, [.. slots,"Page2Button8=E122,@-1,0,0,,"],binding).Key is null &&
             Map(ability, slots,binding,"KEYMAPPING_HOT4_8_1=30").Key is null &&
             Map(ability, ["[HotButtons3]","Page1Button8=E606,@-1,0,0,Social,"],binding).Key is null,
             "Direct AA keys require a unique binding and exclude socials and ambiguous pages.");
+        static AbilityKeys OnPage(string[] placements, byte before, byte after)
+        {
+            byte[] first = new byte[11], second = new byte[11];
+            first[2] = before;
+            second[2] = after;
+            return new(new GroupHotbutton.SavedBindings(placements, ["[KeyMaps]", binding])
+                { Pages = HotbarPages.FromReadings(first, second) });
+        }
+        string[] shared = [.. slots, "Page2Button8=E122,@-1,0,0,,"];
+        var firstPage = OnPage(shared, 0, 0);
+        var secondPage = OnPage(shared, 1, 1);
+        var otherAA = ability with { Id = 2 };
+        check(firstPage.Bind(ability) == aa && firstPage.Bind(otherAA).Key is null &&
+            secondPage.Bind(aa) is { Key: null, Seconds: 52000 } &&
+            secondPage.Bind(otherAA) is { Key: "A", Binding: "Hotbar 3 · page 2 · button 8" },
+            "When a hotbar slot changes page, only the active AA receives the shortcut and cooldown data stays available.");
+        check(OnPage(slots, 1, 1).Bind(ability).Key is null && OnPage(slots, 0, 1).Bind(ability).Key is null &&
+            OnPage(slots, 10, 10).Bind(ability).Key is null && OnPage(slots, 0, 1).Bind(gem) == auto,
+            "An inactive, changing or invalid page blocks even a unique AA placement without affecting spell gems.");
+        check(OnPage([.. slots, "Page1Button8=E122,@-1,0,0,,"], 0, 0).Bind(ability).Key is null &&
+            OnPage([.. slots, "Page2Button8=E606,@-1,0,0,Social,"], 1, 1).Bind(ability).Key is null,
+            "Selecting a page cannot resolve duplicate slot definitions or reinterpret a social as a direct AA.");
 
         var records = new Dictionary<int,LocalSpellRecord>
         {
@@ -118,10 +155,39 @@ internal sealed partial class SpellOverlayWindow
             && new AbilitySnapshot([auto,auto with { Gem = 6 }]).Find(new(102,"Effect"),catalog) is null &&
             new AbilitySnapshot([auto with { Id = 101 }]).Find(new(102,"Effect"),catalog)?.Id == 101,
             "Cast source follows ranks and guaranteed effects, excluding chance effects and ambiguous sources.");
+        var watch = new SpellWatch(102,"Effect", Alias: "Custom label") { AutoKey = true };
+        var gemHint = snapshot.EditorHint(watch, catalog);
+        check(gemHint.Contains("Automatic · Spell gem 5 · Alt + 5") && gemHint.Contains("inferred default")
+            && gemHint.Contains("Triggered by " + auto.Name) && watch.ClickKey is null,
+            "Automatic feedback identifies the spell gem and source of a tracked secondary effect without storing the inferred key.");
+        var rankHint = new AbilitySnapshot([auto with { Id = 101, Name = "Effect" }]).EditorHint(watch, catalog);
+        check(rankHint.Contains("Memorized rank · Effect") && !rankHint.Contains("Triggered by"),
+            "The editor distinguishes other memorized ranks from secondary effects.");
+        var manualHint = snapshot.EditorHint(watch with { AutoKey = false, ClickKey = "Ctrl+K" }, catalog);
+        var displayHint = snapshot.EditorHint(watch with { AutoKey = false }, catalog);
+        check(manualHint.StartsWith("Manual · Ctrl + K") && !manualHint.Contains("Alt + 5")
+            && displayHint.StartsWith("Display only") && !displayHint.Contains("Alt + 5"),
+            "A matching gem cannot override a manual or display-only selection in the editor.");
+        var ambiguousHint = new AbilitySnapshot([auto,auto with { Gem = 6 }]).EditorHint(watch, catalog);
+        var noCast = snapshot.EditorHint(watch with { SpellId = 103 }, catalog);
+        var unavailable = new AbilitySnapshot([], "Ability data unavailable.").EditorHint(watch, catalog);
+        check(ambiguousHint.Contains("Multiple spell gems") && noCast.Contains("No matching memorized spell")
+            && unavailable.Contains("Ability data unavailable") && new[] { ambiguousHint, noCast, unavailable }
+                .All(s => s.Contains("Record") && s.Contains("Choose a key") && !s.Contains("Alt + 5")),
+            "Ambiguous, unmatched and unavailable automatic sources explain the problem and offer both manual paths.");
+        var aaWatch = new SpellWatch(486, "Sample AA", SpellTargetKind.AlternateAbility) { AutoKey = true };
+        var partialRead = new AbilitySnapshot([auto], "AA list unavailable.");
+        check(partialRead.EditorHint(aaWatch, catalog).Contains("AA list unavailable")
+            && partialRead.EditorHint(watch with { SpellId = 103 }, catalog) == noCast,
+            "A failed AA read does not hide the reason an unrelated spell could not be detected.");
+        var aaUnavailable = new AbilitySnapshot([Map(ability, slots, binding, "KEYMAPPING_HOT4_8_1=30")]).EditorHint(aaWatch, catalog);
+        check(snapshot.EditorHint(aaWatch, catalog).Contains("Hotbar 3 · page 1 · button 8 · A")
+            && aaUnavailable.Contains("No unique saved AA shortcut") && aaUnavailable.Contains("Choose a key"),
+            "The editor shows AA location and shortcut when available, and a reason for unbound or conflicting keys.");
 
         var (definition,capture) = SpellOverlayTests.Fixture();
         capture = capture with { Target = null, Buffs = null };
-        var rule = new SpellWatch(486,"Sample AA",SpellTargetKind.AlternateAbility) { AutoKey = true };
+        var rule = aaWatch;
         definition = definition with { Spells = [rule,new(100,"Spell",SpellTargetKind.Cooldown),new(102,"Effect")] };
         var state = SpellOverlayRules.Evaluate(definition,capture);
         check(state.Rows.Length == 2 && state.Rows.All(r => r.Rule.TimerOnly) && definition.HasClickMappings,
@@ -134,6 +200,10 @@ internal sealed partial class SpellOverlayWindow
         var ready = aa with { Seconds = 0 };
         var tap = Resolve(ready);
         check(tap.Key == "A", "Automatic clicks independently resolve and validate the saved source.");
+        var movedPage = OnPage([.. slots, "Page2Button8=E606,@-1,0,0,,"], 1, 1).Bind(ready);
+        check(movedPage.Key == ready.Key && SpellOverlayClickRules.CheckSend(rule, movedPage, request) == SpellSendCheck.Changed &&
+            SpellOverlayClickRules.CheckSend(rule, secondPage.Bind(ready), request) == SpellSendCheck.Changed,
+            "Changing pages after a click cancels the prior AA request even if both pages use the same key.");
         check(SpellOverlayClickRules.CheckSend(rule,aa,request)==SpellSendCheck.Cooling &&
             SpellOverlayClickRules.CheckSend(rule,ready,request)==SpellSendCheck.Allowed &&
             SpellOverlayClickRules.CheckSend(rule,aa with { Seconds=null },request)==SpellSendCheck.Allowed,

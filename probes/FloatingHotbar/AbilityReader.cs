@@ -36,7 +36,10 @@ internal sealed class AbilityReader
                 try { sources.AddRange(reader.AlternateAbilities(client, memory.Path)); }
                 catch (Exception e) when (GroupCommandRunner.ReadFailure(e)) { problem = "AA list unavailable."; }
             }
-            var keys = new AbilityKeys(GroupHotbutton.Read(client));
+            var bindings = GroupHotbutton.Read(client);
+            if (includeAAs && bindings.Problem is null)
+                bindings = bindings with { Pages = HotbarPages.Read(session) };
+            var keys = new AbilityKeys(bindings);
             if (!gems.SequenceEqual(memory.Read(id.Profile + 0x14b0, 56)) ||
                 Identity.Decode(memory.Read, memory.Base, session.Layout) != id) return new([], "Character or gems changed.");
             session.Verify();

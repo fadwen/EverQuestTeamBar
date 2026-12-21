@@ -39,12 +39,12 @@ internal sealed partial class SpellOverlayWindow
             Buffs = capture.Buffs! with { CharacterName = definition.Character, CharacterClass = "Shaman" } };
         var display = new SpellOverlayWindow(FloatingThemes.Presets[1]);
         var requests = new List<SpellClickRequest>();
-        string? replyKey = null;
+        string? replyKey = null, replyAssist = null;
         long now = 10000; display.ClickGestureClock = () => now;
         try
         {
             var area = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
-            display.SetDockButtons(SpellDockTests.Buttons().Select((b,i)=>b with { Value = b.Value with { View = inline && i==1 ? OverlayButtonView.SpellList : OverlayButtonView.Compact } }).ToArray(), SpellDockTests.Clients());
+            display.SetDockButtons(SpellDockTests.Buttons().Select((b,i)=>b with { Value = b.Value with { GroupAction = i==1 ? GroupCommand.Assist.Trigger : null, Rules = i==1 ? [] : b.Value.Rules, View = inline && i==1 ? OverlayButtonView.SpellList : OverlayButtonView.Compact } }).ToArray(), SpellDockTests.Clients());
             display.Render(definition, SpellOverlayRules.Evaluate(definition, capture, catalog: catalog));
             display.Place(definition, new GameFrame("repeat-feedback", "Fixture", new(area.Left, area.Top, 1800, 1200)));
             display.UpdateLayout();
@@ -53,7 +53,7 @@ internal sealed partial class SpellOverlayWindow
             Task<SpellClickReply?> Send(SpellClickRequest request)
             {
                 requests.Add(request);
-                return Task.FromResult<SpellClickReply?>(new(true, "Fixture", false, RepeatingActionKey: replyKey));
+                return Task.FromResult<SpellClickReply?>(new(true, "Fixture", false, RepeatingActionKey: replyKey, RepeatingAssistKey: replyAssist));
             }
             System.Drawing.Point Point(C.Border border)
             {
@@ -168,6 +168,22 @@ internal sealed partial class SpellOverlayWindow
             display.StartHeldSpellRepeat(); display.RoutedSpellMouse(0x202, Point(active)); await Settle();
             check(requests.Count == 10 && display.repeatingActionKey is null,
                 "Dragging outside a held button cancels activation and cannot replay on release.");
+            string assistKey = RepeatActionKeys.Saved("assist");
+            display.SetClickConnection(true, false, "Repeating", Send, saved);
+            replyKey = saved; replyAssist = assistKey;
+            await Click(other, RepeatHoldMilliseconds);
+            check(requests.Count == 11 && requests[^1].Repeat && requests[^1].ButtonId == "assist" &&
+                active.BorderThickness.Left == 2 && other.BorderThickness.Left == 2,
+                "A held Assist action displays its own repeat alongside a regular dock button.");
+            replyAssist = null;
+            await Click(other, 0);
+            check(requests.Count == 12 && requests[^1].Kind == "stop-repeat" && requests[^1].ButtonId == "assist" &&
+                active.BorderThickness.Left == 2 && other.BorderThickness.Left == 1, "Stopping Assist keeps the original repeat visible.");
+            display.SetClickConnection(true, false, "Repeating", Send, saved, assistKey);
+            display.SetClickConnection(false, true, "Disconnected", Send); await Settle();
+            check(requests.Count == 14 && requests.TakeLast(2).All(r => r.Kind == "stop-repeat") &&
+                requests.TakeLast(2).Select(r => r.ButtonId).Order().SequenceEqual(["assist", "invis"]) &&
+                active.BorderThickness.Left == 1 && other.BorderThickness.Left == 1, "Closing a dock stops both owned repeats independently.");
             check(FloatingPainter.ActionHint(FloatingPainter.Samples[0], repeating: true).Contains("Repeating · click to stop")
                 && !FloatingPainter.ActionHint(FloatingPainter.Samples[0]).Contains("Repeating"),
                 "Floating button tooltips describe the active toggle only when the host marks it repeating.");

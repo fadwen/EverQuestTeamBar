@@ -26,6 +26,7 @@ internal sealed class ReleaseUpdateCoordinator
     internal string Status { get; private set; } = "This build has no update channel configured.";
     internal ReleaseUpdateManifest? Available { get; private set; }
     internal GitHubReleaseNotice? Notice { get; private set; }
+    internal Uri? ManualReleasePage { get; private set; }
     internal string? AvailableVersion => Available?.Version ?? Notice?.Version;
     internal string? SkippedVersion => preferences.SkippedVersion;
     internal bool RequiresEverQuestClosed => Available is { } release && client is { } updater && release.RequiresEverQuestClosed(updater.Configuration);
@@ -90,6 +91,7 @@ internal sealed class ReleaseUpdateCoordinator
         if (!IsConfigured || Busy || queued is not null) return;
         var now = DateTimeOffset.UtcNow;
         if (!manual && (!preferences.AutoCheck || !onOpen && preferences.LastAttemptUtc <= now && now - preferences.LastAttemptUtc < TimeSpan.FromDays(1))) return;
+        ManualReleasePage = null;
         Busy = true;
         Status = gitHub is null ? "Checking the trusted release feed…" : "Checking GitHub for beta releases…";
         Changed?.Invoke();
@@ -137,6 +139,7 @@ internal sealed class ReleaseUpdateCoordinator
         var updated = preferences with { SkippedVersion = version };
         SavePreferences(updated);
         preferences = updated;
+        ManualReleasePage = null;
         Status = $"You skipped Team Bar {version}. You can still install it here.";
         Changed?.Invoke();
     }
@@ -146,6 +149,7 @@ internal sealed class ReleaseUpdateCoordinator
         if (Busy || queued is not null || AvailableVersion != version) return false;
         using var cancel = new CancellationTokenSource();
         downloading = cancel;
+        ManualReleasePage = null;
         Busy = true;
         Status = $"Downloading and verifying Team Bar {version}…";
         Changed?.Invoke();
@@ -158,7 +162,7 @@ internal sealed class ReleaseUpdateCoordinator
             if (gitHub is not null && Notice is { } notice)
             {
                 file = await gitHub.Stage(notice, cache, cancel.Token);
-                verified = await Task.Run(() => gitHub.OpenVerifiedInstaller(file, notice), cancel.Token);
+                verified = await gitHub.OpenForLaunch(file, notice, cancel.Token);
             }
             else if (client is not null && Available is { } manifest)
             {
@@ -180,6 +184,15 @@ internal sealed class ReleaseUpdateCoordinator
             return true;
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested) { Status = "Update download canceled."; }
+        catch (UpdateCacheAccessException error) when (Notice is { } offer && offer.Version == version)
+        {
+            ManualReleasePage = offer.ReleasePage;
+            Status = error.Message + " Close any open Team Bar installer and retry, or download Setup from the GitHub release page.";
+        }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 5)
+        {
+            Status = "Windows denied permission to run Setup. Check the Windows security notification before retrying.";
+        }
         catch (Exception error) { Status = "Could not start the update. " + error.Message; }
         finally
         {
@@ -190,6 +203,17 @@ internal sealed class ReleaseUpdateCoordinator
     }
 
     internal void CancelDownload() => downloading?.Cancel();
+
+    internal void OpenManualReleasePage()
+    {
+        if (Busy || ManualReleasePage is not { } page || Notice?.ReleasePage != page) return;
+        try { using var browser = Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true }); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Status = $"Could not open your browser. Visit {page.AbsoluteUri}";
+            Changed?.Invoke();
+        }
+    }
 
     private async Task ObserveSetupExit(Task setupExit, string version)
     {

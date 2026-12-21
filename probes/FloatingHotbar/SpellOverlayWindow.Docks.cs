@@ -139,9 +139,10 @@ internal sealed partial class SpellOverlayWindow
         measureNeeded = true;
     }
 
-    private void SetRepeatingAction(string? actionKey)
+    private void SetRepeatingAction(string? actionKey, string? assistKey = null)
     {
-        if (repeatingActionKey == actionKey) return;
+        if (repeatingActionKey == actionKey && repeatingAssistKey == assistKey) return;
+        repeatingAssistKey = assistKey;
         repeatingActionKey = actionKey;
         RefreshRepeatAppearance();
     }
@@ -158,10 +159,6 @@ internal sealed partial class SpellOverlayWindow
             row.Border.BorderBrush = Brush(repeating ? theme.Accent : theme.ButtonBorder);
             row.Border.BorderThickness = new(repeating ? 2 : 1);
             row.Border.Opacity = repeating || row.Button.Available && dockError is null ? 1 : .5;
-            row.Border.Cursor = repeating || row.Button.Available ? I.Cursors.Hand : I.Cursors.Arrow;
-            row.Border.ToolTip = repeating ? "Repeating · click to stop" : dockError
-                ?? (row.Button.Available && !row.Button.SingleClick ? "Click once · hold to repeat\n" + row.Button.Hint : row.Button.Hint);
-            W.Automation.AutomationProperties.SetItemStatus(row.Border, repeating ? "Repeating · click to stop" : "");
         }
         foreach (var row in clickRows)
         {
@@ -173,8 +170,6 @@ internal sealed partial class SpellOverlayWindow
             // Grow the repeat frame inward so a full row never reflows mid-click.
             if (row.Parent.View == OverlayButtonView.IconOnly)
                 row.Border.Padding = new(repeating ? IconOnlyPadding - 1 : IconOnlyPadding);
-            W.Automation.AutomationProperties.SetItemStatus(row.Border, repeating ? "Repeating · click to stop" : "");
-            row.Border.ToolTip = normalSpellRepeatHints.GetValueOrDefault(row.Border) ?? SpellHoverText(row.Parent);
         }
     }
 

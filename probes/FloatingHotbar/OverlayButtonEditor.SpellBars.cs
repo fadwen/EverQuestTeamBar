@@ -21,7 +21,7 @@ internal partial class OverlayButtonEditor
                 label.Children.Add(new C.TextBlock { Text=choice.Bar.CharacterPersona+(choice.From is null?"":" · Move from "+choice.From),FontSize=11,Opacity=.75,TextWrapping=W.TextWrapping.Wrap });
                 button.Content=label;button.HorizontalContentAlignment=W.HorizontalAlignment.Left;button.Margin=new(0,5,0,0);rows.Children.Add(button);
             }
-            if(rows.Children.Count==0) rows.Children.Add(new C.TextBlock { Text=choices.Length==0?"No other saved spell bars. Create one under Saved spell bars first.":"No matching spell bars.",TextWrapping=W.TextWrapping.Wrap,Margin=new(0,10,0,10) });
+            if(rows.Children.Count==0) rows.Children.Add(new C.TextBlock { Text=choices.Length==0?"Create a column in Action Docks with + Add column.":"No matching spell bars.",TextWrapping=W.TextWrapping.Wrap,Margin=new(0,10,0,10) });
         }
         search.TextChanged+=(_,_)=>Filter();Filter();window.ContentRendered+=(_,_)=>search.Focus();return window;
     }

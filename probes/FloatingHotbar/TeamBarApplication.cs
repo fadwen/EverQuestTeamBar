@@ -111,7 +111,7 @@ internal sealed partial class TeamBarApplication : IDisposable
                 {
                     var preferences = new LocalUserSettingsStore(LocalUserSettingsStore.DefaultPath).Load();
                     host.RestoreAfterFollow = preferences.RestoreAfterFollow;
-                    host.groupKeys = preferences.KeyboardBindings.Where(b => GroupCommand.IsOverride(b.Action)).ToArray();
+                    host.ApplyPassThroughSettings(preferences);
                 }
                 catch (Exception e) when (GroupCommandRunner.ReadFailure(e) || e is System.Text.Json.JsonException)
                 { host.GameViewStatus = "Could not load group button settings."; }
@@ -332,6 +332,9 @@ internal sealed partial class TeamBarApplication : IDisposable
         if (disposed) return; disposed = true;
         groupCancellation?.Cancel();
         shortcutListener?.Dispose();
+        mouseSharingService?.Dispose();
+        StopCharacterIcons();
+        sharingIndicator?.Close();
         overlayForegroundTimer?.Stop();
         installerExit?.Dispose();
         try

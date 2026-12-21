@@ -9,6 +9,8 @@
   <TextBlock x:Name="VersionHeading" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap"/>
   <TextBlock x:Name="StatusText" Margin="0,10,0,20" Foreground="{DynamicResource Muted}"
              TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+  <Button x:Name="ManualReleaseButton" Content="Open release on GitHub" Click="ManualRelease_Click"
+          Visibility="Collapsed" HorizontalAlignment="Left" Padding="11,7" Margin="0,0,0,16"/>
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <Button x:Name="SkipButton" Content="Skip this version" HorizontalAlignment="Left" Padding="11,7" Click="Skip_Click"/>

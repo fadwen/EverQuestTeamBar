@@ -11,6 +11,12 @@ public partial class SpellOverlayManagerWindow
         AppInputSession? restoredFixture = null;
         const string timeout = "A client did not begin reading input; finish loading into the game";
         pollTimer.Stop();
+        async Task WhilePolling(Func<Task> verify)
+        {
+            pollTimer.Start();
+            try { await verify(); }
+            finally { pollTimer.Stop(); }
+        }
         try
         {
             ClickClock = () => now;
@@ -19,6 +25,8 @@ public partial class SpellOverlayManagerWindow
             StartSpellInputHost = () => { starts++; throw new IOException(timeout); };
             var configured = applied.Where(d => d.HasClickMappings).ToArray();
             var startupClients = detected;
+            var owner = startupClients.First(c => configured.Any(d => d.Character.Equals(c.Character.Name, StringComparison.OrdinalIgnoreCase)));
+            TestConnectionSnapshots(owner, now, check);
             int transitions = 0;
             AcquireClickTransition = () => { transitions++; return new MemoryStream(); };
             try
@@ -28,7 +36,6 @@ public partial class SpellOverlayManagerWindow
                 check(starts == 0 && transitions == 0 && lastHostAttempt is null && hostRetryFailures == 0
                     && !connectingClicks && ClickSessionStatus.Text.StartsWith("Waiting for a loaded spell bar character:", StringComparison.Ordinal),
                     "all-offline manager polls wait without starting an empty host, taking its transition lock or consuming retry attempts");
-                var owner = startupClients.First(c => configured.Any(d => d.Character.Equals(c.Character.Name, StringComparison.OrdinalIgnoreCase)));
                 detected = [owner, owner with { ProcessId = owner.ProcessId + 1, Character = owner.Character with { ClassId = owner.Character.ClassId == 2 ? 10 : 2 } }];
                 var ambiguous = await ConnectSavedClicks(configured, generation);
                 check(ambiguous is { Ok: false } && ambiguous.Message.Contains("More than one", StringComparison.Ordinal)
@@ -37,7 +44,7 @@ public partial class SpellOverlayManagerWindow
                 detected = startupClients;
                 var partial = await ConnectSavedClicks([.. configured, configured[0] with { Id = "offline-owner", Character = "Offline" }], generation);
                 check(starts == 1 && transitions == 1 && hostRetryFailures == 1 && partial is { Ok: false }
-                    && partial.Message.Contains("retrying automatically", StringComparison.Ordinal),
+                    && !partial.Message.Contains("Retrying automatically", StringComparison.Ordinal),
                     "the manager starts a sender for its available owner even with another configured owner offline");
             }
             finally
@@ -48,8 +55,19 @@ public partial class SpellOverlayManagerWindow
             ResetHostRetry(); nextClickCheck = DateTime.MinValue;
             await RefreshClickSession();
             check(starts == 1 && hostRetryFailures == 1 && nextHostRetry == now.AddSeconds(5)
-                && ClickSessionStatus.Text.Contains("retrying automatically"),
-                "a game-input startup timeout schedules recovery and reports automatic retry");
+                && !ClickSessionStatus.Text.Contains("Retrying automatically") && HostStartupStatus(owner) is { Retrying: false },
+                "A startup timeout retains the backoff but a stopped polling timer does not promise recovery.");
+            await WhilePolling(async () =>
+            {
+                nextClickCheck = DateTime.MinValue; await RefreshClickSession();
+                check(starts == 1 && ClickSessionStatus.Text.Contains("Retrying automatically")
+                    && HostStartupStatus(owner) is { Retrying: true, Technical: { } technical } && technical.Contains(timeout)
+                    && HostStartupStatus(owner with { StartedUtcTicks = owner.StartedUtcTicks + 1 }) is null,
+                    "Only the failed manager startup roster reports the scheduled retry and preserves the raw exception.");
+            });
+            nextClickCheck = DateTime.MinValue; await RefreshClickSession();
+            check(starts == 1 && !ClickSessionStatus.Text.Contains("Retrying automatically") && HostStartupStatus(owner) is { Retrying: false },
+                "Pausing polling during backoff removes the retry promise without another connection attempt.");
             foreach (int delay in new[] { 5, 10, 20, 30, 30 })
             {
                 int before = starts;
@@ -68,10 +86,13 @@ public partial class SpellOverlayManagerWindow
             var unchangedOverlays = floating.ToDictionary(pair => pair.Key, pair => pair.Value);
             int beforeWindowFailure = starts;
             StartSpellInputHost = () => { starts++; throw new IOException(unrestoredWindow); };
-            await RefreshClickSession();
-            check(starts == beforeWindowFailure + 1 && hostRetryFailures == 1 && nextHostRetry == now.AddSeconds(5)
-                && ClickSessionStatus.Text.Contains("retrying automatically") && clickRegistrations.Count == 0,
-                "a minimized game window schedules automatic recovery and leaves spell buttons disconnected");
+            await WhilePolling(async () =>
+            {
+                await RefreshClickSession();
+                check(starts == beforeWindowFailure + 1 && hostRetryFailures == 1 && nextHostRetry == now.AddSeconds(5)
+                    && ClickSessionStatus.Text.Contains("Retrying automatically") && clickRegistrations.Count == 0,
+                    "a minimized game window schedules automatic recovery and leaves spell buttons disconnected");
+            });
             now = now.AddSeconds(4);
             await RefreshClickSession();
             check(starts == beforeWindowFailure + 1 && hostRetryFailures == 1,
@@ -132,12 +153,23 @@ public partial class SpellOverlayManagerWindow
 
             ResetHostRetry();
             StartSpellInputHost = () => { starts++; throw new InvalidDataException("Input API already redirected by another component"); };
-            bool rejected = false;
-            try { await ConnectSavedClicks(configured, generation); } catch (InvalidDataException) { rejected = true; }
+            var rejected = await ConnectSavedClicks(configured, generation);
             int afterFailure = starts;
             await ConnectSavedClicks(configured, generation);
-            check(rejected && starts == afterFailure && nextHostRetry == DateTime.MaxValue,
+            check(rejected is { Ok:false } && rejected.Message.Contains("another input component")
+                && starts == afterFailure && nextHostRetry == DateTime.MaxValue,
                 "an incompatible input hook is not retried as a transient loading timeout");
+            check(HostStartupStatus(owner) is { Retrying: false, SendStatus: ActionSender.Failed },
+                "Permanent startup failures remain actionable without promising a retry.");
+
+            ResetHostRetry();
+            StartSpellInputHost = () => { starts++; throw new TimeoutException("Fixture startup timeout"); };
+            await WhilePolling(async () =>
+            {
+                var timedOut = await ConnectSavedClicks(configured,generation);
+                check(timedOut is { Ok:false } && timedOut.Message.Contains("Retrying automatically") && nextHostRetry==now.AddSeconds(5),
+                    "transport timeouts use the same bounded automatic startup recovery as input polling delays");
+            });
 
             ResetHostRetry(); nextClickCheck = DateTime.MinValue;
             var pending = new TaskCompletionSource<AppInputSession>(TaskCreationOptions.RunContinuationsAsynchronously);
