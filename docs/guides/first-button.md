@@ -130,10 +130,14 @@ Team Bar follows these steps:
 - Characters already in the group are skipped. Characters in another group are reported and stay there.
 - Each remaining character with a target presses Escape to clear it. If the target is still selected, they press it once more. Escape can also close an open EQ window. A character whose target can’t be cleared isn’t invited, because `/invite` would invite that target instead.
 - The active character types `/invite` with each name and keeps their own target.
-- About a second after their own invite, each character presses their EQ **Invite/Follow** key to accept. Anyone who hasn’t joined presses it again each second, up to five times in total.
-- The status names anyone who didn’t join.
+- About a second after their own invite, each character presses their EQ **Invite/Follow** key to accept. Anyone who hasn’t joined presses it again each second, up to five times in total. A character with open chat or an unsent draft waits briefly and is then skipped, so the key never types into it.
+- The status names anyone who didn’t join and why. If the group has fewer free places than you have characters, the rest are named as not invited.
 
 The Invite/Follow key is Ctrl+I unless you changed it in EQ. Team Bar reads each character’s saved key. If it is cleared or shared with another action, that character types `/invite` instead, up to three times.
+
+If you switch to another program or an unconnected window, Team Bar stops and names the characters who haven’t joined yet. If you leave the inviting window before every invite is typed, the characters already invited can still accept.
+
+Team Bar’s other buttons and repeats wait until the invite finishes, so they can’t select a target for a character who is about to accept. This usually takes a few seconds, and up to 25 when characters are slow to join. A button clicked meanwhile waits up to 10 seconds, then expires and needs another click.
 
 Only a group’s leader can invite. Invite always runs once and has no EQ hotkey overrides.
 

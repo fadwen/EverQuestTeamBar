@@ -8,6 +8,11 @@ public partial class GroupShortcutPanel : C.UserControl
 {
     public GroupShortcutPanel() => InitializeComponent();
 
+    internal C.Button? RecordTrigger { get; set; }
+
+    // Invite has nothing to refresh, so its first useful control is the trigger.
+    internal C.Button? FirstControl => RefreshBindings.Visibility == W.Visibility.Visible ? RefreshBindings : RecordTrigger;
+
     internal void Configure(GroupCommand command, W.RoutedEventHandler refresh)
     {
         AutomationProperties.SetName(this, command.Title);

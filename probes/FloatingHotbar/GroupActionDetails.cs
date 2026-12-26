@@ -132,7 +132,7 @@ public partial class SetupWindow
         Dispatcher.InvokeAsync(() =>
         {
             if (!panel.IsVisible) return;
-            panel.RefreshBindings.Focus();
+            panel.FirstControl?.Focus();
             if (ShortcutPreferencePanel.Child is C.ScrollViewer { Content: W.UIElement content } scroll)
                 scroll.ScrollToVerticalOffset(panel.TranslatePoint(new(), content).Y);
             else panel.BringIntoView();

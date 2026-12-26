@@ -92,7 +92,9 @@ public partial class SetupWindow
         ShowSwitchRows();
         foreach (var command in GroupCommand.All) PanelFor(command).TriggerRows.Children.Clear();
         foreach (var choice in KeyboardShortcuts.PageChoices.Where(c => !KeyboardShortcuts.IsSharingToggle(c.Id)))
-            AddKeyRow(GroupCommand.FromTrigger(choice.Id) is { } group ? PanelFor(group).TriggerRows : ShortcutRows, choice);
+            if (GroupCommand.FromTrigger(choice.Id) is { } group)
+                PanelFor(group).RecordTrigger = AddKeyRow(PanelFor(group).TriggerRows, choice);
+            else AddKeyRow(ShortcutRows, choice);
         ShowGroupRows();
     }
 
@@ -174,13 +176,12 @@ public partial class SetupWindow
             panel.KeyRows.Children.Add(new C.TextBlock { Text = $"Connect characters in Action Buttons to assign their {command.Name} keys." });
     }
 
-    private void AddKeyRow(C.StackPanel panel, ShortcutChoice choice)
-    {
+    private C.Button AddKeyRow(C.StackPanel panel, ShortcutChoice choice) =>
         AddShortcutRow(panel, choice, settings.KeyboardBindings, button => RecordShortcut(choice, button),
             () => SaveKeyboardShortcut(choice, ""));
-    }
 
-    internal static void AddShortcutRow(C.StackPanel panel, ShortcutChoice choice, ShortcutBinding[] bindings,
+    // Returns the button that records the key.
+    internal static C.Button AddShortcutRow(C.StackPanel panel, ShortcutChoice choice, ShortcutBinding[] bindings,
         Action<C.Button> record, Action clearShortcut)
     {
         var binding = bindings.SingleOrDefault(b => b.Action == choice.Id);
@@ -207,6 +208,7 @@ public partial class SetupWindow
         description.Children.Add(label);
         row.Children.Add(description);
         panel.Children.Add(row);
+        return key;
     }
 
     internal void ReloadActionShortcuts()

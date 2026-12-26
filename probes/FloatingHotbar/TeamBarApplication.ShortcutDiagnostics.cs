@@ -93,7 +93,7 @@ internal sealed partial class TeamBarApplication
         ShortcutIgnoreReason.ActivationFailed => "Windows could not activate the destination. Check for dialogs.",
         ShortcutIgnoreReason.ActionBusy => "Another action was finishing. Try again after it completes.",
         ShortcutIgnoreReason.NoReceiver => "No eligible receiver was connected. Check the characters in the Inventory key test.",
-        ShortcutIgnoreReason.GroupUnavailable => "No group hotkey was confirmed. Check the result in Keyboard Shortcuts.",
+        ShortcutIgnoreReason.GroupUnavailable => "The group command was not sent. Check the result in Keyboard Shortcuts.",
         ShortcutIgnoreReason.GroupChanged => "The leader, connection or settings changed before the command could start.",
         ShortcutIgnoreReason.ButtonUnavailable => "Check the button and its recipients in Action Buttons.",
         ShortcutIgnoreReason.ActionFailed => "The request failed. Check the status in Team Bar.",
