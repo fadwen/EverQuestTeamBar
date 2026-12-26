@@ -46,13 +46,13 @@ internal static class GroupInviteTests
         internal void Join(params DetectedClient[] clients)
         {
             var group = clients.Select(c => this[c]).ToList();
-            foreach (var player in group) player.Group = group;
+            foreach (Player player in group) player.Group = group;
         }
 
         internal GroupMembership Read(DetectedClient client)
         {
             if (ReadFails(client)) throw new InvalidDataException("Changed while reading.");
-            var player = this[client];
+            Player player = this[client];
             return new(player.Name, player.Group.Where(p => p != player).Select(p => p.Name).ToArray(),
                 LeaderReadable && player.Group.Count > 0 ? player.Group[0].Name : null, player.Target);
         }
@@ -62,9 +62,9 @@ internal static class GroupInviteTests
             BeforeSend?.Invoke(taps);
             Batches.Add(taps);
             if (!taps.All(Accepts)) return Task.FromResult(false);
-            foreach (var tap in taps)
+            foreach (RoutedTap tap in taps)
             {
-                var player = Players[tap.ProcessId];
+                Player player = Players[tap.ProcessId];
                 if (tap.Key == "Escape")
                 {
                     if (++player.Escapes > player.StubbornEscapes) player.Target = null;
@@ -103,7 +103,6 @@ internal static class GroupInviteTests
             invited.InviteArrives = Environment.TickCount64 + InviteDelay;
         }
 
-        // Use the production prefix guard against the simulated chat field.
         private GroupCommandRunner.CheckChat Guard(DetectedClient client, TypeTextStep text)
         {
             var guard = new AbilityCommandGuard(client, text);
@@ -120,7 +119,7 @@ internal static class GroupInviteTests
 
         internal async Task<string> RunWith(DetectedClient sender, params DetectedClient[] roster)
         {
-            var result = await GroupInviteRunner.Run(sender, roster, Read, c => AcceptKey(c), Send, () => Inviting(), () => Accepting(), Token, Guard, Block, Fast);
+            GroupInviteRunner.Result result = await GroupInviteRunner.Run(sender, roster, Read, c => AcceptKey(c), Send, () => Inviting(), () => Accepting(), Token, Guard, Block, Fast);
             Ignored = result.Ignored;
             return result.Status;
         }
@@ -279,7 +278,7 @@ internal static class GroupInviteTests
             game.Join([game.Leader, .. members]);
             return (game, [game.Leader, game.First, game.Second, .. members]);
         }
-        var (game, roster) = Nearly();
+        (Game game, DetectedClient[] roster) = Nearly();
         game[game.Second].Target = Oak;
         string result = await game.RunWith(game.Leader, roster);
         check(result == "Invite · 1 of 2 joined Oak. Ash · The group is full." && game.Commands.SequenceEqual(["Oak: /invite elm", "Elm: /invite"]) &&
@@ -295,7 +294,6 @@ internal static class GroupInviteTests
 
     private static async Task TestAcceptInterruptions(Action<bool, string> check)
     {
-        // Draft stays open after both invites are out.
         foreach (string key in new[] { "Ctrl+I", "Y" })
         {
             var chat = new Game { AcceptKey = _ => key };
@@ -348,7 +346,6 @@ internal static class GroupInviteTests
         result = await game.Run();
         check(result == "Invite · 2 of 2 joined Oak." && failures > 1, "One failed read right after joining is read again, not reported as missing · " + result);
 
-        // Once a character is confirmed, a later failed read can't undo it.
         game = new Game { AcceptKey = _ => "Ctrl+I" };
         int seen = 0;
         game.ReadFails = c => c == game.First && game[game.First].Group.Count > 0 && ++seen > 1;
@@ -417,7 +414,7 @@ internal static class GroupInviteTests
     private static void TestMembership(Action<bool, string> check)
     {
         const ulong image = 0x140000000, group = 0x200000000, self = 0x200001000;
-        var layout = TargetMemoryLayout.Legacy;
+        TargetMemoryLayout layout = TargetMemoryLayout.Legacy;
         var memory = new Dictionary<ulong, byte>();
         void Write(ulong address, byte[] value) { for (int i = 0; i < value.Length; i++) memory[address + (ulong)i] = value[i]; }
         void U64(ulong address, ulong value) => Write(address, BitConverter.GetBytes(value));
@@ -446,7 +443,7 @@ internal static class GroupInviteTests
         Rows();
         check(Read() is { Others: [], Leader: null }, "An empty group object also reads as solo.");
         Rows(Member(0), Member(1), Member(2), 0, 0, 0, Member(1));
-        var members = Read();
+        GroupMembership members = Read();
         check(members is { Name: "Oak", Others: ["Elm", "Ash"], Leader: "Elm" } && members.Includes("ash") && !members.Includes("Fir"),
             "Membership includes a character in another zone and names the leader.");
         Rows(Member(0), Member(1), 0, 0, 0, 0, Member(2));

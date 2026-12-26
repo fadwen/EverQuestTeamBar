@@ -12,7 +12,7 @@ internal sealed record GroupCommand(string Name, string Trigger, string KeyPrefi
 {
     internal static readonly GroupCommand Follow = new("Follow", "follow-sender", "follow-key:");
     internal static readonly GroupCommand Assist = new("Assist", "assist-sender", "assist-key:");
-    // Invites are typed because they name each character. There is no social to detect or override.
+    // Invites name each character, so there is no social to detect or override.
     internal static readonly GroupCommand Invite = new("Invite", "invite-sender", "invite-key:");
     internal static readonly GroupCommand[] All = [Follow, Assist, Invite];
     internal static GroupCommand? FromTrigger(string action) => Array.Find(All, c => c.Trigger == action);

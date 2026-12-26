@@ -8,8 +8,7 @@ internal sealed record GroupSnapshot(ObservedZone Zone, PartyMember Self, PartyM
         player.SpawnId == leader.SpawnId && player.Name == leader.Name;
 }
 
-// Group membership by name, for characters who may be solo or in different zones.
-// Leader is null when the character is solo or the leader could not be verified.
+// Leader is null for a solo character or one whose leader could not be verified.
 internal sealed record GroupMembership(string Name, string[] Others, string? Leader, ObservedTarget? Target)
 {
     internal bool Includes(string name) => Others.Contains(name, StringComparer.OrdinalIgnoreCase);
@@ -48,7 +47,7 @@ internal static class GroupTargetReader
             ulong group = reader.U64(local.Pc + GroupField);
             if (group != 0 && reader.U64(ObservedSurfaceReader.Pointer(group)) != memory.Base + GroupTable)
                 throw new InvalidDataException("Group unavailable.");
-            var result = decode(reader, session.Target, group, local.Player, state);
+            T result = decode(reader, session.Target, group, local.Player, state);
             if (reader.U64(local.Pc + GroupField) != group) throw new InvalidDataException("Group changed.");
             return result;
         });
@@ -62,14 +61,14 @@ internal static class GroupTargetReader
     {
         if (group == 0 || reader.Read(group + 8, 6 * 8).All(b => b == 0))
             return new(state.Character.Name, [], null, state.Target);
-        var snapshot = Decode(reader, layout, group, player, state);
+        GroupSnapshot snapshot = Decode(reader, layout, group, player, state);
         return new(snapshot.Self.Name, snapshot.Members.Select(m => m.Name).ToArray(), Leader(reader, group), state.Target);
     }
 
     // The leader pointer follows the six rows. Trust it only when it is one of them.
     private static string? Leader(ObservedSurfaceReader reader, ulong group)
     {
-        var rows = reader.Read(group + 8, 7 * 8);
+        byte[] rows = reader.Read(group + 8, 7 * 8);
         ulong leader = BitConverter.ToUInt64(rows, 6 * 8);
         if (leader == 0 || !Enumerable.Range(0, 6).Any(i => BitConverter.ToUInt64(rows, i * 8) == leader)) return null;
         string name = MemberName(reader, leader);

@@ -77,9 +77,8 @@ internal sealed partial class TeamBarApplication
         bool restore = command == GroupCommand.Follow && RestoreAfterFollow;
         // Include the bounded page-confirmation retries and time for the
         // receiving player to finish a short input before returning the bar.
-        // Invite types a command for each character and can retry a slow accept.
-        // Hold other buttons until it finishes. A repeat or target step could select
-        // a player for a character who is about to accept, which would stop them joining.
+        // Invite holds other buttons throughout. A repeat or target step could
+        // select a player for a character who is about to accept.
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(command == GroupCommand.Invite ? 25 : 10));
         using var priority = session.ReserveGroupInput();
         var token = cancellation.Token;
@@ -128,9 +127,7 @@ internal sealed partial class TeamBarApplication
             }
             if (command == GroupCommand.Invite)
             {
-                // Once the invites are out, the player can switch to another
-                // connected character without interrupting the accepts.
-                var invite = await GroupInviteRunner.Run(sender, roster, GroupTargetReader.CaptureMembership, c => GroupHotbutton.Read(c).InviteKey(),
+                GroupInviteRunner.Result invite = await GroupInviteRunner.Run(sender, roster, GroupTargetReader.CaptureMembership, c => GroupHotbutton.Read(c).InviteKey(),
                     (taps, observed, starting) => starting ? Send(taps, observed)
                         : BeginStep(taps, observed, PageRestoreActive, InputBlock) ?? Task.FromResult(false),
                     Active, PageRestoreActive, token, static (client, text) => new AbilityCommandGuard(client, text).Check,

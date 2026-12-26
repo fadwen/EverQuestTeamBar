@@ -310,14 +310,13 @@ public partial class SetupWindow
         check(InvitePanel.CommandStatus.IsVisible && !AssistPanel.CommandStatus.IsVisible && InvitePanel.Example.Text.StartsWith("/invite "),
             "The Invite card shows its own result and example.");
         RenderSettings(Path.Combine(directory, "invite-card.png"));
-        foreach (var command in GroupCommand.All)
+        foreach (GroupCommand command in GroupCommand.All)
         {
-            FocusManagerReset();
+            W.Input.FocusManager.SetFocusedElement(this, this);
             OpenGroupActionSettings(command); Settle();
             check(PanelFor(command).FirstControl is { IsVisible: true, IsEnabled: true } first && W.Input.FocusManager.GetFocusedElement(this) == first,
                 $"Editing the shared {command.Name} settings moves focus to a usable control on its card.");
         }
-        void FocusManagerReset() => W.Input.FocusManager.SetFocusedElement(this, this);
         InvitePanel.Instructions.IsExpanded = false;
         ShowGroupShortcutStatus(GroupCommand.Invite, "");
         ((C.ScrollViewer)ShortcutPreferencePanel.Child).ScrollToTop();

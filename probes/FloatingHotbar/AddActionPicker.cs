@@ -85,7 +85,7 @@ internal sealed class AddActionPicker : C.StackPanel
         presets.Children.Add(heading);
         presets.Children.Add(Text("Follow and Assist target the character you’re playing when you click. Invite groups your connected characters with that character.", "Text"));
         var group = new C.Primitives.UniformGrid { Columns = GroupCommand.All.Length, Margin = new(-3,9,-3,2) };
-        foreach (var command in GroupCommand.All)
+        foreach (GroupCommand command in GroupCommand.All)
         {
             var button = Button(command.ButtonLabel, () => newButton(command));
             button.Margin = new(3,0,3,6);

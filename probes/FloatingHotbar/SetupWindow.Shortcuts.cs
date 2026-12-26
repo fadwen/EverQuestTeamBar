@@ -60,7 +60,7 @@ public partial class SetupWindow
         {
             settings = settingsStore.Load();
             ShowKeyboardShortcutStatus(TeamBarApplication.Current?.KeyboardShortcutStatus ?? "");
-            foreach (var command in GroupCommand.All)
+            foreach (GroupCommand command in GroupCommand.All)
                 PanelFor(command).ShowStatus(TeamBarApplication.Current?.GroupStatus(command) ?? "");
             ShowShortcutRows();
         }
@@ -90,7 +90,7 @@ public partial class SetupWindow
         KeyRecorder.Stop();
         ShortcutRows.Children.Clear();
         ShowSwitchRows();
-        foreach (var command in GroupCommand.All) PanelFor(command).TriggerRows.Children.Clear();
+        foreach (GroupCommand command in GroupCommand.All) PanelFor(command).TriggerRows.Children.Clear();
         foreach (var choice in KeyboardShortcuts.PageChoices.Where(c => !KeyboardShortcuts.IsSharingToggle(c.Id)))
             if (GroupCommand.FromTrigger(choice.Id) is { } group)
                 PanelFor(group).RecordTrigger = AddKeyRow(PanelFor(group).TriggerRows, choice);
@@ -180,7 +180,6 @@ public partial class SetupWindow
         AddShortcutRow(panel, choice, settings.KeyboardBindings, button => RecordShortcut(choice, button),
             () => SaveKeyboardShortcut(choice, ""));
 
-    // Returns the button that records the key.
     internal static C.Button AddShortcutRow(C.StackPanel panel, ShortcutChoice choice, ShortcutBinding[] bindings,
         Action<C.Button> record, Action clearShortcut)
     {

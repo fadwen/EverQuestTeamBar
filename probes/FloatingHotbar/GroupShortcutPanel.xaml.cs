@@ -10,7 +10,6 @@ public partial class GroupShortcutPanel : C.UserControl
 
     internal C.Button? RecordTrigger { get; set; }
 
-    // Invite has nothing to refresh, so its first useful control is the trigger.
     internal C.Button? FirstControl => RefreshBindings.Visibility == W.Visibility.Visible ? RefreshBindings : RecordTrigger;
 
     internal void Configure(GroupCommand command, W.RoutedEventHandler refresh)
@@ -23,7 +22,6 @@ public partial class GroupShortcutPanel : C.UserControl
         Example.Text = command.SocialExample;
         if (command == GroupCommand.Invite)
         {
-            // Invites are typed and accepted with a standard EQ key. There are no hotbuttons to detect or override.
             RefreshBindings.Visibility = DetectionGrid.Visibility = Overrides.Visibility = W.Visibility.Collapsed;
             Description.Text = "The character you’re playing invites your other connected characters. " + command.DeliveryHint;
             InstructionsText.Text = "Enable Spell Bar Data and Screen Detection. Close EQ chat on every character, then use the shortcut from the character who should invite. For example, Team Bar types:";
