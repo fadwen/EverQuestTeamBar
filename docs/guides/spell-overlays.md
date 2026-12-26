@@ -27,7 +27,7 @@ Once the dock has a character column, the preview uses the same **+** controls a
 
 ![Choose Create New, Use Existing or a group command](images/dock-add-action.png)
 
-Click **+** inside a character column or on a dock edge. Choose **Create New** to build a button or **Use Existing** to [find a saved action](#reuse-an-action). The **Follow me** and **Assist me** group commands are also available immediately. Open **How EQ hotkeys work** to see both example socials.
+Click **+** inside a character column or on a dock edge. Choose **Create New** to build a button or **Use Existing** to [find a saved action](#reuse-an-action). The **Follow me**, **Assist me** and **Invite me** group commands are also available immediately. Open **How EQ hotkeys work** to see the Follow and Assist example socials.
 
 Inside a character column, **Create New** lets you search that character’s memorized spells, AAs and items by name or ID. Clear the search to see all creation options.
 
@@ -37,6 +37,7 @@ Inside a character column, **Create New** lets you search that character’s mem
 | **Display-only tracking** | Choose a memorized spell, AA or item. Leave **Display only · send no key** checked and click **+ Add**. |
 | **Key sequence** | Choose recipients, press **+** for each key or targeting step, then choose **Add to bar**. |
 | **Follow me** or **Assist me** | Choose a name and icon, then select **Add to bar**. These use your [group command settings](first-button.md#assist-or-follow-the-active-character). |
+| **Invite me** | Choose a name and icon, then select **Add to bar**. [How inviting works](first-button.md#invite-your-characters-to-a-group) |
 
 Shared controls offer sequences, Follow and Assist. Place spells, AAs and items in a character column. If the list is empty, check that the character is in EQ with a persona enabled for that column. You can also record a manual key sequence.
 

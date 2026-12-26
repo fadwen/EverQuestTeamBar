@@ -1,5 +1,11 @@
 # Team Bar release history
 
+## 0.1.0-beta.46
+
+- Use Invite me to group your connected characters with the character you’re playing. Add it as a button or record a shortcut under Settings → Keyboard Shortcuts → Invite all to sender. It works from any character, including one who isn’t in a group yet.
+- Invite skips characters who are already in the group. The others clear their target, accept about a second after the invites, and try again if they haven’t joined. Team Bar then names anyone who is missing.
+- Invite requires Screen Detection, Spell Bar Data and clear EQ chat on every character. Characters in another group are reported and stay in that group.
+
 ## 0.1.0-beta.45
 
 - Close EverQuest and Team Bar before installing this update so Setup can replace the keyboard sender.

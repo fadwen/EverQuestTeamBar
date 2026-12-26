@@ -117,6 +117,24 @@ Click the repeating button again to stop it. To include your healer for one Assi
 
 For **All follow sender**, **Return to previous target after Follow** is off by default. To use it, bind **Toggle Last Two Targets** in EQ for each recipient, save the EQ settings and refresh the Follow panel. Team Bar checks the persona’s primary and alternate bindings and skips ambiguous or unsupported keys. It tries to restore a prior living target only after changing targets for Follow, while the sender remains selected. A missing key leaves Follow available. Check the command status for an unconfirmed return. Use a plain follow social to avoid extra target changes.
 
+## Invite your characters to a group
+
+**Invite me** groups your other connected characters with the character you’re playing. There are no names to set up. Whoever is active sends the invites.
+
+1. Enable **Spell Bar Data** and **Screen Detection**, and connect your characters in **Action Buttons**. Close EQ chat on every character.
+2. Choose **Invite me** from **Action Buttons → + Add button**, or pick it when adding an action to a dock. For keyboard control, record a trigger for **Invite all to sender** in **Settings → Keyboard Shortcuts**.
+3. From the character who should invite, click the button or press and release the trigger. Keep that window active until the invites are typed. You can then switch to another connected character.
+
+Team Bar follows these steps:
+
+- Characters already in the group are skipped. Characters in another group are reported and stay there.
+- Each remaining character with a target presses Escape to clear it. If the target is still selected, they press it once more. Escape can also close an open EQ window. A character whose target can’t be cleared isn’t invited, because `/invite` would invite that target instead.
+- The active character types `/invite` with each name and keeps their own target.
+- About a second after the last invite, each character types `/invite` to accept. Anyone who hasn’t joined after two seconds tries again, up to three times in total.
+- The status names anyone who didn’t join.
+
+Only a group’s leader can invite. Invite always runs once and has no EQ hotkey overrides.
+
 ## Target a group member by name
 
 In a custom button, use **+ → Target group member** on a character or persona row. Select or type the other player’s name, then choose **Done**. For example, add **Target Oak**, then **Record key → Alt + 1**. The recipient uses its own current F2–F6 order and confirms Oak before the pause or next key. The group member must be present in the same zone. If the target cannot be verified, that recipient stops. To edit the name, click the step and choose **Change target**.

@@ -87,7 +87,7 @@ internal sealed partial class FloatingWorkspace
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         busy = true;
         BeginTapSequence(taps, sourceValid: valid, stepCompletion: completion);
-        Write(command == GroupCommand.Assist ? "assist_step" : "follow_step", new { clients = taps.Select(t => t.ProcessId) });
+        Write(command.Name.ToLowerInvariant() + "_step", new { clients = taps.Select(t => t.ProcessId) });
         return completion.Task;
     }
     internal bool OwnsShortcutWindow(nint window, uint pid) =>

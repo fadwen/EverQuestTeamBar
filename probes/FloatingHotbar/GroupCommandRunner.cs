@@ -228,12 +228,13 @@ internal static class GroupCommandRunner
     private static string? BlockedInput(Step step, Func<DetectedClient, RoutedTap, string?>? block)
     {
         if (block == null || step.Tap == null) return null;
-        // Don't open chat while a required key (e.g. W in /follow) is already held.
-        if (step.Recipient.Text is { Index: 0 } text)
-            foreach (var key in text.Keys)
-                if (block(step.Recipient.Client, key) is { } reason) return reason;
-        return block(step.Recipient.Client, step.Tap);
+        return (step.Recipient.Text is { Index: 0 } text ? BlockedText(step.Recipient.Client, text.Keys, block) : null)
+            ?? block(step.Recipient.Client, step.Tap);
     }
+
+    // Don't open chat while a required key (e.g. W in /follow) is already held.
+    internal static string? BlockedText(DetectedClient client, RoutedTap[] keys, Func<DetectedClient, RoutedTap, string?> block) =>
+        keys.Select(key => block(client, key)).FirstOrDefault(reason => reason != null);
 
     // A released Assist key does not establish which spawn EQ selected.
     // Recheck the group and exact goal together before yielding the input reservation.
@@ -394,7 +395,7 @@ internal static class GroupCommandRunner
         }
     }
 
-    private static RoutedTap Tap(DetectedClient client, string chord)
+    internal static RoutedTap Tap(DetectedClient client, string chord)
     {
         var key = SpellOverlayKey.Parse(chord);
         return new(client.ProcessId, client.Character.Class, client.Character.Name, chord, key.Scan, key.Modifiers);

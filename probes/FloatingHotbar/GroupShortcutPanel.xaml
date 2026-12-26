@@ -27,7 +27,7 @@
             ToolTip="Refresh detected characters and saved EQ bindings"/>
     <TextBlock x:Name="Description" Margin="0,0,8,0" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
    </DockPanel>
-   <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource Surface}">
+   <Border x:Name="DetectionGrid" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Background="{DynamicResource Surface}">
     <StackPanel>
      <Border Background="{DynamicResource ButtonSurface}" CornerRadius="5,5,0,0" Padding="12,8">
       <Grid>

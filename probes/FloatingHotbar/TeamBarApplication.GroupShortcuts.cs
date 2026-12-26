@@ -77,7 +77,8 @@ internal sealed partial class TeamBarApplication
         bool restore = command == GroupCommand.Follow && RestoreAfterFollow;
         // Include the bounded page-confirmation retries and time for the
         // receiving player to finish a short input before returning the bar.
-        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        // Invite types a command for each character and can retry a slow accept.
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(command == GroupCommand.Invite ? 25 : 10));
         using var priority = session.ReserveGroupInput();
         var token = cancellation.Token;
         bool SessionValid() => priority.Valid && !exiting && !disposed && installerExit?.IsRequested != true && (buttonValid?.Invoke() ?? keyboardShortcutsEnabled) &&
@@ -90,8 +91,9 @@ internal sealed partial class TeamBarApplication
         bool HasFocus(bool anyConnected) => GroupFocusAllowed(GameViewWindows.InputRoot(Native.GetForegroundWindow().ToInt64()),
             origin, session.ShortcutClients, anyConnected);
         bool Active() => SessionValid() && HasFocus(repeatedAssist != null);
-        // Only page cleanup can follow a manual focus change to another EQ
-        // client. Never redirect the group action or a previous-target toggle.
+        // Only page cleanup and accepting an invite can follow a manual focus
+        // change to another EQ client. Never redirect the group action or a
+        // previous-target toggle.
         bool PageRestoreActive() => SessionValid() && HasFocus(true);
         string? InputBlock(DetectedClient client, RoutedTap tap) => ButtonInputBlock(client, tap);
         string? ReturnBlock(DetectedClient client, RoutedTap tap) => ButtonInputBlock(client, tap, restoringPage: true);
@@ -123,6 +125,19 @@ internal sealed partial class TeamBarApplication
                 return;
             }
             bool anySent = false;
+            if (command == GroupCommand.Invite)
+            {
+                // Once the invites are out, the player can switch to another
+                // connected character without interrupting the accepts.
+                string invited = await GroupInviteRunner.Run(sender, roster, GroupTargetReader.CaptureMembership,
+                    (taps, observed, starting) => starting ? Send(taps, observed)
+                        : BeginStep(taps, observed, PageRestoreActive, InputBlock) ?? Task.FromResult(false),
+                    Active, PageRestoreActive, token, static (client, text) => new AbilityCommandGuard(client, text).Check,
+                    InputBlock, count => anySent = count > 0);
+                if (buttonValid == null && !anySent) RecordIgnoredShortcut(command.Trigger, ShortcutIgnoreReason.GroupUnavailable);
+                ReportGroup(command, invited);
+                return;
+            }
             var result = await GroupCommandRunner.Run(command, sender, roster, keys, GroupTargetReader.Capture,
                 GroupTargetReader.PartyKey, Send, Active, token, restore ? c => GroupHotbutton.Read(c).LastTargetKey() : null,
                 repeatAssist: repeatedAssist != null, waitForAssist: priority.RepeatsFor,

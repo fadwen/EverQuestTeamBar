@@ -47,6 +47,7 @@ public partial class SetupWindow
         };
         if (!review && TeamBarApplication.Current is { } app) app.RestoreAfterFollow = settings.RestoreAfterFollow;
         AssistPanel.Configure(GroupCommand.Assist, RefreshBindings_Click);
+        InvitePanel.Configure(GroupCommand.Invite, RefreshBindings_Click);
         try { if (!review) TeamBarApplication.Current?.ApplyPassThroughSettings(settings); }
         catch (System.ComponentModel.Win32Exception error) { ShortcutStatus.Text = error.Message; }
     }
@@ -59,8 +60,8 @@ public partial class SetupWindow
         {
             settings = settingsStore.Load();
             ShowKeyboardShortcutStatus(TeamBarApplication.Current?.KeyboardShortcutStatus ?? "");
-            FollowPanel.ShowStatus(TeamBarApplication.Current?.GroupStatus(GroupCommand.Follow) ?? "");
-            AssistPanel.ShowStatus(TeamBarApplication.Current?.GroupStatus(GroupCommand.Assist) ?? "");
+            foreach (var command in GroupCommand.All)
+                PanelFor(command).ShowStatus(TeamBarApplication.Current?.GroupStatus(command) ?? "");
             ShowShortcutRows();
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -73,7 +74,8 @@ public partial class SetupWindow
         SharingStatus.Text = ShortcutStatus.Text;
     }
 
-    private GroupShortcutPanel PanelFor(GroupCommand command) => command == GroupCommand.Assist ? AssistPanel : FollowPanel;
+    private GroupShortcutPanel PanelFor(GroupCommand command) => command == GroupCommand.Assist ? AssistPanel
+        : command == GroupCommand.Invite ? InvitePanel : FollowPanel;
 
     internal void ShowGroupShortcutStatus(GroupCommand command, string status) => PanelFor(command).ShowStatus(status);
 
@@ -88,10 +90,9 @@ public partial class SetupWindow
         KeyRecorder.Stop();
         ShortcutRows.Children.Clear();
         ShowSwitchRows();
-        FollowPanel.TriggerRows.Children.Clear();
-        AssistPanel.TriggerRows.Children.Clear();
+        foreach (var command in GroupCommand.All) PanelFor(command).TriggerRows.Children.Clear();
         foreach (var choice in KeyboardShortcuts.PageChoices.Where(c => !KeyboardShortcuts.IsSharingToggle(c.Id)))
-            AddKeyRow(GroupCommand.FromTrigger(choice.Id) is { } command ? PanelFor(command).TriggerRows : ShortcutRows, choice);
+            AddKeyRow(GroupCommand.FromTrigger(choice.Id) is { } group ? PanelFor(group).TriggerRows : ShortcutRows, choice);
         ShowGroupRows();
     }
 

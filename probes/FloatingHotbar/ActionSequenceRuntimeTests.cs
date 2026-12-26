@@ -86,6 +86,7 @@ internal static class ActionSequenceRuntimeTests
         ActionTargetReaderTests.Run(Check);
         GroupHotbuttonPageTests.Run(Check);
         Task.Run(() => GroupCommandTests.Run(Check)).GetAwaiter().GetResult();
+        Task.Run(() => GroupInviteTests.Run(Check)).GetAwaiter().GetResult();
         CollectorFormat.WriteNew(output, new { passed = true, checks, gameInput = false, processMemoryRead = false });
     }
 
