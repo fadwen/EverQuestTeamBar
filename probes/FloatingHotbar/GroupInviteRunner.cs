@@ -1,16 +1,19 @@
 namespace TeamBar;
 
 // Clear targets, invite by name, wait a beat, accept, then confirm the group.
-// An accept with nothing pending invites the selected player instead, so no
-// character types /invite without a name while they have a target.
+// Characters accept with EQ's Invite/Follow key, or type /invite without that key.
+// Either one acts on a selected player instead, so nobody accepts with a target.
+// Pressed with no target and no invite, both do nothing, so an early try is safe.
 internal static class GroupInviteRunner
 {
     // Most invites arrive within a second. Retries cover the slower ones without
-    // making every invite wait for the worst case.
-    internal sealed record Timing(int ClearMs = 850, int InputWaitMs = 1000, int ArrivalMs = 1000, int JoinMs = 2000);
-    private const int ClearAttempts = 2, AcceptAttempts = 3;
-    internal const string Accept = "/invite";
+    // making every invite wait for the worst case. Typing takes longer than a key.
+    internal sealed record Timing(int ClearMs = 850, int InputWaitMs = 1000, int ArrivalMs = 1000, int RetryMs = 1000, int JoinMs = 2000);
+    private const int ClearAttempts = 2, KeyAccepts = 5, TypedAccepts = 3;
+    private const string Command = "/invite";
     private const string Unread = "Group or target reading unavailable.";
+    private const string Undelivered = "Sender busy, focus changed or delivery unconfirmed.";
+    private const string NewTarget = "Selected a target before accepting. Check EQ chat and accept the invite there.";
     private const string OtherGroup = "Already in another group. Leave it before inviting.";
 
     private sealed class Typing(DetectedClient client, TypeTextStep text, GroupCommandRunner.CheckChat check, long giveUp)
@@ -26,7 +29,7 @@ internal static class GroupInviteRunner
     }
 
     internal static async Task<string> Run(DetectedClient sender, DetectedClient[] roster,
-        Func<DetectedClient, GroupMembership> capture, Func<RoutedTap[], long, bool, Task<bool>> send,
+        Func<DetectedClient, GroupMembership> capture, Func<DetectedClient, string?> acceptKey, Func<RoutedTap[], long, bool, Task<bool>> send,
         Func<bool> inviting, Func<bool> accepting, CancellationToken token,
         Func<DetectedClient, TypeTextStep, GroupCommandRunner.CheckChat> chatGuard,
         Func<DetectedClient, RoutedTap, string?>? inputBlock = null, Action<int>? deliverySummary = null, Timing? timing = null)
@@ -56,42 +59,80 @@ internal static class GroupInviteRunner
         int wanted = pending.Count;
 
         pending = await ClearTargets(pending);
-        var invited = new List<DetectedClient>();
+        var invited = new Dictionary<DetectedClient, long>();
         foreach (var client in pending)
         {
             // EQ ignores case in names. Lowercase needs no Shift key.
-            var command = NewText(sender, $"{Accept} {client.Character.Name.ToLowerInvariant()}");
+            var command = NewText(sender, $"{Command} {client.Character.Name.ToLowerInvariant()}");
             await Type([command], inviting, starting: true);
-            if (command.Problem is not { } problem) { invited.Add(client); continue; }
+            if (command.Problem is not { } problem) { invited[client] = Environment.TickCount64; continue; }
             // An unfinished command can still be in the sender's chat. Never type another one after it.
             issues.Add($"{leader} · Invites stopped before {client.Character.Name}. {problem}");
             break;
         }
         deliverySummary?.Invoke(invited.Count);
 
-        pending = [.. invited];
-        for (int attempt = 0; pending.Count > 0 && attempt < AcceptAttempts; attempt++)
-        {
-            if (attempt == 0) await Task.Delay(timing.ArrivalMs, token);
-            pending = await Task.Run(() => pending.Where(c => !Joined(c)).ToList(), token);
-            var accepts = pending.Select(c => NewText(c, Accept)).ToArray();
-            await Type(accepts, accepting, starting: false);
-            foreach (var failed in accepts.Where(a => a.Problem != null))
-            {
-                Skip(failed.Client, failed.Problem!);
-                pending.Remove(failed.Client);
-            }
-            long until = Environment.TickCount64 + timing.JoinMs;
-            while (pending.Count > 0 && Environment.TickCount64 < until)
-            {
-                await Task.Delay(100, token);
-                pending = await Task.Run(() => pending.Where(c => !Joined(c)).ToList(), token);
-            }
-        }
-        foreach (var client in pending) Skip(client, "Did not join. Check EQ chat for the reason.");
-        var joined = await Task.Run(() => invited.Where(Joined).ToArray(), token);
+        foreach (var client in await Accept(invited)) Skip(client, "Did not join. Check EQ chat for the reason.");
+        var joined = await Task.Run(() => invited.Keys.Where(Joined).ToArray(), token);
         foreach (var client in joined) skipped.Remove(client);
         return Report($"{joined.Length} of {wanted} joined {leader}.");
+
+        // Each character accepts on their own schedule and presses again if the
+        // invite had not arrived. Nobody waits for a pause that suits the slowest window.
+        async Task<List<DetectedClient>> Accept(Dictionary<DetectedClient, long> sentAt)
+        {
+            var keys = await Task.Run(() => sentAt.Keys.ToDictionary(c => c, acceptKey), token);
+            var waiting = sentAt.ToDictionary(s => s.Key, s => (Tries: 0, Due: s.Value + timing.ArrivalMs));
+            var missing = new List<DetectedClient>();
+            while (waiting.Count > 0)
+            {
+                Continue(accepting);
+                long observed = Environment.TickCount64;
+                var due = waiting.Where(w => w.Value.Due <= observed).Select(w => w.Key).ToHashSet();
+                var readings = await Task.Run(() => waiting.Keys.Select(c => (Client: c, Joined: Joined(c),
+                    Target: due.Contains(c) && keys[c] != null ? Targeted(c) : false)).ToArray(), token);
+                Continue(accepting);
+                var taps = new List<RoutedTap>();
+                var typed = new List<Typing>();
+                foreach (var (client, joined, target) in readings)
+                {
+                    if (joined) { waiting.Remove(client); continue; }
+                    if (!due.Contains(client)) continue;
+                    var (tries, dueAt) = waiting[client];
+                    string? key = keys[client];
+                    if (tries == (key == null ? TypedAccepts : KeyAccepts)) { missing.Add(client); waiting.Remove(client); continue; }
+                    if (key == null) { typed.Add(NewText(client, Command)); continue; }
+                    if (target == true) { Skip(client, NewTarget); waiting.Remove(client); continue; }
+                    var tap = GroupCommandRunner.Tap(client, key);
+                    string? held = target == null ? Unread : inputBlock?.Invoke(client, tap) is { } reason ? $"Accept skipped · {reason}." : null;
+                    if (held == null) taps.Add(tap);
+                    else if (observed >= dueAt + timing.InputWaitMs) { Skip(client, held); waiting.Remove(client); }
+                }
+                if (taps.Count > 0)
+                {
+                    // An undelivered key uses up a try. Pressing it again later is safe.
+                    await send(taps.ToArray(), observed, false);
+                    foreach (var client in taps.Select(t => sentAt.Keys.Single(c => c.ProcessId == t.ProcessId)))
+                        waiting[client] = (waiting[client].Tries + 1, Environment.TickCount64 + timing.RetryMs);
+                }
+                if (typed.Count > 0)
+                {
+                    await Type(typed.ToArray(), accepting, starting: false);
+                    foreach (var draft in typed)
+                        if (draft.Problem == null) waiting[draft.Client] = (waiting[draft.Client].Tries + 1, Environment.TickCount64 + timing.JoinMs);
+                        else { Skip(draft.Client, draft.Problem); waiting.Remove(draft.Client); }
+                }
+                if (waiting.Count > 0) await Task.Delay(50, token);
+            }
+            return missing;
+        }
+
+        // Null means the reading failed.
+        bool? Targeted(DetectedClient client)
+        {
+            try { return capture(client).Target != null; }
+            catch (Exception error) when (GroupCommandRunner.ReadFailure(error)) { return null; }
+        }
 
         Typing NewText(DetectedClient client, string text)
         {
@@ -147,7 +188,7 @@ internal static class GroupInviteRunner
                     foreach (var client in taps.Select(t => clients.Single(c => c.ProcessId == t.ProcessId)))
                     {
                         if (sent) waiting[client] = (waiting[client].Sent + 1, Environment.TickCount64 + timing.ClearMs);
-                        else { Skip(client, "Sender busy, focus changed or delivery unconfirmed."); waiting.Remove(client); }
+                        else { Skip(client, Undelivered); waiting.Remove(client); }
                     }
                 }
                 if (waiting.Count > 0) await Task.Delay(50, token);
@@ -161,7 +202,7 @@ internal static class GroupInviteRunner
         {
             try
             {
-                var result = chatGuard(client, new(Accept, true))(1, Environment.TickCount64);
+                var result = chatGuard(client, new(Command, true))(1, Environment.TickCount64);
                 if (result != AbilityCommandGuard.Result.Allow) return (false, AbilityCommandGuard.Message(result));
                 var reading = capture(client);
                 return (reading.Target != null, reading.Others.Length > 0 && !reading.Includes(leader) ? OtherGroup : null);
@@ -200,7 +241,7 @@ internal static class GroupInviteRunner
                     bool sent = await send(batch.Select(d => d.Keys[d.Index]).ToArray(), observed, starting);
                     foreach (var draft in batch)
                     {
-                        if (!sent) { draft.Problem = "Sender busy, focus changed or delivery unconfirmed."; continue; }
+                        if (!sent) { draft.Problem = Undelivered; continue; }
                         draft.Index++;
                         draft.GiveUp = Environment.TickCount64 + timing.InputWaitMs;
                     }
@@ -218,7 +259,7 @@ internal static class GroupInviteRunner
                 {
                     if (capture(draft.Client).Target != null)
                     {
-                        draft.Problem = "Selected a target before accepting. Check EQ chat and accept the invite there.";
+                        draft.Problem = NewTarget;
                         return (false, null);
                     }
                 }

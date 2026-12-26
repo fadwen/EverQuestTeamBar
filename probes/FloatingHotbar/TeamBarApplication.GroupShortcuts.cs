@@ -129,7 +129,7 @@ internal sealed partial class TeamBarApplication
             {
                 // Once the invites are out, the player can switch to another
                 // connected character without interrupting the accepts.
-                string invited = await GroupInviteRunner.Run(sender, roster, GroupTargetReader.CaptureMembership,
+                string invited = await GroupInviteRunner.Run(sender, roster, GroupTargetReader.CaptureMembership, c => GroupHotbutton.Read(c).InviteKey(),
                     (taps, observed, starting) => starting ? Send(taps, observed)
                         : BeginStep(taps, observed, PageRestoreActive, InputBlock) ?? Task.FromResult(false),
                     Active, PageRestoreActive, token, static (client, text) => new AbilityCommandGuard(client, text).Check,

@@ -3,7 +3,7 @@ using TeamBar;
 
 internal static class GroupInviteTests
 {
-    private static readonly GroupInviteRunner.Timing Fast = new(ClearMs: 60, InputWaitMs: 150, ArrivalMs: 40, JoinMs: 150);
+    private static readonly GroupInviteRunner.Timing Fast = new(ClearMs: 60, InputWaitMs: 150, ArrivalMs: 40, RetryMs: 80, JoinMs: 150);
     private static readonly ObservedTarget Wolf = new(90, "a wolf", 10, 1, "NPC"), Oak = new(23, "Oak", 130, 0, "Player");
 
     // A small stand-in for EQ. /invite without a name accepts a waiting invite,
@@ -26,6 +26,8 @@ internal static class GroupInviteTests
         internal readonly List<string> Commands = [];
         internal readonly List<RoutedTap[]> Batches = [];
         internal int InviteDelay, Delivered = -1;
+        // The default covers characters without a usable Invite/Follow key.
+        internal Func<DetectedClient, string?> AcceptKey = _ => null;
         internal bool LeaderReadable = true;
        
         internal Func<DetectedClient, RoutedTap, string?>? Block;
@@ -63,6 +65,11 @@ internal static class GroupInviteTests
                 {
                     if (++player.Escapes > player.StubbornEscapes) player.Target = null;
                 }
+                else if (tap.Key == "Ctrl+I")
+                {
+                    if (player.Draft.Length != 0) throw new Exception("Pressed the accept key over open chat.");
+                    Enter(player, "/invite", "Ctrl+I");
+                }
                 else if (tap.Key != "Enter") player.Draft += tap.Key == "Space" ? " " : tap.Key.ToLowerInvariant();
                 else
                 {
@@ -73,9 +80,9 @@ internal static class GroupInviteTests
             return Task.FromResult(true);
         }
 
-        private void Enter(Player player, string command)
+        private void Enter(Player player, string command, string? key = null)
         {
-            Commands.Add($"{player.Name}: {command}");
+            Commands.Add($"{player.Name}: {key ?? command}");
             string name = command.Length > 8 ? command[8..] : "";
             if (name.Length == 0 && player.Target == null)
             {
@@ -106,7 +113,7 @@ internal static class GroupInviteTests
         }
 
         internal Task<string> Run(DetectedClient? sender = null, params DetectedClient[] extra) => GroupInviteRunner.Run(sender ?? Leader,
-            [Leader, First, Second, .. extra], Read, Send, () => Inviting(), () => Accepting(), default, Guard, Block, count => Delivered = count, Fast);
+            [Leader, First, Second, .. extra], Read, c => AcceptKey(c), Send, () => Inviting(), () => Accepting(), default, Guard, Block, count => Delivered = count, Fast);
     }
 
     internal static async Task Run(Action<bool, string> check)
@@ -155,9 +162,9 @@ internal static class GroupInviteTests
         check(result.Contains("0 of 2") && result.Contains("Elm · Already in another group") && game.Batches.Count == 0,
             "Characters in another group are reported and never removed from it.");
 
-        game = new Game { InviteDelay = 250 };
+        game = new Game { InviteDelay = 400 };
         result = await game.Run();
-        check(result == "Invite · 2 of 2 joined Oak." && game.Commands.Count(c => c == "Ash: /invite") is 2 or 3,
+        check(result == "Invite · 2 of 2 joined Oak." && game.Commands.Count(c => c == "Ash: /invite") > 1,
             "An accept that arrives before the invite is retried · " + result);
 
         game = new Game();
@@ -222,7 +229,60 @@ internal static class GroupInviteTests
         check(result.Contains("2 of 2") && result.Contains("Fir · Needs a verified") && result.Contains("Yew · Needs a verified"),
             "Unverified and Beta sessions are skipped with a reason.");
 
+        await TestAcceptKey(check);
         TestMembership(check);
+    }
+
+    private static async Task TestAcceptKey(Action<bool, string> check)
+    {
+        var game = new Game { AcceptKey = _ => "Ctrl+I" };
+        game[game.First].Target = Oak;
+        string result = await game.Run();
+        check(result == "Invite · 2 of 2 joined Oak." && game.Commands.Take(2).SequenceEqual(["Oak: /invite elm", "Oak: /invite ash"]) &&
+            game.Commands.Skip(2).Order().SequenceEqual(["Ash: Ctrl+I", "Elm: Ctrl+I"]) &&
+            game.Batches.SelectMany(b => b).All(t => t.ProcessId == 1 || t.TextIndex == 0),
+            "Characters accept with one key press and type nothing · " + result);
+
+        game = new Game { AcceptKey = c => c.ProcessId == 2 ? "Ctrl+I" : null };
+        result = await game.Run();
+        check(result == "Invite · 2 of 2 joined Oak." && game.Commands.Contains("Elm: Ctrl+I") && game.Commands.Contains("Ash: /invite"),
+            "A character without a usable key types /invite while the others press theirs.");
+
+        game = new Game { AcceptKey = _ => "Ctrl+I", InviteDelay = 150 };
+        result = await game.Run();
+        check(result == "Invite · 2 of 2 joined Oak." && game.Commands.Count(c => c == "Ash: Ctrl+I") > 1,
+            "A key pressed before the invite arrives is pressed again · " + result);
+
+        game = new Game { AcceptKey = _ => "Ctrl+I" };
+        game[game.Second].LostAccepts = 99;
+        result = await game.Run();
+        check(result.Contains("1 of 2 joined Oak. Ash · Did not join") && game.Commands.Count(c => c == "Ash: Ctrl+I") == 5 &&
+            game.Commands.Count(c => c == "Elm: Ctrl+I") == 1, "Key presses are limited and stop once a character joins · " + result);
+
+        game = new Game { AcceptKey = _ => "Ctrl+I" };
+        game.BeforeSend = _ => { if (game.Commands.Any(c => c.EndsWith("ash"))) game.BeforeSend = null; else game[game.Second].Target = Oak; };
+        result = await game.Run();
+        check(result.Contains("1 of 2") && result.Contains("Ash · Selected a target") && !game.Commands.Contains("Ash: Ctrl+I") &&
+            game[game.Leader].InvitedBy == null, "The key is never pressed with a target, because it would invite or follow that player · " + result);
+
+        int refused = 0;
+        game = new Game { AcceptKey = _ => "Ctrl+I", Accepts = tap => tap.Key != "Ctrl+I" || ++refused > 2 };
+        result = await game.Run();
+        check(result == "Invite · 2 of 2 joined Oak." && refused > 2, "An undelivered key press is tried again · " + result);
+
+        game = new Game { AcceptKey = _ => "Ctrl+I", Block = (c, tap) => c.ProcessId == 3 && tap.Key == "Ctrl+I" ? "modifier held" : null };
+        result = await game.Run();
+        check(result.Contains("1 of 2") && result.Contains("Ash · Accept skipped · modifier held.") && !game.Commands.Contains("Ash: Ctrl+I"),
+            "Input held on the receiving window is never combined with the key.");
+
+        static string? Key(string[] settings, params string[] persona) =>
+            new GroupHotbutton.SavedBindings(["[KeyMaps]", .. persona], ["[KeyMaps]", .. settings]).InviteKey();
+        const string name = "KEYMAPPING_INVITE_FOLLOW_";
+        check(Key([]) == "Ctrl+I" && Key([name + "1=268435491"]) == "Alt+H" && Key([name + "1=268435491"], name + "1=1610612757") == "Ctrl+Shift+Y",
+            "The invite key defaults to Ctrl+I and follows EQ and persona changes.");
+        check(Key([name + "1=0"]) == null && Key([name + "1=0", name + "2=268435491"]) == "Alt+H" && Key([], "KEYMAPPING_HOT4_1_1=536870935") == null &&
+            new GroupHotbutton.SavedBindings([], [], "Unreadable.").InviteKey() == null,
+            "A cleared key, a key shared with a hotbutton or unreadable settings fall back to typing.");
     }
 
     private static void TestMembership(Action<bool, string> check)

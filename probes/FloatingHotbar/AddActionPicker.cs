@@ -93,7 +93,7 @@ internal sealed class AddActionPicker : C.StackPanel
             group.Children.Add(button);
         }
         presets.Children.Add(group);
-        presets.Children.Add(Text("Without an EQ hotkey, Team Bar types /follow or /assist and presses Enter. Invite is always typed. The character’s chat must be clear.", "Muted"));
+        presets.Children.Add(Text("Without an EQ hotkey, Team Bar types /follow or /assist and presses Enter. Invite types /invite with each name. The character’s chat must be clear.", "Muted"));
         presets.Children.Add(Examples());
         resultScroll.Content = results;
         Children.Add(resultScroll);

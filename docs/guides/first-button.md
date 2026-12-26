@@ -130,8 +130,10 @@ Team Bar follows these steps:
 - Characters already in the group are skipped. Characters in another group are reported and stay there.
 - Each remaining character with a target presses Escape to clear it. If the target is still selected, they press it once more. Escape can also close an open EQ window. A character whose target can’t be cleared isn’t invited, because `/invite` would invite that target instead.
 - The active character types `/invite` with each name and keeps their own target.
-- About a second after the last invite, each character types `/invite` to accept. Anyone who hasn’t joined after two seconds tries again, up to three times in total.
+- About a second after their own invite, each character presses their EQ **Invite/Follow** key to accept. Anyone who hasn’t joined presses it again each second, up to five times in total.
 - The status names anyone who didn’t join.
+
+The Invite/Follow key is Ctrl+I unless you changed it in EQ. Team Bar reads each character’s saved key. If it is cleared or shared with another action, that character types `/invite` instead, up to three times.
 
 Only a group’s leader can invite. Invite always runs once and has no EQ hotkey overrides.
 
