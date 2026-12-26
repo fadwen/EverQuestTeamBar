@@ -12,14 +12,17 @@ internal sealed record GroupCommand(string Name, string Trigger, string KeyPrefi
 {
     internal static readonly GroupCommand Follow = new("Follow", "follow-sender", "follow-key:");
     internal static readonly GroupCommand Assist = new("Assist", "assist-sender", "assist-key:");
-    internal static GroupCommand? FromTrigger(string action) =>
-        action == Follow.Trigger ? Follow : action == Assist.Trigger ? Assist : null;
+    // Invites name each character, so there is no social to detect or override.
+    internal static readonly GroupCommand Invite = new("Invite", "invite-sender", "invite-key:");
+    internal static readonly GroupCommand[] All = [Follow, Assist, Invite];
+    internal static GroupCommand? FromTrigger(string action) => Array.Find(All, c => c.Trigger == action);
     internal static bool IsOverride(string action) => Follow.OwnsKey(action) || Assist.OwnsKey(action);
 
     internal string ButtonLabel => Name + " me";
-    internal string ButtonIcon => this == Follow ? "follow" : "target";
+    internal string ButtonIcon => this == Follow ? "follow" : this == Invite ? "flag" : "target";
     internal string ButtonHint => this == Assist
         ? "Click to assist the character you’re playing."
+        : this == Invite ? "Click once to invite your other connected characters to the group of the character you’re playing."
         : $"{Title} · Click once from the active EQ window. Uses Settings → Keyboard Shortcuts.";
     internal string HintFor(StandaloneButton button)
     {
@@ -28,9 +31,11 @@ internal sealed record GroupCommand(string Name, string Trigger, string KeyPrefi
     }
     internal string Slash => "/" + Name.ToLowerInvariant();
     internal string TypedInput => Slash + " + Enter";
-    internal string DeliveryHint => $"Team Bar uses each character’s hotkey. If none is assigned, it types {Slash} and presses Enter when EQ chat is clear.";
-    internal string SocialExample => this == Assist ? Slash + "\n/attack on\n/disc Ceremonial Bloodletting" : Slash;
-    internal string Title => "All " + Name.ToLowerInvariant() + " sender";
+    internal string DeliveryHint => this == Invite
+        ? "Characters already in the group are skipped. The others clear their target and accept with EQ’s Invite/Follow key. Every character’s EQ chat must be clear."
+        : $"Team Bar uses each character’s hotkey. If none is assigned, it types {Slash} and presses Enter when EQ chat is clear.";
+    internal string SocialExample => this == Invite ? "/invite Oak\n/invite Elm" : this == Assist ? Slash + "\n/attack on\n/disc Ceremonial Bloodletting" : Slash;
+    internal string Title => this == Invite ? "Invite all to sender" : "All " + Name.ToLowerInvariant() + " sender";
     internal bool OwnsKey(string action) => action.StartsWith(KeyPrefix, StringComparison.Ordinal);
     internal string KeyId(string name, string? persona) => KeyPrefix + name.ToUpperInvariant() + ":" + (persona ?? "*");
     internal string? Key(IEnumerable<ShortcutBinding> bindings, CharacterIdentity character)
@@ -71,7 +76,8 @@ internal static class KeyboardShortcuts
         new(Sharing, "Toggle key pass-through"),
         new(MouseSharing, "Toggle mouse sharing"),
         new(GroupCommand.Follow.Trigger, GroupCommand.Follow.Title),
-        new(GroupCommand.Assist.Trigger, GroupCommand.Assist.Title)
+        new(GroupCommand.Assist.Trigger, GroupCommand.Assist.Title),
+        new(GroupCommand.Invite.Trigger, GroupCommand.Invite.Title)
     ];
 
     internal static ShortcutChoice[] Choices(string profile, TeamDefinition team, SavedButton[] buttons)

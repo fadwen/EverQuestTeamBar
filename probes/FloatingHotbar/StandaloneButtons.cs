@@ -15,7 +15,7 @@ internal sealed record StandaloneButton(int Version, string Id, string Label, Ch
     public string? RepeatAssistLeader { get; init; }
     internal bool ReceivesRepeatedAssist(string name) => Preset == TeamBar.GroupCommand.Assist &&
         (RepeatAssistCharacters is null || RepeatAssistCharacters.Contains(name, StringComparer.OrdinalIgnoreCase));
-    internal bool CanRepeat => Preset != TeamBar.GroupCommand.Follow;
+    internal bool CanRepeat => Preset is not { } command || command == TeamBar.GroupCommand.Assist;
     // Older buttons allowed holding by default. New editors opt in explicitly.
     // A keyboard shortcut to toggle repeat is independent of the mouse gesture.
     public bool AllowRepeat { get; init; } = true;
@@ -90,7 +90,7 @@ internal static class StandaloneButtons
             value.TargetRequirement != TargetRequirement.Any || value.StopOnTargetChange || value.RestoreHotbarPages))
             throw new InvalidDataException("Group buttons use the shared command settings.");
         if (!value.CanRepeat && value.RepeatInterval is not null)
-            throw new InvalidDataException("Follow runs once and cannot repeat.");
+            throw new InvalidDataException($"{value.Preset!.Name} runs once and cannot repeat.");
         if (value.Preset == TeamBar.GroupCommand.Assist)
             ActionSequenceSettings.ValidateRepeatInterval(value.RepeatInterval);
         Routing.Validate(value.AsTeam(), [], requireClients: false);

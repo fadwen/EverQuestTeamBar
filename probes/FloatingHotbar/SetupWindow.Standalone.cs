@@ -208,7 +208,7 @@ public partial class SetupWindow
         SaveStandalone(); ReferenceDeletionSelfTest(StandaloneTests.Check);
         StandaloneTests.Check(StandaloneButtons.Load(profilePath).Length == 0 && !File.Exists(StandaloneButtons.PathFor(profilePath, id)),
             "Deleting the last standalone must leave an empty library without restoring archived buttons.");
-        foreach (var command in new[] { GroupCommand.Follow, GroupCommand.Assist })
+        foreach (GroupCommand command in GroupCommand.All)
         {
             AddLibraryButton(command); Settle();
             bool assist = command == GroupCommand.Assist;

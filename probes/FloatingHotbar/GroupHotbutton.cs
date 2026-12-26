@@ -26,6 +26,15 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
         internal HotbarPages? Pages { get; init; }
         internal (string Name, int Code)[] Keys => EqKeyMap.Effective(Settings, EqKeyMap.Entries(Character));
         internal string? LastTargetKey() => Problem is null ? ResolveKey(Keys, "KEYMAPPING_TOGGLETWOTARGETS_") : null;
+        // EQ saves this key only after the player changes it. An unbound or shared key is null.
+        internal string? InviteKey()
+        {
+            const string prefix = "KEYMAPPING_INVITE_FOLLOW_";
+            const int ctrlI = 0x20000017;
+            if (Problem is not null) return null;
+            (string Name, int Code)[] keys = Keys;
+            return ResolveKey(keys.Any(k => k.Name == prefix + "1") ? keys : [.. keys, (prefix + "1", ctrlI)], prefix);
+        }
         internal string? PageKey(int bar, int page) => Problem is null ? DirectPageKey(Keys, bar, page) : null;
 
         internal GroupHotbutton Find(GroupCommand command) => Problem is null

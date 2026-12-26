@@ -19,7 +19,7 @@ If you have saved columns, you can also start with **Use a saved column…** bef
 
 Once the dock has a character column, the preview uses the same **+** controls as the live pencil editor.
 
-- Click **+** on a free outer edge to start a shared group there. Choose a saved button or create a sequence, Follow or Assist. Canceling leaves the edge empty.
+- Click **+** on a free outer edge to start a shared group there. Choose a saved button or create a sequence, Follow, Assist or Invite. Canceling leaves the edge empty.
 - Use **+** below a shared group to add a row, beside a row to add a column, or in a gap to fill that slot.
 - Each edge with buttons appears beneath the dock name as **Left Dock**, **Top Dock**, **Right Dock** or **Bottom Dock**. Select an edge to highlight its groups in the full preview. Removing its last button hides that row and brings back the edge’s **+**.
 
@@ -27,7 +27,7 @@ Once the dock has a character column, the preview uses the same **+** controls a
 
 ![Choose Create New, Use Existing or a group command](images/dock-add-action.png)
 
-Click **+** inside a character column or on a dock edge. Choose **Create New** to build a button or **Use Existing** to [find a saved action](#reuse-an-action). The **Follow me** and **Assist me** group commands are also available immediately. Open **How EQ hotkeys work** to see both example socials.
+Click **+** inside a character column or on a dock edge. Choose **Create New** to build a button or **Use Existing** to [find a saved action](#reuse-an-action). The **Follow me**, **Assist me** and **Invite me** group commands are also available immediately. Open **How EQ hotkeys work** to see the Follow and Assist example socials.
 
 Inside a character column, **Create New** lets you search that character’s memorized spells, AAs and items by name or ID. Clear the search to see all creation options.
 
@@ -37,8 +37,9 @@ Inside a character column, **Create New** lets you search that character’s mem
 | **Display-only tracking** | Choose a memorized spell, AA or item. Leave **Display only · send no key** checked and click **+ Add**. |
 | **Key sequence** | Choose recipients, press **+** for each key or targeting step, then choose **Add to bar**. |
 | **Follow me** or **Assist me** | Choose a name and icon, then select **Add to bar**. These use your [group command settings](first-button.md#assist-or-follow-the-active-character). |
+| **Invite me** | Choose a name and icon, then select **Add to bar**. [How inviting works](first-button.md#invite-your-characters-to-a-group) |
 
-Shared controls offer sequences, Follow and Assist. Place spells, AAs and items in a character column. If the list is empty, check that the character is in EQ with a persona enabled for that column. You can also record a manual key sequence.
+Shared controls offer sequences, Follow, Assist and Invite. Place spells, AAs and items in a character column. If the list is empty, check that the character is in EQ with a persona enabled for that column. You can also record a manual key sequence.
 
 Adding a spell, AA or item opens its settings on the right. A platinum outline and line connect the selected preview button to its settings. Hotkeys use the same highlight inside character columns and along the dock edges. Click a different button in the preview to edit it. Use **+** in the column to add another action.
 
@@ -70,7 +71,7 @@ Choose **Use Existing** and search by name. Click a saved button to open its con
 **Used in N places** includes saved columns even if they are offline or outside a dock. For buttons it also includes shared controls, button groups and the floating button.
 
 - **Add linked action** shares changes to the name, key, repeat interval and tracking wherever the action is used. Each column keeps its own order, size and compact spell label visibility.
-- **Make independent copy** adds a separate action. A copied sequence keeps its recipients and steps. The original keeps its floating button and Team Bar keyboard shortcuts. Follow and Assist still use the app’s group command settings.
+- **Make independent copy** adds a separate action. A copied sequence keeps its recipients and steps. The original keeps its floating button and Team Bar keyboard shortcuts. Follow, Assist and Invite still use the app’s group command settings.
 - **Make independent here** separates a linked action already on the dock, keeping its position and size. Choose this **before** editing any linked action. Changes in the dock preview and the live pencil editor save automatically across all linked placements.
 
 [Preview a saved spell](images/dock-reuse.png) · [See the settings for a spell linked to two columns](images/dock-linked.png)
@@ -90,6 +91,7 @@ Click a spell, AA or button in the preview to open its settings on the right. Cl
 - Under **When clicked**, choose **Send key press** and check the detected gem or hotbutton. If another spell triggers the effect you’re watching, check the source shown here. Choose **Manual** to override detection or **Do nothing** for passive tracking. **Show for** controls when a spell appears, including **Always visible** when no target is selected.
 - For a sequence, use **Recipients and keys** to choose characters or personas and press **+** for each step. A persona’s own sequence replaces the entire default. **Send only when** checks each recipient’s target before sending. **Advanced · Keyboard shortcuts** changes the shared activation and repeat keys immediately.
 - Follow and Assist show the shared command settings and detected keys. Follow runs once and shows whether returning to the previous target is enabled. On **Assist me**, use **Repeat Assist for** to select who participates in repeats. Manual Assist still reaches the whole eligible group. [Run Assist alongside another repeat](first-button.md#assist-or-follow-the-active-character)
+- Invite shows its shared settings. It always runs once and has no detected keys. [How inviting works](first-button.md#invite-your-characters-to-a-group)
 - For spells, AAs and items, use **Appearance** to change the size in this column. For a sequence, use **Size in this column**. Other copies keep their own sizes. Floating placement and automatic visibility are available in **Action Buttons**.
 
 [View the spell inspector](images/dock-action-spell.png) · [View the sequence inspector](images/dock-action-sequence.png)

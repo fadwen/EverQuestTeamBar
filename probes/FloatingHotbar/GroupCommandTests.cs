@@ -132,6 +132,9 @@ internal static class GroupCommandTests
         var preset = new StandaloneButton(1, "group", "Follow me", [], [], [], []) { GroupAction = GroupCommand.Follow.Trigger };
         StandaloneButtons.Validate(preset);
         var auto = preset with { GroupAction = GroupCommand.Assist.Trigger };
+        StandaloneButton inviteButton = preset with { GroupAction = GroupCommand.Invite.Trigger };
+        StandaloneButtons.Validate(inviteButton);
+        check(auto.CanRepeat && !preset.CanRepeat && !inviteButton.CanRepeat, "Only Assist repeats. Follow and Invite always run once.");
         DetectedClient[] members = [leader, first, second];
         var fixedAssist = auto with { RepeatAssistLeader = first.Character.Name.ToUpperInvariant() };
         check(foreground.ResolveGroup(members, 1, fixedAssist, true).Leader == first &&

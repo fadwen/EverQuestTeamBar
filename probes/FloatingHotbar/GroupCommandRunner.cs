@@ -5,6 +5,7 @@ internal static class GroupCommandRunner
     private const int ConfirmationMs = 850;
     private const int InputWaitMs = 1000;
     private const int PageAttempts = 2;
+    internal const int FocusWaitMs = 400;
     private enum Stage { Command, Page, Target }
     internal delegate AbilityCommandGuard.Result CheckChat(int index, long now);
     // Index advances only on acknowledgement. Each character owns its own chat edit and prefix.
@@ -28,6 +29,18 @@ internal static class GroupCommandRunner
 
     private static bool ValidGoal(ObservedTarget? target) =>
         target is { SpawnId: > 0, RawType: 0 or 1, Level: > 0 } && !string.IsNullOrWhiteSpace(target.Name);
+
+    // Windows may briefly have no foreground client during a switch. Callers
+    // must use a fresh read after focus settles.
+    internal static async Task<bool> FocusSettled(Func<bool> active, long giveUp, CancellationToken token)
+    {
+        while (!active())
+        {
+            if (Environment.TickCount64 >= giveUp) return false;
+            await Task.Delay(40, token);
+        }
+        return true;
+    }
 
     internal static bool ReadFailure(Exception error) => error is InvalidDataException or IOException
         or UnauthorizedAccessException or InvalidOperationException or ArgumentException
@@ -228,12 +241,13 @@ internal static class GroupCommandRunner
     private static string? BlockedInput(Step step, Func<DetectedClient, RoutedTap, string?>? block)
     {
         if (block == null || step.Tap == null) return null;
-        // Don't open chat while a required key (e.g. W in /follow) is already held.
-        if (step.Recipient.Text is { Index: 0 } text)
-            foreach (var key in text.Keys)
-                if (block(step.Recipient.Client, key) is { } reason) return reason;
-        return block(step.Recipient.Client, step.Tap);
+        return (step.Recipient.Text is { Index: 0 } text ? BlockedText(step.Recipient.Client, text.Keys, block) : null)
+            ?? block(step.Recipient.Client, step.Tap);
     }
+
+    // Don't open chat while a required key (e.g. W in /follow) is already held.
+    internal static string? BlockedText(DetectedClient client, RoutedTap[] keys, Func<DetectedClient, RoutedTap, string?> block) =>
+        keys.Select(key => block(client, key)).FirstOrDefault(reason => reason != null);
 
     // A released Assist key does not establish which spawn EQ selected.
     // Recheck the group and exact goal together before yielding the input reservation.
@@ -394,7 +408,7 @@ internal static class GroupCommandRunner
         }
     }
 
-    private static RoutedTap Tap(DetectedClient client, string chord)
+    internal static RoutedTap Tap(DetectedClient client, string chord)
     {
         var key = SpellOverlayKey.Parse(chord);
         return new(client.ProcessId, client.Character.Class, client.Character.Name, chord, key.Scan, key.Modifiers);
@@ -419,11 +433,7 @@ internal static class GroupCommandRunner
             long observed = Environment.TickCount64;
             if (!active())
             {
-                // Windows may briefly have no foreground client during a switch.
-                // Any recovery must use a fresh read after focus settles.
-                long waitUntil = Math.Min(giveUp, observed + 400);
-                while (!active() && Environment.TickCount64 < waitUntil) await Task.Delay(40, token);
-                if (!active())
+                if (!await FocusSettled(active, Math.Min(giveUp, observed + FocusWaitMs), token))
                 {
                     foreach (var r in pending) Record(r, "focus or session changed");
                     issues.Add("Hotbar page restoration cancelled.");

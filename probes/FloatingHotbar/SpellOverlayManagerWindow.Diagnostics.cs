@@ -84,7 +84,8 @@ public partial class SpellOverlayManagerWindow
             string others = problems.Count > 1 ? $" (+{problems.Count - 1} more)" : "";
             return (problems[0] + others, true);
         }
-        return (button.Preset != null ? "Group command · Use from a grouped character in EQ." :
+        return (button.Preset == GroupCommand.Invite ? "Group command · Use from the character who should invite." :
+            button.Preset != null ? "Group command · Use from a grouped character in EQ." :
             "Sender connected · " + (recipients.Count == 1 ? "1 matching character." : $"{recipients.Count} matching characters."), false);
     }
 

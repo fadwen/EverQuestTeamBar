@@ -1179,6 +1179,7 @@
      </Border>
      <local:GroupShortcutPanel x:Name="FollowPanel"/>
      <local:GroupShortcutPanel x:Name="AssistPanel"/>
+     <local:GroupShortcutPanel x:Name="InvitePanel"/>
     </StackPanel>
    </ScrollViewer>
   </Border>

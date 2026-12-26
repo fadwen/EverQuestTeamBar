@@ -8,6 +8,12 @@ internal sealed record GroupSnapshot(ObservedZone Zone, PartyMember Self, PartyM
         player.SpawnId == leader.SpawnId && player.Name == leader.Name;
 }
 
+// Leader is null for a solo character or one whose leader could not be verified.
+internal sealed record GroupMembership(string Name, string[] Others, string? Leader, ObservedTarget? Target)
+{
+    internal bool Includes(string name) => Others.Contains(name, StringComparer.OrdinalIgnoreCase);
+}
+
 internal static class GroupTargetReader
 {
     // Only this Live build has validated group/member layouts. Resolve spawn,
@@ -15,7 +21,13 @@ internal static class GroupTargetReader
     internal const string SupportedHash = "ff93933b39a37643d39c8a4f79a01c87298591456586b12fba8e30947ec1cd43";
     private const ulong GroupField = 0x2ef8, GroupTable = 0x94aa08, MemberTable = 0x94a9d0;
 
-    internal static GroupSnapshot Capture(DetectedClient expected)
+    internal static GroupSnapshot Capture(DetectedClient expected) => Capture(expected, (reader, layout, group, player, state) =>
+        group == 0 ? throw new InvalidDataException("No group.") : Decode(reader, layout, group, player, state));
+
+    internal static GroupMembership CaptureMembership(DetectedClient expected) => Capture(expected, DecodeMembership);
+
+    private static T Capture<T>(DetectedClient expected,
+        Func<ObservedSurfaceReader, TargetMemoryLayout, ulong, ulong, TargetState, T> decode)
     {
         if (expected.UserAssigned || expected.ClientChannel != "Live" || expected.BuildSha256 != SupportedHash)
             throw new InvalidDataException("Group reading requires a verified, supported Live character.");
@@ -33,15 +45,43 @@ internal static class GroupTargetReader
                 throw new InvalidDataException("Character or persona changed.");
             var reader = new ObservedSurfaceReader(memory.Read, memory.Base);
             ulong group = reader.U64(local.Pc + GroupField);
-            if (group == 0) throw new InvalidDataException("No group.");
-            if (reader.U64(ObservedSurfaceReader.Pointer(group)) != memory.Base + GroupTable)
+            if (group != 0 && reader.U64(ObservedSurfaceReader.Pointer(group)) != memory.Base + GroupTable)
                 throw new InvalidDataException("Group unavailable.");
-            var result = Decode(reader, session.Target, group, local.Player, state);
+            T result = decode(reader, session.Target, group, local.Player, state);
             if (reader.U64(local.Pc + GroupField) != group) throw new InvalidDataException("Group changed.");
             return result;
         });
         session.Verify();
         return snapshot;
+    }
+
+    // EQ can keep an empty group object after the character leaves a group.
+    internal static GroupMembership DecodeMembership(ObservedSurfaceReader reader, TargetMemoryLayout layout,
+        ulong group, ulong player, TargetState state)
+    {
+        if (group == 0 || reader.Read(group + 8, 6 * 8).All(b => b == 0))
+            return new(state.Character.Name, [], null, state.Target);
+        GroupSnapshot snapshot = Decode(reader, layout, group, player, state);
+        return new(snapshot.Self.Name, snapshot.Members.Select(m => m.Name).ToArray(), Leader(reader, group), state.Target);
+    }
+
+    // The leader pointer follows the six rows. Trust it only when it is one of them.
+    private static string? Leader(ObservedSurfaceReader reader, ulong group)
+    {
+        byte[] rows = reader.Read(group + 8, 7 * 8);
+        ulong leader = BitConverter.ToUInt64(rows, 6 * 8);
+        if (leader == 0 || !Enumerable.Range(0, 6).Any(i => BitConverter.ToUInt64(rows, i * 8) == leader)) return null;
+        string name = MemberName(reader, leader);
+        reader.Unchanged(group + 8, rows);
+        return name;
+    }
+
+    private static string MemberName(ObservedSurfaceReader reader, ulong member)
+    {
+        ulong text = ObservedSurfaceReader.Pointer(reader.U64(member + 8));
+        int length = reader.I32(text + 8);
+        if (length is < 1 or > 63) throw new InvalidDataException("Invalid group name.");
+        return ObservedSurfaceReader.Text(reader.Read(text + 0x18, length + 1), 0, length + 1);
     }
 
     internal static GroupSnapshot Decode(ObservedSurfaceReader reader, TargetMemoryLayout layout,
@@ -59,10 +99,7 @@ internal static class GroupTargetReader
             if (member == 0) continue;
             if (reader.U64(ObservedSurfaceReader.Pointer(member)) != reader.Image + MemberTable)
                 throw new InvalidDataException("Unrecognized group member.");
-            ulong text = ObservedSurfaceReader.Pointer(reader.U64(member + 8));
-            int length = reader.I32(text + 8);
-            if (length is < 1 or > 63) throw new InvalidDataException("Invalid group name.");
-            string name = ObservedSurfaceReader.Text(reader.Read(text + 0x18, length + 1), 0, length + 1);
+            string name = MemberName(reader, member);
             ulong spawn = reader.U64(member + 0x58);
             uint id = 0;
             if (spawn != 0 && reader.U64(ObservedSurfaceReader.Pointer(spawn)) == reader.Image + layout.SpawnVtable &&

@@ -3,7 +3,7 @@ using W = System.Windows;
 
 namespace TeamBar;
 
-// Follow and Assist share the keyboard shortcut mappings. Keep their editors
+// Group commands share the keyboard shortcut mappings. Keep their editors
 // read-only here so a change to a button cannot silently change every other one.
 public sealed class GroupActionDetails : C.Border
 {
@@ -56,7 +56,9 @@ public sealed class GroupActionDetails : C.Border
         rows.Children.Clear();
         Visibility = preset is null ? W.Visibility.Collapsed : W.Visibility.Visible;
         if (preset is null) { description.Text = ""; return; }
-        description.Text = "Connected group members in your zone target the character you’re playing if needed. " + preset.DeliveryHint;
+        description.Text = (preset == GroupCommand.Invite ? "The character you’re playing invites your other connected characters. "
+            : "Connected group members in your zone target the character you’re playing if needed. ") + preset.DeliveryHint;
+        keys.Visibility = preset == GroupCommand.Invite ? W.Visibility.Collapsed : W.Visibility.Visible;
         ShowRestore();
         // A pencil popover would close on navigation, losing an in-progress edit.
         path.Visibility = owner is null ? W.Visibility.Visible : W.Visibility.Collapsed;
@@ -130,7 +132,7 @@ public partial class SetupWindow
         Dispatcher.InvokeAsync(() =>
         {
             if (!panel.IsVisible) return;
-            panel.RefreshBindings.Focus();
+            panel.FirstControl?.Focus();
             if (ShortcutPreferencePanel.Child is C.ScrollViewer { Content: W.UIElement content } scroll)
                 scroll.ScrollToVerticalOffset(panel.TranslatePoint(new(), content).Y);
             else panel.BringIntoView();

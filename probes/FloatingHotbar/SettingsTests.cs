@@ -295,6 +295,32 @@ public partial class SetupWindow
         check(AssistPanel.TriggerRows.Children.Count == 1 && ShortcutRows.Children.Count == 3 &&
             settingsStore.Load().KeyboardBindings.Any(b => b.Action == "assist-sender" && b.Chord == "Alt+A"),
             "Assist has an independent trigger beside Follow.");
+        var invite = KeyboardShortcuts.PageChoices.Single(c => c.Id == GroupCommand.Invite.Trigger);
+        SaveKeyboardShortcut(invite, "Alt+A"); Settle();
+        check(settingsStore.Load().KeyboardBindings.Length == 2 && SettingsFeedback.Text.Contains("All assist sender"),
+            "A duplicate Invite trigger cannot steal the Assist shortcut.");
+        SaveKeyboardShortcut(invite, "Alt+I"); Settle();
+        check(InvitePanel.TriggerRows.Children.Count == 1 && ShortcutRows.Children.Count == 3 && InvitePanel.Description.IsVisible &&
+            !InvitePanel.DetectionGrid.IsVisible && !InvitePanel.Overrides.IsVisible && !InvitePanel.Restore.IsVisible &&
+            settingsStore.Load().KeyboardBindings.Any(b => b.Action == "invite-sender" && b.Chord == "Alt+I"),
+            "Invite saves its own trigger and offers no EQ hotbutton detection or overrides because it is always typed.");
+        InvitePanel.Instructions.IsExpanded = true;
+        ShowGroupShortcutStatus(GroupCommand.Invite, "Invite · 2 of 2 joined Oak."); Settle();
+        InvitePanel.BringIntoView(); Settle();
+        check(InvitePanel.CommandStatus.IsVisible && !AssistPanel.CommandStatus.IsVisible && InvitePanel.Example.Text.StartsWith("/invite "),
+            "The Invite card shows its own result and example.");
+        RenderSettings(Path.Combine(directory, "invite-card.png"));
+        foreach (GroupCommand command in GroupCommand.All)
+        {
+            W.Input.FocusManager.SetFocusedElement(this, this);
+            OpenGroupActionSettings(command); Settle();
+            check(PanelFor(command).FirstControl is { IsVisible: true, IsEnabled: true } first && W.Input.FocusManager.GetFocusedElement(this) == first,
+                $"Editing the shared {command.Name} settings moves focus to a usable control on its card.");
+        }
+        InvitePanel.Instructions.IsExpanded = false;
+        ShowGroupShortcutStatus(GroupCommand.Invite, "");
+        ((C.ScrollViewer)ShortcutPreferencePanel.Child).ScrollToTop();
+        SaveKeyboardShortcut(invite, ""); Settle();
         TestFollowGrid(directory, check);
         TestPersonaOverrides(directory, check);
         TestInventoryGuide(directory, check, Wait);

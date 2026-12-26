@@ -83,17 +83,17 @@ internal sealed class AddActionPicker : C.StackPanel
         var heading = Text("Group commands", "Accent", true);
         heading.Margin = new(0,12,0,4);
         presets.Children.Add(heading);
-        presets.Children.Add(Text("Group members target the character you’re playing when you click.", "Text"));
-        var group = new C.Primitives.UniformGrid { Columns = 2, Margin = new(0,9,0,2) };
-        foreach (var command in new[] { GroupCommand.Follow, GroupCommand.Assist })
+        presets.Children.Add(Text("Follow and Assist target the character you’re playing when you click. Invite groups your connected characters with that character.", "Text"));
+        var group = new C.Primitives.UniformGrid { Columns = GroupCommand.All.Length, Margin = new(-3,9,-3,2) };
+        foreach (GroupCommand command in GroupCommand.All)
         {
             var button = Button(command.ButtonLabel, () => newButton(command));
-            button.Margin = command == GroupCommand.Follow ? new(0,0,3,6) : new(3,0,0,6);
+            button.Margin = new(3,0,3,6);
             button.ToolTip = command.ButtonHint;
             group.Children.Add(button);
         }
         presets.Children.Add(group);
-        presets.Children.Add(Text("Without an EQ hotkey, Team Bar types /follow or /assist and presses Enter. The character’s chat must be clear.", "Muted"));
+        presets.Children.Add(Text("Without an EQ hotkey, Team Bar types /follow or /assist and presses Enter. Invite types /invite with each name. The character’s chat must be clear.", "Muted"));
         presets.Children.Add(Examples());
         resultScroll.Content = results;
         Children.Add(resultScroll);

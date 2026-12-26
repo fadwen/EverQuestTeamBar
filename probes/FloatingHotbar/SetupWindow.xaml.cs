@@ -306,7 +306,7 @@ public partial class SetupWindow : W.Window
         if (sender is C.Button anchor)
         {
             var menu = new C.ContextMenu { PlacementTarget = anchor, Placement = C.Primitives.PlacementMode.Bottom };
-            foreach (var choice in new GroupCommand?[] { null, GroupCommand.Follow, GroupCommand.Assist })
+            foreach (GroupCommand? choice in GroupCommand.All.Prepend<GroupCommand?>(null))
             {
                 var item = new C.MenuItem { Header = choice?.ButtonLabel ?? "Custom button", ToolTip = choice?.ButtonHint };
                 item.Click += (_, _) => AddLibraryButton(choice);
