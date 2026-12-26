@@ -13,9 +13,11 @@ public partial class SpellOverlayManagerWindow
     // One entry per placement, not per saved action. A linked action can appear
     // several times in the same preview, including on both sides of the dock.
     private readonly Dictionary<string, W.FrameworkElement> previewControls = [];
+    private readonly Dictionary<W.FrameworkElement, (object Group, Action Edit)> previewActions = [];
     private (object Revision, string Control)? undoPreviewFocus;
     private static string ActionControl(string column, string key) => $"action:{column}:{key}";
     private static string ColumnControl(string column) => "column:" + column;
+    private static string AddActionControl(string column) => "add-action:" + column;
 
     private void BeginPreviewRefresh()
     {
@@ -31,6 +33,46 @@ public partial class SpellOverlayManagerWindow
             }));
         }
         previewControls.Clear();
+        previewActions.Clear();
+    }
+
+    private void RegisterPreviewAction(W.FrameworkElement tile, object group, Action edit)
+    {
+        previewActions.Add(tile, (group, edit));
+        tile.PreviewKeyDown += NavigatePreviewAction;
+    }
+
+    private void NavigatePreviewAction(object sender, I.KeyEventArgs e)
+    {
+        if (!ActionNavigation.IsArrow(e)) return;
+        W.FrameworkElement? source;
+        if (sender == AttachedInspector)
+        {
+            // Continue navigating after a checkbox or key button click. Text,
+            // dropdowns and an active shortcut recorder keep their arrow keys.
+            if (e.OriginalSource is not (C.CheckBox or C.Button) ||
+                (settingsOwner?.KeyRecorder ?? standaloneRecorder)?.IsBusy == true) return;
+            source = previewActions.Keys.FirstOrDefault(tile => A.AutomationProperties.GetItemStatus(tile) == "Selected");
+        }
+        else
+        {
+            source = sender as W.FrameworkElement;
+            if (source == null || e.OriginalSource != source || !source.IsKeyboardFocused) return;
+        }
+        if (source == null || !previewActions.TryGetValue(source, out var current)) return;
+
+        // At the edge of the layout keep the selection, rather than letting WPF
+        // move focus to an add button, a resize grip or the inspector.
+        e.Handled = true;
+        if (!PreviewPane.IsEnabled || source.IsMouseCaptureWithin) return;
+        ActionRows.UpdateLayout();
+        if (!source.IsDescendantOf(ActionRows)) return;
+
+        var next = ActionNavigation.Neighbor(e.Key, source, previewActions.Keys,
+            tile => tile.IsDescendantOf(ActionRows)
+                ? tile.TransformToAncestor(ActionRows).TransformBounds(new W.Rect(tile.RenderSize)) : W.Rect.Empty,
+            tile => ReferenceEquals(current.Group, previewActions[tile].Group));
+        if (next != null) previewActions[next].Edit();
     }
 
     private void FocusPreview(string id)
@@ -74,6 +116,7 @@ public partial class SpellOverlayManagerWindow
     private void RegisterPreviewControl(W.FrameworkElement control, string id, bool selectedHere = false)
     {
         previewControls[id] = control;
+        control.FocusVisualStyle = null;
         A.AutomationProperties.SetAutomationId(control, id);
         if (selectedHere) A.AutomationProperties.SetItemStatus(control, "Selected");
         // A cue inside the preview scales and scrolls with the tile without
@@ -108,11 +151,11 @@ public partial class SpellOverlayManagerWindow
         {
             var size = AdornedElement.RenderSize;
             if (size.Width <= 4 || size.Height <= 4) return;
-            if (AdornedElement.IsKeyboardFocused)
+            if (!selectedHere && AdornedElement.IsKeyboardFocused)
             {
                 var bounds = new W.Rect(1.5, 1.5, size.Width - 3, size.Height - 3);
-                context.DrawRoundedRectangle(null, new(M.Brushes.Black, 2), bounds, 3, 3);
-                context.DrawRoundedRectangle(null, new(M.Brushes.White, 2) { DashStyle = M.DashStyles.Dash }, bounds, 3, 3);
+                var accent = ((W.FrameworkElement)AdornedElement).TryFindResource("Accent") as M.Brush ?? M.Brushes.White;
+                context.DrawRoundedRectangle(null, new(accent, 2), bounds, 3, 3);
             }
             if (!selectedHere) return;
             double middle = size.Height / 2;

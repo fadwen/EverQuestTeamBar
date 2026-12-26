@@ -108,13 +108,75 @@ internal static class GameViewLayoutTests
         foreach (var edge in Enum.GetValues<GameViewEdge>())
         for (int count = 1; count <= 6; count++)
         {
-            if (!GameViewGeometry.SupportsCount(kind, count)) continue;
+            if (kind == GameViewKind.Custom || !GameViewGeometry.SupportsCount(kind, count)) continue;
             var cells = GameViewGeometry.Slots(kind, offset, count, edge);
             if (cells.Length != count || cells.Any(c => c.Width < 1 || c.Height < 1 || !offset.Contains(c)) ||
                 cells.Where((cell, i) => cells.Skip(i + 1).Any(cell.IntersectsWith)).Any())
                 throw new InvalidOperationException($"{kind}/{edge} has invalid or overlapping geometry for {count} slots.");
         }
-        Check(true, "Every supported arrangement and edge keeps one distinct, nonempty rectangle per anticipated slot.");
+        Check(true, "Every built-in arrangement and edge keeps one distinct, nonempty rectangle per anticipated slot.");
+        CheckCustomScreens();
+
+        void CheckCustomScreens()
+        {
+            var panel = new GameViewMonitor("Custom", offset, offset with { Y = offset.Y + 40, Height = offset.Height - 40 }, true);
+            var draft = new TeamBar.GameViewInlineDraft(null, [panel]) { AlwaysOnTop = true, HideTitleBars = true };
+            var screen = draft.Screens.Single();
+            var geometry = new GameViewCustom(1920, 1080, [new(0, 0, 960, 1080), new(960, 0, 960, 1080), new(960, 0, 960, 1080)]);
+            var owner = new GameViewWindow(11, 1001, 91);
+            draft.ConfigureCustom(screen, geometry, ["Warrior", "Cleric", ""], [null, owner, null], [-1, -1, -1]);
+            draft.SetMaster(screen, 1);
+            geometry.Slots[0] = Rectangle.Empty;
+            var initial = draft.Build("Stacked");
+            Check(GameViewGeometry.Slots(initial, [panel]).SequenceEqual([halves[0], halves[1], halves[1]]) &&
+                initial.ScreenPlans[0].MonitorId is null && initial.HideTitleBars && initial.AlwaysOnTop,
+                "Custom geometry survives closing the designer, uses shared edges on odd negative-origin displays and permits full overlap.");
+            var path = Path.Combine(root, "custom.json");
+            GameViewLayouts.Save(path, initial);
+            var reloaded = GameViewLayouts.Load(path).Single();
+            Check(GameViewLayouts.FileVersion([reloaded]) == 6 && reloaded.ScreenPlans.SequenceEqual(initial.ScreenPlans) &&
+                reloaded.Windows![1] == owner && reloaded.MasterSlot == 1,
+                "Custom screen positions, manual assignments and swap destinations round-trip through the version 6 file.");
+            Reject<InvalidDataException>(() => GameViewLayouts.Normalize(reloaded, 5), "Older layout file versions cannot contain custom arrangements.");
+            var plan = reloaded.ScreenPlans.Single();
+            var custom = plan.Custom!;
+            Reject<InvalidDataException>(() => GameViewGeometry.Slots(plan with { Custom = null }, offset), "Missing custom positions are rejected.");
+            Reject<InvalidDataException>(() => GameViewGeometry.Slots(plan with { Count = 2 }, offset), "Custom position counts must match their screen.");
+            Reject<InvalidDataException>(() => GameViewGeometry.Slots(plan with { Kind = GameViewKind.Rows }, offset), "Standard presets reject stray custom positions.");
+            Reject<InvalidDataException>(() => GameViewGeometry.Slots(plan with { Custom = custom with { Width = 0 } }, offset), "Empty custom reference sizes are rejected.");
+            foreach (var invalid in new Rectangle[] { new(-1, 0, 100, 100), new(0, 0, 0, 1), new(0, 2, 100, 1080), new(int.MaxValue, 0, 10, 10) })
+                Reject<InvalidDataException>(() => GameViewGeometry.Slots(plan with { Count = 1, Custom = custom with { Slots = [invalid] } }, offset),
+                    $"Invalid custom slot {invalid} is rejected before scaling.");
+            for (int count = 1; count <= 6; count++)
+            {
+                var stack = plan with { Count = count, Custom = custom with { Slots = Enumerable.Repeat(new Rectangle(0, 0, 1920, 1080), count).ToArray() } };
+                Check(GameViewGeometry.Slots(stack, offset).SequenceEqual(Enumerable.Repeat(offset, count)),
+                    $"A custom stack of {count} windows occupies the selected display.");
+            }
+
+            var adjacent = new GameViewMonitor("Adjacent", monitor, monitor);
+            draft = new TeamBar.GameViewInlineDraft(reloaded, [panel, adjacent]) { AvoidTaskbar = true };
+            screen = draft.Screens[0];
+            draft.Configure(draft.Screens[1], 1, GameViewKind.Rows, GameViewEdge.Bottom);
+            draft.Assign(draft.Screens[1], 0, "Ranger");
+            var revised = new GameViewCustom(1920, 1080, [new(120, 20, 1200, 900), new(800, 440, 1120, 640)]);
+            Reject<InvalidDataException>(() => draft.ConfigureCustom(screen, revised, ["Cleric", "Ranger"], [owner, null], [1, -1]),
+                "Editing one custom screen cannot take a different screen's character reservation.");
+            Check(screen.Count == 3 && draft.MasterSeat == 1 && screen.Windows[1] == owner,
+                "An invalid custom edit leaves previous seats intact.");
+            draft.ConfigureCustom(screen, revised, ["Cleric", ""], [owner, null], [1, -1]);
+            var edited = draft.Build("Stacked");
+            var preview = draft.PreviewSlots(screen);
+            Check(edited.MasterSlot == 0 && edited.Characters.SequenceEqual(["Cleric", "", "Ranger"]) && edited.Windows![0] == owner &&
+                preview[0].SwapTarget && preview[0].Bounds.IntersectsWith(preview[1].Bounds) && preview.All(s => panel.WorkArea.Contains(s.Bounds)) &&
+                GameViewGeometry.Slots(edited, [panel, adjacent]).SequenceEqual([preview[0].Bounds, preview[1].Bounds, monitor]),
+                "Removing a preceding seat preserves the master. Mixed screen preview and running slots use the same taskbar-adjusted geometry.");
+            draft.ConfigureCustom(screen, revised with { Slots = [revised.Slots[1]] }, [""], [null], [1]);
+            Check(!draft.SwapOnClick && draft.MasterScreen is null, "Removing the custom master disables swapping.");
+            draft.Configure(screen, 1, GameViewKind.EqualSplit, GameViewEdge.Bottom);
+            Check(screen.Plan.Custom is null && GameViewLayouts.FileVersion([draft.Build("Preset")]) == 3,
+                "Returning to a built-in arrangement clears custom data and uses the previous file format.");
+        }
         var grid = GameViewGeometry.Slots(GameViewKind.Grid, offset, 5);
         Check(grid[0].Top == offset.Top && grid[2].Right == offset.Right && grid[3].Top == grid[0].Bottom &&
             grid[4].Bottom == offset.Bottom && grid.All(c => !c.Contains(offset.Right - 1, offset.Bottom - 1)),

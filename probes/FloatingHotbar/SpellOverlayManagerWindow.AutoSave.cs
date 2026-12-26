@@ -3,10 +3,11 @@ namespace TeamBar;
 
 public partial class SpellOverlayManagerWindow
 {
-    private readonly W.Threading.DispatcherTimer autoSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly W.Threading.DispatcherTimer autoSaveTimer = new() { Interval = ActionEditor.AutoSaveDelay };
     private readonly W.Threading.DispatcherTimer savedLabelTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool overlaysHidden;
     private bool savedRefreshPending;
+    private bool onlySetupChanged;
     private int savedRefreshRetryMilliseconds = 500;
     private string? saveFailure, refreshFailure;
 
@@ -24,7 +25,7 @@ public partial class SpellOverlayManagerWindow
         {
             SaveFeedback.Text = text;
             SaveFeedback.Visibility = text.Length == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
-            SaveFeedback.SetResourceReference(W.Controls.TextBlock.ForegroundProperty, saveFailure is null ? "Accent" : "Error");
+            SaveFeedback.SetResourceReference(W.Controls.TextBlock.ForegroundProperty, saveFailure is null && text != "Unsaved" ? "Accent" : "Error");
         }
         if (text == "Saved") savedLabelTimer.Start();
     }
@@ -95,19 +96,27 @@ public partial class SpellOverlayManagerWindow
     {
         if (review || closed) return;
         if (saveFailure is null) SaveLabel("Saving…");
-        autoSaveTimer.Interval = TimeSpan.FromMilliseconds(500);
+        autoSaveTimer.Interval = ActionEditor.AutoSaveDelay;
         autoSaveTimer.Stop(); autoSaveTimer.Start();
     }
     internal bool FlushAutoSave()
     {
         autoSaveTimer.Stop();
-        if (review || closed) return true;
+        if (closed) return true;
+        if (review) return FlushAttached();
         if (dirty)
         {
             try { PersistDraft(); }
             catch { return false; } // PersistChange already reported the failure and retained the draft.
-            savedRefreshPending = true; savedRefreshRetryMilliseconds = 500;
+            // Saving a name or class in an unfinished dock does not affect running overlays.
+            if (!onlySetupChanged)
+            {
+                savedRefreshPending = true;
+                savedRefreshRetryMilliseconds = 500;
+            }
         }
+        // A placement edit needs the latest saved layout revision.
+        if (!FlushAttached()) return false;
         if (!savedRefreshPending) return true;
         try
         {
@@ -115,7 +124,7 @@ public partial class SpellOverlayManagerWindow
             if(!definitions.SequenceEqual(savedLibrary.Overlays) || !containers.SequenceEqual(savedLibrary.Containers ?? [])) RestoreSavedDraft();
             if (!overlaysHidden) ReconcileSaved();
             savedRefreshPending = false; savedRefreshRetryMilliseconds = 500;
-            autoSaveTimer.Interval = TimeSpan.FromMilliseconds(500);
+            autoSaveTimer.Interval = ActionEditor.AutoSaveDelay;
             refreshFailure = null;
             Status("");
         }

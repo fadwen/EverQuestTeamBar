@@ -90,11 +90,9 @@ internal sealed partial class SpellOverlayWindow
         finally { display.Close(); }
     }
 
-    private static void SavePreview(W.FrameworkElement content, string path)
+    internal static void SavePreview(W.FrameworkElement content, string path)
     {
-        var bitmap = new M.Imaging.RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth),
-            (int)Math.Ceiling(content.ActualHeight), 96, 96, M.PixelFormats.Pbgra32);
-        bitmap.Render(content);
+        var bitmap = SpellOverlayManagerWindow.Bitmap(content);
         var encoder = new M.Imaging.PngBitmapEncoder();
         encoder.Frames.Add(M.Imaging.BitmapFrame.Create(bitmap));
         using var stream = new FileStream(path, FileMode.CreateNew);
@@ -212,15 +210,96 @@ internal sealed partial class SpellOverlayWindow
                 "Stopping repeat restores the green status frame and its thickness.");
 
             int? opened = null;
-            display.OpenSpellSettings = (_, spellId, _) => opened = spellId;
+            display.OpenSpellSettings = (_, _, watch) => opened = watch.SpellId;
             display.editingButtons = true; display.UpdateInputMode();
             display.Render(definition, SpellOverlayRules.Evaluate(definition, capture));
             var edited = display.clickRows.Last();
             edited.Border.RaiseEvent(new I.MouseButtonEventArgs(I.Mouse.PrimaryDevice, 0, I.MouseButton.Left) { RoutedEvent = W.UIElement.MouseLeftButtonUpEvent });
             check(opened == edited.Parent.SpellId && requests.Count == 3,
                 "In pencil mode, clicking an icon-only spell opens that spell's settings without casting.");
+            display.TestMixedPencilNavigation(check, definition, capture);
+            check(requests.Count == 3, "Navigating mixed pencil placements never sends a gameplay command.");
             display.editingButtons = false; display.UpdateInputMode();
         }
         finally { display.Close(); }
+    }
+
+    private void TestMixedPencilNavigation(Action<bool, string> check, SpellOverlayDefinition original, TargetCapture capture)
+    {
+        var frame = currentFrame!;
+        var saved = SpellDockTests.Buttons()[0];
+        saved = saved with { Value = saved.Value with { Icon = "star", View = OverlayButtonView.IconOnly } };
+        SetDockButtons([saved], SpellDockTests.Clients());
+        var spell = original.Spells[0] with { ActionId = "gem", ClickKey = null, AutoKey = true };
+        var aa = new SpellWatch(100, "Fixture AA", SpellTargetKind.AlternateAbility) { View = OverlayButtonView.IconOnly };
+        var item = new SpellWatch(100, "Fixture item", SpellTargetKind.Item);
+        var bar = original with
+        {
+            Width = 400, Spells = [spell, aa, item],
+            DockGroups = [new("inline", "Actions", SpellDockSide.Inline, [saved.Value.Id])],
+            ActionOrder = ["a:gem", ActionDocks.ButtonKey("inline", saved.Value.Id), "a:1", "a:2"]
+        };
+        void Draw()
+        {
+            var state = SpellOverlayRules.Evaluate(bar, capture);
+            Render(bar, state with { Rows = state.Rows.Select(row => row.Priority == 1
+                ? row with { Action = new(100, "Fixture", 2, "Alt+2", "Fixture", 0) } : row).ToArray() });
+            Place(bar, frame);
+            UpdateLayout();
+        }
+        // Give the two editors different natural sizes, as in the live dock.
+        void Open(W.FrameworkElement anchor)
+        {
+            var popup = OverlayButtonEditor.CreateEditor(theme, saved.Value, false, 1, _ => { });
+            if (anchor.Tag is SpellWatch) { popup.Width = 506; popup.MaxHeight = 480; }
+            ShowButtonEditor(popup, anchor, SpellDockSide.Inline);
+        }
+        SpellWatch? opened = null;
+        OpenSpellSettings = (_, anchor, watch) => { opened = watch; Open(anchor); };
+        OpenButtonEditor = (_, anchor, _, _, _, _, _, _) => Open(anchor);
+        void Arrow(I.Key key) => PencilArrow(((OverlayButtonEditor)buttonEditor!).EditorDragHandle, key);
+        Draw();
+        var first = rows[(1, 100, false)].Border;
+        first.RaiseEvent(new I.MouseButtonEventArgs(I.Mouse.PrimaryDevice, 0, I.MouseButton.Left)
+            { RoutedEvent = W.UIElement.MouseLeftButtonUpEvent });
+        check(ReferenceEquals(opened, spell) && editorAbility?.ClickKey == null &&
+            sourceOutline?.Parent == first.Parent && first.Parent is C.Grid { Parent: C.WrapPanel icons } && icons.Children.Count == 3,
+            "The editable spell retains its automatic binding and its outline shares the same wrapped cell.");
+        var initial = PencilBounds;
+        Arrow(I.Key.Right);
+        check(editorSource == ("inline", saved.Value.Id) && editorAbility == null, "Right moves from a spell to the inline hotkey.");
+        check(PencilBounds == initial, "Moving from a spell to a wider hotkey editor keeps all four edges fixed.");
+        check(PencilGoldIsVisible(), "An inline hotkey paints a gold border and connects to its editor inside a wrapped row.");
+        var popup = (OverlayButtonEditor)buttonEditor!;
+        var handle = new System.Windows.Interop.WindowInteropHelper(popup).Handle;
+        popup.MoveHeaderFixture(() => SetWindowPos(handle, 0, initial.X + 35, initial.Y + 12, 0, 0, 0x15));
+        var dragged = PencilBounds;
+        check(dragged.Location != initial.Location, "The keyboard-positioned editor can still be dragged by its header.");
+        Arrow(I.Key.Right);
+        check(ReferenceEquals(opened, aa) && editorAnchor == rows[(2, 100, false)].Border, "Right moves from a hotkey to an AA with the same ID as the spell.");
+        check(PencilBounds == dragged && PencilGoldIsVisible(), "The AA keeps the dragged editor location and moves the gold link.");
+        Arrow(I.Key.Down);
+        check(ReferenceEquals(opened, item) && sourceOutline != null && C.Grid.GetColumnSpan(sourceOutline) == 3,
+            "Down selects the full-width item even when a spell and AA share its ID.");
+        var panel = buttonEditor;
+        var detached = item with { ActionId = "detached" };
+        RetargetAbilityEditor(item, detached);
+        bar = bar with { Spells = [spell, aa, detached], ActionOrder = ["a:detached", "a:gem", "a:1", ActionDocks.ButtonKey("inline", saved.Value.Id)] };
+        Draw();
+        var current = rows[(3, 100, false)].Border;
+        check(buttonEditor == panel && PencilBounds == dragged && editorAnchor == current && editorAbility == detached && sourceOutline?.Parent == current.Parent &&
+            PencilGoldIsVisible(), "Repacking after a detach preserves the popup and reconnects the visible gold highlight to the moved item.");
+        void ClickHotkey() => ((C.Button)dockRows.Single().Border.Child).RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent));
+        ClickHotkey();
+        check(editorSource == ("inline", saved.Value.Id) && PencilBounds == dragged && PencilGoldIsVisible(),
+            "Clicking a hotkey from an item keeps the dragged settings frame and redirects the gold line.");
+        ClickPencilAbility(spell);
+        check(PencilMarksAbility(spell) && PencilBounds == dragged && PencilGoldIsVisible(),
+            "Clicking back to a spell from a hotkey keeps the same settings frame.");
+        buttonEditor?.Close();
+        ClickHotkey();
+        check(!keepEditorPosition && editorSource == ("inline", saved.Value.Id) && PencilBounds.Width > initial.Width,
+            "Closing the editor ends the placement handoff. The next click uses the hotkey's natural size.");
+        buttonEditor?.Close();
     }
 }

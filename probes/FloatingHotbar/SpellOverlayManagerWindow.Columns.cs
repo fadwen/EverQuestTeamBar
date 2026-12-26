@@ -12,13 +12,23 @@ public partial class SpellOverlayManagerWindow
     private readonly Dictionary<string, D.Point> columnOffsets = [];
     private readonly Dictionary<string, D.Size> columnSizes = [];
     private sealed record ColumnGroupLayout(SpellOverlayDefinition[] Members, SpellOverlayDefinition[] Visible,
-        SpellOverlayDefinition[] Hidden, SpellBarContainer? Container);
+        SpellOverlayDefinition[] Hidden, SpellBarContainer? Container, SpellOverlayDefinition? Host);
     private ColumnGroupLayout[] ResolveColumnGroups(SpellOverlayDefinition[] configured, Dictionary<string, GameFrame?> frames) =>
         configured.GroupBy(SpellColumnLayout.Key).Select(group =>
         {
             var members = group.OrderBy(d => d.ColumnOrder).ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
-            return new ColumnGroupLayout(members, members.Where(d => frames[d.Id] is not null).ToArray(),
-                members.Where(d => frames[d.Id] is null).ToArray(), containers.FirstOrDefault(c => c.Id == members[0].ColumnGroup));
+            var visible = members.Where(d => frames[d.Id] is not null).ToArray();
+            var container = containers.FirstOrDefault(c => c.Id == members[0].ColumnGroup);
+            var host = visible.FirstOrDefault();
+            // A loading character can still have a visible EQ window. Keep the column
+            // in its slot, but let a verified sibling own the shared buttons.
+            if (visible.Length > 1 && container?.DockGroups?.Any(g => g.ButtonIds.Length > 0) == true)
+            {
+                bool editing = editingContainers.Contains(container.Id) || visible.Any(d => floating[d.Id].ColumnGestureActive);
+                host = editing ? visible.FirstOrDefault(d => !floating[d.Id].UnifiedMember) ?? host
+                    : visible.FirstOrDefault(d => floating[d.Id].CanHostSharedControls(d)) ?? host;
+            }
+            return new ColumnGroupLayout(members, visible, members.Where(d => frames[d.Id] is null).ToArray(), container, host);
         }).ToArray();
     private void PruneColumnPlacements(SpellOverlayDefinition[] active)
     {
@@ -64,9 +74,10 @@ public partial class SpellOverlayManagerWindow
         Screens = anchor.Screens, Scale = anchor.Scale, Locked = anchor.Locked };
     private void OpenColumnSpellSettings(string id, int spellId, SpellTargetKind target)
     {
+        if (floating.TryGetValue(id, out var owner) && !FlushPencilEdits(owner)) return;
         ReopenSettings();
         if (!LeaveAttached()) return;
-        SelectPreviewColumn(id, settings: false);
+        SelectPreviewColumn(id, ColumnView.Actions);
         if (selected?.Id != id) return;
         int index = Array.FindIndex(selected.Spells, r => r.SpellId == spellId && r.Target == target);
         if (index >= 0) { SelectRule(index, target == SpellTargetKind.Player ? "Player" : "NPC"); ShowConfigure(); }
@@ -92,8 +103,7 @@ public partial class SpellOverlayManagerWindow
             ? d with { Scale = preview.Scale } : d).ToArray();
         lastColumnDefinitions=configured;lastColumnFrames=frames;
         var liveSlots=new HashSet<(string Container,string? Before)>();
-        // Ownership and placement must agree on the first visible column, including
-        // persona changes and host removal. Resolve their shared ordering once per pass.
+        // Resolve the host once so ownership and placement agree throughout this pass.
         var groups = ResolveColumnGroups(configured, frames);
         ReconcileColumnOwners(groups);
         foreach (var group in groups)
@@ -101,7 +111,8 @@ public partial class SpellOverlayManagerWindow
             var members = group.Members; var visible = group.Visible;
             // Restoring one EQ client can change the host or expose a sibling
             // whose own state did not change. Refresh the whole affected group.
-            if (visible.Any(d => !floating[d.Id].IsVisible) || group.Hidden.Any(d => floating[d.Id].IsVisible))
+            if (visible.Any(d => !floating[d.Id].IsVisible) || group.Hidden.Any(d => floating[d.Id].IsVisible)
+                || group.Host is { } host && floating[host.Id].UnifiedMember)
                 foreach (var bar in visible) floating[bar.Id].QueueSurfaceRepaint();
             foreach (var hidden in group.Hidden) { floating[hidden.Id].ClearColumnPlacement(); floating[hidden.Id].Place(hidden, null); }
             if (visible.Length == 0) { if(members[0].ColumnGroup is {} absent) editingContainers.Remove(absent); continue; }
@@ -116,7 +127,7 @@ public partial class SpellOverlayManagerWindow
                 finally { syncingContainerEdit=false; }
             }
             if(container?.DockGroups is not null)
-            { PlaceUnifiedContainer(container,visible,anchor!,adding,liveSlots);continue; }
+            { PlaceUnifiedContainer(container,visible,group.Host!,anchor!,adding,liveSlots);continue; }
             // Keep each character's HWND, input registration and target context.
             // The shared layout controls their contiguous column positions.
             var natural = visible.ToDictionary(d => d.Id, d => floating[d.Id].ColumnNaturalSize(d));

@@ -28,7 +28,7 @@ public partial class SpellOverlayManagerWindow
             SpellOverlayDefinition Main() => manager.definitions.Single(b => b.Id == main.Id);
             string[] Keys() => ActionDocks.Items(Main()).Select(a => a.Key).ToArray();
             manager.savedDockButtons = SpellDockTests.Buttons();
-            manager.SelectPreviewColumn(main.Id, settings: false);
+            manager.SelectPreviewColumn(main.Id, ColumnView.Actions);
             manager.MovePreviewAction("a:last", 0);
             check(manager.UndoPanel.Visibility == W.Visibility.Visible && Keys().First() == "a:last" && Keys()[2] == "a:player",
                 "A filtered move offers Undo without moving a hidden player-only spell.");
@@ -41,16 +41,16 @@ public partial class SpellOverlayManagerWindow
             manager.RemoveSpell_Click(manager, new());
             check(!Keys().Contains("a:first") && manager.DraftLibrary().ActionButtons!.Any(a => a.ActionId == "first"),
                 "Removing a linked spell leaves its action definition available.");
-            manager.SelectPreviewColumn(linked.Id, settings: false);
+            manager.SelectPreviewColumn(linked.Id, ColumnView.Actions);
             manager.SelectRule(0);
-            manager.SpellAlias.Text = "Updated in another column";
+            manager.AbilityPanel.SpellAlias.Text = "Updated in another column";
             Undo();
             check(Keys().SequenceEqual(order) && Main().Spells[0] is
                 { Alias: "Updated in another column", View: OverlayButtonView.Compact, ShowCompactName: false } &&
                 manager.selected is { } current && current.Id == linked.Id && current.Spells[0].ShowCompactName,
                 "A restored spell uses the latest shared behavior and its previous local size and label.");
 
-            manager.SelectPreviewColumn(main.Id, settings: false);
+            manager.SelectPreviewColumn(main.Id, ColumnView.Actions);
             manager.ReplaceUndoable(Main() with { DockGroups = [quick.WithLayout([])] });
             manager.savedDockButtons = [];
             Undo();
@@ -61,7 +61,7 @@ public partial class SpellOverlayManagerWindow
             check(Keys().SequenceEqual(order) && Main().DockGroups!.Single().Layout.Single() == quick.Layout.Single(),
                 "Retry restores the original button ID, explicit row, local view and order.");
 
-            manager.OpenSharedGroups(dock.Id);
+            manager.OpenSharedGroups(dock.Id, SpellDockSide.Bottom);
             var group = manager.SelectedDock!;
             manager.MoveDockGroup(group with { Side = SpellDockSide.Top });
             Undo();

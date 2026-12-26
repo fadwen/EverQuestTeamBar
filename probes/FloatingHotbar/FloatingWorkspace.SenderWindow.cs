@@ -6,7 +6,12 @@ internal sealed partial class FloatingWorkspace
     // to a child control of the verified main EQ window.
     internal readonly record struct SenderWindow(long Active, long Root, uint Owner, bool IsGame)
     {
-        internal (DetectedClient? Leader, string? Problem) Resolve(DetectedClient[] roster, long pressed, bool group)
+        internal (DetectedClient? Leader, string? Problem) ResolveGroup(DetectedClient[] roster, long pressed,
+            StandaloneButton button, bool repeat)
+            => Resolve(roster, pressed, group: true, fixedLeader: repeat && button.Preset == GroupCommand.Assist
+                ? button.RepeatAssistLeader : null);
+
+        internal (DetectedClient? Leader, string? Problem) Resolve(DetectedClient[] roster, long pressed, bool group, string? fixedLeader = null)
         {
             if (pressed == 0 || Active == 0 || Owner == 0) return (null, "No active window. Click inside the sending EQ window first.");
             if (pressed != Active) return (null, "Focus changed. Keep the sending EQ window active and click again.");
@@ -26,11 +31,52 @@ internal sealed partial class FloatingWorkspace
             var sender = matches[0];
             if (group && (sender.UserAssigned || sender.ClientChannel != "Live"))
                 return (null, "The leader needs automatic EQ Live detection. Check Screen Detection in Settings → Memory Reading.");
+            // Validate the initiating EQ window before looking up the chosen leader.
+            // Bind the resolved session once. Never fall back to whoever has focus.
+            if (group && fixedLeader is { } name)
+            {
+                var candidates = roster.Where(c => c.Character.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                if (candidates.Length > 1)
+                    return (null, $"Multiple characters match {name}. Connect just one to lead repeated Assist.");
+                if (candidates.Length != 1 || candidates[0].UserAssigned || candidates[0].ClientChannel != "Live")
+                    return (null, $"Repeated Assist needs {name} connected and automatically detected on EQ Live.");
+                sender = candidates[0];
+            }
             if (group && !roster.Any(c => c.ProcessId != sender.ProcessId && !c.UserAssigned && c.ClientChannel == "Live"))
                 return (null, "Leader verified. Connect another automatically detected Live character.");
             return (sender, null);
         }
     }
+
+    // A game can take foreground before the first repeat key. Keep direct
+    // selections for this workspace, independently of either repeat's lifetime.
+    private DetectedClient? lastPlayed;
+    internal void NoteCharacterSelection(nint window, int pid)
+    {
+        if (window == 0 || pid <= 0 || EqUiInputPause.Active) return;
+        foreach (var client in current)
+        {
+            if (client.Window != window || client.ProcessId != pid || client.UserAssigned || client.ClientChannel != "Live") continue;
+            lastPlayed = client;
+            return;
+        }
+    }
+
+    internal DetectedClient? AssistSelection(DetectedClient active)
+    {
+        if ((lastPlayed ?? repeatRun?.StartingCharacter) is not { } selected) return active;
+        return current.FirstOrDefault(c => Identity.SameCharacterSession(selected, c));
+    }
+
+    private (DetectedClient? Leader, string? Problem) ResolveButtonLeader(SenderWindow focus, long pressed, StandaloneButton button, bool repeat)
+    {
+        var verified = focus.ResolveGroup(current, pressed, button, repeat);
+        if (verified.Leader is not { } active || !repeat || button.Preset != GroupCommand.Assist || button.RepeatAssistLeader != null)
+            return verified;
+        return AssistSelection(active) is { } selected ? (selected, null) : (null, MissingAssistSelection);
+    }
+
+    internal const string MissingAssistSelection = "The last selected character is unavailable. Click inside the EQ window you want to assist.";
 
     private SenderWindow ReadSenderWindow()
     {

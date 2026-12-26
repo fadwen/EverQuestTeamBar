@@ -18,7 +18,7 @@ internal sealed partial class AppInputSession
     internal static ConnectionState? FailedSendingStatus(DetectedClient client, bool retry = false) =>
         senderFailure is { } failure && failure.Clients.Any(c => ConnectionSnapshot.MatchesSender(c, client))
             ? ConnectionState.Failure(failure.Problem, retry, failure.Technical) : null;
-    internal DetectedClient[] ConnectedIdentities => IsClosed ? [] : workspace.RecoverySnapshot().Setup.Identities?.ToArray() ?? [];
+    internal DetectedClient[] ConnectedIdentities => IsClosed ? [] : workspace.ShortcutClients.ToArray();
     // This lookup is for local pass-through switches only. A loading character
     // remains enrolled even when omitted from the current input routing roster.
     internal static DetectedClient? LoadingToggleWindow(nint window, uint pid)
@@ -39,6 +39,12 @@ internal sealed partial class AppInputSession
     internal void RequestRosterRefresh()
     {
         if (ReferenceEquals(Current, this) && recovery is { } watch && ReferenceEquals(watch.Owner, this)) watch.RequestPoll();
+    }
+    // A shortcut can arrive between losing the old sender and verifying the
+    // replacement. Wake only the existing watch. Never start a stopped profile.
+    internal static void RequestShortcutRefresh()
+    {
+        if (recovery is { } watch && ReferenceEquals(watch.Owner, Current)) watch.RequestPoll();
     }
     private void WatchKnownCharacters(LiveSetup initial, SavedButton[] saved, IUserSettingsStore? preferences, Action<FloatingWorkspace>? configure)
     {
@@ -63,6 +69,7 @@ internal sealed partial class AppInputSession
             ongoing.Capture(this);
             ongoing.Owner = null; ongoing.Rebuilding = true;
             Dispose(preserveRecovery: true);
+            ongoing.ReportReconnect();
             ongoing.RequestPoll();
             return true;
         }
@@ -171,6 +178,8 @@ internal sealed partial class AppInputSession
         private DetectedClient[] previousScan = [];
         private string? lastMessage;
         private int failures;
+        private int rapidDisconnects;
+        private long lastDisconnect, reconnectAfter;
         internal bool PendingReconnect => Owner is null || wanted.Any(w => !setup.Identities!.Any(c =>
             c.Character.Name.Equals(w.Character.Name, StringComparison.OrdinalIgnoreCase)));
 
@@ -221,6 +230,17 @@ internal sealed partial class AppInputSession
             lastMessage = message;
             TeamBarApplication.Current?.UpdateInputStatus(message, Profile, Owner?.workspace.RecoverySnapshot().Setup.Identities, showNotification);
         }
+        internal void ReportReconnect()
+        {
+            // A sender that repeatedly starts and immediately stops must not
+            // cycle at the discovery rate. The first disconnect retries promptly.
+            long now = Environment.TickCount64;
+            rapidDisconnects = lastDisconnect != 0 && now - lastDisconnect < 60000
+                ? Math.Min(rapidDisconnects + 1, 5) : 0;
+            lastDisconnect = now;
+            reconnectAfter = now + (rapidDisconnects == 0 ? 0 : Math.Min(30000, 1000 << rapidDisconnects));
+            Report("Reconnecting the sender. Interrupted actions were cancelled. Wait for the connection before trying again.");
+        }
         private bool CurrentOwner => ReferenceEquals(Current, Owner);
         internal async Task Run(bool initialDelay = false)
         {
@@ -233,7 +253,7 @@ internal sealed partial class AppInputSession
                     if (delay)
                         await pollRequested.WaitAsync(failures == 0 ? interval : TimeSpan.FromSeconds(Math.Min(30, 2 << failures)), Stop.Token);
                     delay = true;
-                    long remaining = notBefore - Environment.TickCount64;
+                    long remaining = Math.Max(notBefore, reconnectAfter) - Environment.TickCount64;
                     if (remaining > 0) await Task.Delay(TimeSpan.FromMilliseconds(remaining), Stop.Token);
                     if (!GameDataAccess.IsEnabled(IdentityFeature)) break;
                     try { await Poll(); failures = 0; }
@@ -244,8 +264,9 @@ internal sealed partial class AppInputSession
                         previousScan = [];
                         var problem = InputConnectionProblems.Describe(error);
                         senderFailure ??= (setup.Identities ?? [], problem, error.ToString());
-                        bool blocked = problem.Code is "access_denied" or "bridge_mismatch" or "input_conflict"
-                            or "bridge_load_timeout" or "component_unavailable";
+                        bool blocked = error is InputConnectionException && !problem.RetryAutomatically
+                            || problem.Code is "access_denied" or "bridge_mismatch" or "input_conflict"
+                            or "bridge_load_timeout" or "component_unavailable" or "process_unavailable";
                         Report(blocked || problem.RetryAutomatically ? problem.Display(!blocked)
                             : "Sender waiting to reconnect: " + error.Message + " Retrying automatically.");
                         // Do not repeatedly attach to a client with an incompatible
@@ -287,11 +308,26 @@ internal sealed partial class AppInputSession
             var additions = KnownRosterCandidates(capturedSetup, buttons, wanted, observed.Survivors, observed.Scan, previousScan);
             previousScan = observed.Scan;
             var nextClients = observed.Survivors.Concat(additions).ToArray();
-            // Keep a loading selected client enrolled until it is verified again
-            // or a stable replacement of that same character is available.
-            if (Owner is not null && setup.Identities!.Any(c => !nextClients.Any(n =>
-                n.Character.Name.Equals(c.Character.Name, StringComparison.OrdinalIgnoreCase)))) return;
-            if (Owner is not null && additions.Length == 0) return;
+            // Verification can miss a zoning client that discovery reads a moment
+            // later. The same enrollment recovers in place, without interrupting
+            // repeats. A replacement or a new teammate still needs a new host.
+            if (Owner is not null)
+            {
+                var enrolled = capturedSetup.Identities!;
+                var newSessions = additions.Where(candidate => !enrolled.Any(old =>
+                    Identity.SameCharacterSession(old, candidate))).ToArray();
+                if (newSessions.Length == 0) return;
+                // A verified replacement for an enrolled character must not
+                // wait for a different client to finish zoning. The absent
+                // characters stay in wanted and rejoin after verification.
+                // A new teammate alone never displaces a loading enrollment,
+                // and a manual assignment cannot be rediscovered automatically.
+                var unavailable = enrolled.Where(old => !nextClients.Any(n =>
+                    n.Character.Name.Equals(old.Character.Name, StringComparison.OrdinalIgnoreCase))).ToArray();
+                if (unavailable.Length != 0 && (unavailable.Any(c => c.UserAssigned) ||
+                    !newSessions.Any(n => enrolled.Any(old =>
+                        old.Character.Name.Equals(n.Character.Name, StringComparison.OrdinalIgnoreCase))))) return;
+            }
             if (nextClients.Length > 6)
             { Report("More than six known characters are available. Choose the characters to connect in Settings.", showNotification: true); return; }
             if (nextClients.Length == 0)
@@ -320,9 +356,20 @@ internal sealed partial class AppInputSession
             await Backend.WaitForNativeShutdown();
             Stop.Token.ThrowIfCancellationRequested();
             string log = Path.Combine(Path.GetDirectoryName(Profile)!, "sessions", "recovery-" + Guid.NewGuid().ToString("N") + ".jsonl");
-            var restored = await Start(next, buttons, Profile, log, preferences, configure, continuingRecovery: true, continuingOwnership: Ownership);
+            AppInputSession restored;
+            try
+            {
+                restored = await Start(next, buttons, Profile, log, preferences, configure, continuingRecovery: true, continuingOwnership: Ownership);
+            }
+            catch (Exception error) when (error is not OperationCanceledException and not InputConnectionException)
+            {
+                // Discovery can be transiently incomplete. Once sender startup
+                // begins, only classified temporary connection errors may retry.
+                throw new InputConnectionException(InputConnectionProblems.Describe(error), error);
+            }
             if (Stop.IsCancellationRequested) { restored.CloseIfOwned(); return; }
             Owner = restored; setup = next;
+            TeamBarApplication.Current?.RefreshKeyboardListener();
             // A relog replaces the enrolled process. Keep the last verified window
             // for each name if it zones again before the next recovery.
             wanted = confirmed.Concat(wanted).DistinctBy(c => c.Character.Name, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -342,13 +389,15 @@ internal sealed partial class AppInputSession
 internal sealed partial class FloatingWorkspace
 {
     internal DetectedClient[] LoadingWindows =>
-        identityUnavailable && !identityBlocked ? live.Identities ?? [] : [];
+        identityUnavailable && !identityBlocked ? live.Identities!.Where(c => !IsAvailable(c.ProcessId)).ToArray() : [];
 
     internal ConnectionState? SendingStatus(DetectedClient client)
     {
         if (live.Identities?.Any(active => ConnectionSnapshot.MatchesSender(active, client)) != true) return null;
         if (!Ready) return ConnectionState.Send(ActionSender.Waiting, "Connecting", "Wait for the input session to start.");
         if (EqUiInputPause.Active) return ConnectionState.Send(ActionSender.Paused, "Paused", "Wait for the UI layout change to finish.");
+        if (!identityBlocked && !IsAvailable(client.ProcessId))
+            return ConnectionState.Send(ActionSender.Waiting, "Waiting", IdentityWaitingMessage, true);
         var state = SpellStatus();
         return !state.Ok || state.Paused
             ? ConnectionState.Send(ActionSender.Paused, "Paused", state.Message)

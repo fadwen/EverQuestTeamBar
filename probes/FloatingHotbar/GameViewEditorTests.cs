@@ -182,6 +182,7 @@ internal sealed partial class TeamBarApplication
                 check(dialog.AlwaysOnTop.IsChecked == false, "New layouts start with ordinary window priority.");
                 check(dialog.HideTitleBars.IsChecked == false, "New layouts keep the game title bars visible.");
                 check(dialog.MatchMasterResolution.IsChecked == true, "The wizard defaults to matching the master resolution.");
+                GameViewCustomWindow.TestWizard(dialog, check);
                 dialog.Capacity.SelectedItem = 1;
                 check(dialog.Diagram.Children.Count == 1 && dialog.Arrangement.Items.Count == 1 && !dialog.SwapOnClick.IsEnabled,
                     "A solo layout has a single full-monitor slot.");
@@ -215,14 +216,17 @@ internal sealed partial class TeamBarApplication
                 check(dialog.SwapOnClick.IsChecked == false, "Choosing an arrangement leaves the global swap policy alone.");
                 check(dialog.MasterResolutionClickNotice.IsVisible && dialog.MasterResolutionClickNotice.Text == GameViewLayoutWindow.FixedPreviewClickHint,
                     "The wizard explains fixed-preview clicks for this game installation when Quick Swap is off.");
+                check(dialog.MasterSlotHint.IsVisible && dialog.MasterSlotHint.Content is string choose && choose.Contains("Quick Swap"),
+                    "The wizard explains how to show the master slot selectors.");
                 dialog.SwapOnClick.IsChecked = true;
                 dialog.MatchMasterResolution.IsChecked = false;
                 check(dialog.SwapRedrawNotice.IsVisible && dialog.MasterResolutionClickNotice.Visibility == W.Visibility.Collapsed,
                     "The wizard shows only the redraw note when swapping at each slot's resolution.");
                 dialog.MatchMasterResolution.IsChecked = true;
-                check(dialog.SwapRedrawNotice.Visibility == W.Visibility.Collapsed && dialog.MasterResolutionClickNotice.IsVisible &&
-                    dialog.MasterResolutionClickNotice.Text.Contains("swap that character"),
-                    "The wizard explains that a preview click promotes the character when Quick Swap is on.");
+                check(dialog.SwapRedrawNotice.Visibility == W.Visibility.Collapsed && dialog.MasterResolutionClickNotice.Visibility == W.Visibility.Collapsed &&
+                    dialog.MasterSlotHint.IsVisible, "The wizard shows only the star hint when Quick Swap and matching are on.");
+                check(dialog.MasterSlotHint.Content is string destinationHint && destinationHint.Contains("destination slot"),
+                    "The wizard points to the destination selector when it is available.");
                 dialog.AddSwapButton.IsChecked = true;
                 dialog.SwapOnClick.IsChecked = false;
                 check(dialog.MasterOptions.IsVisible && dialog.ButtonAppearance.IsVisible &&
@@ -314,8 +318,10 @@ internal sealed partial class TeamBarApplication
             var six = setup.ScreenLayoutPicker.Items.OfType<GameViewLayout>().Single(l => l.Name == "Six");
             setup.ScreenLayoutPicker.SelectedItem = six;
             setup.UpdateLayout();
-            check(setup.ScreenMasterResolutionClickNotice.IsVisible && setup.ScreenMasterResolutionClickNotice.Text.Contains("swap that character"),
-                "Selecting a matching-resolution Quick Swap preset in Screens explains that clicking promotes a character.");
+            check(setup.ScreenMasterResolutionClickNotice.Visibility == W.Visibility.Collapsed,
+                "A saved Quick Swap preset with resolution matching hides the preview click notice.");
+            check(setup.ScreenMasterSlotHint.IsVisible && setup.ScreenMasterSlotHint.Content is string savedHint && savedHint.StartsWith("Edit the layout"),
+                "The saved map directs users to edit before placing the master star.");
             var sixCells = Descendants(setup.SavedScreenMap).OfType<C.Border>().Where(b => b.Tag is GameViewMapSlot).ToArray();
             check(sixCells.Length == 6 && six.MasterIndex == 3 && OnlyMapStar(setup.SavedScreenMap, sixCells[3]),
                 "Selecting the six-slot swapping preset draws one yellow star on its explicitly chosen fourth slot.");
@@ -423,11 +429,18 @@ internal sealed partial class TeamBarApplication
             check(((GameViewMapSlot)EditableSlots()[1].Tag).Label == "Bard",
                 "Pressing Space on a displaced character and then a slot assigns them without dragging.");
             var starDrop = DropOn(EditableSlots()[3], DragData(PaletteChip(GameViewMapToken.Star)));
+            check(setup.ScreenMasterSlotHint.IsVisible && setup.ScreenMasterSlotHint.Content is string editingHint && editingHint.Contains("Place the star"),
+                "The inline editor shows how to set the master even before resolution matching is enabled.");
             check(setup.ScreenSwapRedrawHint.IsVisible && setup.ScreenMasterResolutionClickNotice.Visibility == W.Visibility.Collapsed,
                 "Placing a swap star in the inline editor shows only the per-slot redraw note.");
             setup.ScreenMatchMasterResolutionSwitch.IsChecked = true;
-            check(setup.ScreenSwapRedrawHint.Visibility == W.Visibility.Collapsed && setup.ScreenMasterResolutionClickNotice.IsVisible,
-                "Matching the master resolution immediately replaces the inline editor's redraw note with the preview click hint.");
+            setup.UpdateLayout();
+            check(setup.ScreenSwapRedrawHint.Visibility == W.Visibility.Collapsed && setup.ScreenMasterResolutionClickNotice.Visibility == W.Visibility.Collapsed,
+                "Enabling resolution matching with Quick Swap hides both the redraw and preview click notices.");
+            var resolutionSwitch = setup.ScreenMatchMasterResolutionSwitch;
+            check(setup.ScreenMasterSlotHint.IsVisible && setup.ScreenMasterSlotHint.ActualHeight > 0 &&
+                setup.ScreenMasterSlotHint.TranslatePoint(new W.Point(), resolutionSwitch).Y >= resolutionSwitch.ActualHeight,
+                "The inline editor places the star hint below the master resolution toggle.");
             setup.ScreenHideTitleBarsSwitch.IsChecked = false;
             check(starDrop.Handled && setup.ScreenSwappingSwitch.IsChecked == true &&
                 EditableSlots().Select(b => ((GameViewMapSlot)b.Tag).SwapTarget).SequenceEqual([false, false, false, true]) &&
@@ -450,6 +463,7 @@ internal sealed partial class TeamBarApplication
             check(inlineGrid.Characters.SequenceEqual(["", "", "Paladin", ""]) && inlineGrid.MasterIndex == 2 && inlineGrid.MatchMasterResolution && !inlineGrid.HideTitleBars &&
                 !setup.SaveInlineLayout.IsVisible && setup.ScreenLayoutSlots.Text.Contains("3   Paladin"),
                 "Saving an inline edit persists the replacement and starred slot and redraws the overview.");
+            GameViewCustomWindow.TestInline(setup, profile, check);
             Click(setup.NewScreenLayout);
             setup.UpdateLayout();
             check(setup.InlineLayoutName.Text.Length == 0 && setup.SaveInlineLayout.IsVisible &&

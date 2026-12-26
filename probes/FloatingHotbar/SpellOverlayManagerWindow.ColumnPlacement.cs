@@ -144,6 +144,6 @@ public partial class SpellOverlayManagerWindow
         CloseColumnTools();
         ChangeContainer(destination with { BarIds = [.. destination.BarIds, bar.Id] });
         SelectPreviewColumn(bar.Id);
-        if (AddPreviewAction.IsVisible) AddPreviewAction.Focus();
+        FocusPreview(AddActionControl(bar.Id));
     }
 }

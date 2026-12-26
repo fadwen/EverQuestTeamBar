@@ -1,7 +1,7 @@
 using System.Globalization;
 
 // Pauses belong to a recipient's action and start only after keys are released.
-// The saved repeat range is used only after a deliberate long click. Loading a
+// Repeat starts only from an enabled long press or a repeat shortcut. Loading a
 // profile or performing an ordinary click never starts a repeating session.
 internal static class ActionSequenceSettings
 {

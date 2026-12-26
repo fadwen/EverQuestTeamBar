@@ -297,7 +297,11 @@ internal sealed class GameViewTile : Form
         var action = Capture && ClientRectangle.Contains(point) ? pendingAction : PreviewAction.None;
         ClearPress();
         if (action == PreviewAction.EndLayout) session.Dispose();
-        else if (action == PreviewAction.Promote) session.PromoteOnClick(this);
+        else if (action == PreviewAction.Promote)
+        {
+            if (session.PromoteOnClick(this) && Native.GetForegroundWindow() == Source)
+                AppInputSession.Current?.NoteCharacterSelection(Source, pid);
+        }
         else if (action == PreviewAction.ClickGame && clickTolerance.Contains(point) && displayedClient.Contains(point) &&
             session.IsFixedPreview(this) && MatchesSourceGeometry())
         {

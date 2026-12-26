@@ -59,9 +59,9 @@ internal static class SpellOverlayRankTests
         check(Row(watch, Seen(Effect(100, milliseconds: 12000), Effect(103, milliseconds: -1))).Time == "No timer",
             "an indefinite upgraded rank retains the no-timer state");
         check(!Row(watch with { ExpandTriggered = false }, Seen(Effect(103))).Missing,
-            "disabling triggered expansion does not disable rank equivalence");
-        check(SpellOverlayRules.Evaluate(Watching(watch with { ShowMissing = false }), Seen(Effect(103)), catalog: catalog).Rows.Length == 1,
-            "hide-missing rules remain visible when another rank is active");
+            "A legacy trigger preference does not disable rank equivalence.");
+        check(SpellOverlayRules.Evaluate(Watching(watch with { ShowMissing = false, ClickKey = null }), Seen(Effect(103)), catalog: catalog).Rows.Length == 1,
+            "An active-only display remains visible when another rank is active.");
 
         LocalSpellRecord[] groupless = ranks.Select(s => s with { Id = s.Id + 100, Name = s.Name.Replace("Lasting Ward", "Hidden Ward"),
             Group = 0, Rank = 0, PlayerSpell = false }).ToArray();

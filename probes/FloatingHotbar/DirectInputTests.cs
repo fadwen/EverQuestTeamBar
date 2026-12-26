@@ -92,10 +92,12 @@ internal static class DirectInputTests
                 "manual-pause", "manual-in-flight", "manual-stop", "manual-target-change", "manual-cancel", "source-pending", "source-read-error",
                 "delivery-partial", "delivery-modifier", "delivery-stop", "delivery-exhausted", "delivery-target", "delivery-manual", "target-read-count" })
                 RunCase("repeat-" + scenario, workspace => workspace.RepeatSelfTest(scenario));
+            RunCase("repeat-assist-handoff", workspace => workspace.AssistHandoffTest());
+            RunCase("modifier-routing", workspace => workspace.ModifierRoutingTest());
             journal.Dispose();
             var fixtureTiming = VerifyRepeatDiagnostics(output + ".runtime.jsonl");
-            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 25,
-                tests = "reserved group targeting, shortcut priority, independent Assist cycles, retained leader during EQ switches, hold activation before release, no release replay, fresh intervals, manual other-character input during repeats, serialized releases, independent target guards, bounded stop reasons, stop and cancellation cleanup", fixtureTiming });
+            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 27,
+                tests = "reserved group targeting, shortcut priority, independent Assist cycles, confirmed Assist target changes during repeats, retained leader during EQ switches, hold activation before release, no release replay, fresh intervals, manual other-character input during repeats, serialized releases, independent target guards, bounded stop reasons, stop and cancellation cleanup", fixtureTiming });
             return;
         }
         if (!sequencesOnly)
@@ -116,10 +118,12 @@ internal static class DirectInputTests
             RunCase("timed-sequence-" + scenario, workspace => workspace.TimedSequenceSelfTest(scenario));
         foreach (string scenario in new[] { "ack-before-release", "release-before-ack", "missing-release", "duplicate-release-in-pause", "read-before-release" })
             RunCase("timed-cancellation-" + scenario, workspace => workspace.TimedCancellationSelfTest(scenario));
+        RunCase("hotbar", workspace => workspace.HotbarSequenceSelfTest());
+        RunCase("type-text", workspace => workspace.TypeTextSelfTest());
         if (sequencesOnly)
         {
-            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 27,
-                tests = "ordered delivery, pause deadlines, independent target gating, target change/death, cancellation reply ordering, missing releases, stale target reads and no automatic replay" });
+            CollectorFormat.WriteNew(output, new { passed = true, gameplayInput = false, scenarios = 29,
+                tests = "verified hotbar pages, numbered buttons, typed text, optional Enter and recorded keys, ordered delivery, pause deadlines, independent target gating, target change/death, cancellation reply ordering, missing releases, stale target reads and no automatic replay" });
             return;
         }
         var emptyTeam = team with { Buttons = [] };
@@ -169,6 +173,21 @@ internal static class DirectInputTests
                 StandaloneTests.Check(sent.Select(s => s.Length).SequenceEqual([2, 1, 2, 2, 2]) && sent[1][0] != Environment.ProcessId,
                     "Keys must never reach the recipient whose target died, and must reach both once their targets return.");
                 StandaloneTests.Check(waits == 8, "A waiting recipient must log each wait once, not once per poll.");
+            }
+            if (entry.GetProperty("data").GetProperty("scenario").GetString() == "assist-handoff")
+            {
+                int leader = Environment.ProcessId;
+                StandaloneTests.Check(sent.Take(5).Select(s => s.Length).SequenceEqual([2, 1, 1, 2, 1]) &&
+                    sent[1][0] != leader && sent[2][0] == leader && sent[4][0] == leader &&
+                    sent[0].Order().SequenceEqual(sent[3].Order()),
+                    "Only the peer sends while the sender waits. Both resume after Assist until the peer changes targets manually.");
+            }
+            if (entry.GetProperty("data").GetProperty("scenario").GetString() == "modifier-routing")
+            {
+                int local = Environment.ProcessId;
+                StandaloneTests.Check(sent.Select(s => s.Length).SequenceEqual([1,1,1,1,1,1,2]) &&
+                    sent.Take(6).Select(s => s[0] == local).SequenceEqual([false,false,true,false,false,false]) &&
+                    sent[6].Contains(local), "Only the background recipient acts until the physical modifier releases.");
             }
             sinceLastScenario = waits = 0; sent.Clear();
         }

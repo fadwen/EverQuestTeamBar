@@ -5,6 +5,8 @@ using System.Runtime.InteropServices;
 internal sealed class MouseShield : IDisposable
 {
     internal const int RoutedMouse = 0x8000 + 77;
+    internal const int GameSelected = 0x8000 + 78;
+    private readonly nint[] gameWindows;
     private readonly nint window;
     private readonly Native.MouseProc callback;
     private readonly Thread thread;
@@ -17,8 +19,9 @@ internal sealed class MouseShield : IDisposable
     internal long Swallowed => Interlocked.Read(ref swallowed);
     internal bool PostFault => Volatile.Read(ref postFault) != 0;
 
-    internal MouseShield(nint target)
+    internal MouseShield(nint target, nint[]? games = null)
     {
+        gameWindows = games ?? [];
         window = target; callback = Filter;
         thread = new Thread(Run) { IsBackground = true, Name = "Hotbar mouse interception" };
         thread.Start();
@@ -57,7 +60,12 @@ internal sealed class MouseShield : IDisposable
         };
         bool down = message is 0x201 or 0x204 or 0x207 or 0x20B;
         bool up = message is 0x202 or 0x205 or 0x208 or 0x20C;
-        if (down && Native.WindowFromPoint(data.Point) == window)
+        nint hit = down ? Native.WindowFromPoint(data.Point) : 0;
+        // Only the workspace shield has a roster. Do not treat an overlay
+        // click, mirrored input or mouse movement as selecting an EQ window.
+        if (down && (data.Flags & 3) == 0 && Array.IndexOf(gameWindows, hit) >= 0)
+            Native.PostMessageW(window, GameSelected, hit, 0);
+        if (down && hit == window)
         {
             if (!Route(message, data.Point)) return Native.CallNextHookEx(hook, code, wp, lp);
             ownedButtons |= bit;

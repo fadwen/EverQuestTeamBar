@@ -5,16 +5,16 @@ using W = System.Windows;
 namespace TeamBar;
 
 internal sealed record ReusableAction(string Name, string Kind, string Summary, string[] Places, string Search,
-    Func<W.FrameworkElement> Icon, string? LinkProblem, string? CopyProblem, Action<bool> Choose)
+    Func<W.FrameworkElement> Icon, string? LinkProblem, string? CopyProblem, Action<bool> Choose, bool OpenEditor = false)
 {
-    internal static ReusableAction ForButton(StandaloneButton button, string[] places, bool included, Action<bool> choose)
+    internal static ReusableAction ForButton(StandaloneButton button, string[] places, Action configure)
     {
-        var info = PickerButtonInfo.From(button, included);
+        var info = PickerButtonInfo.From(button, false);
         var summary = string.Join("\n", info.Mappings.Take(3));
         if (info.Mappings.Length > 3) summary += $"\n+ {info.Mappings.Length - 3} more steps";
         return new(info.Name, button.Preset?.Name ?? "Key sequence", summary, places, info.SearchText,
             () => OverlayButtonEditor.IconPreview(button.Icon, 24, "◇"),
-            info.Included ? "Already placed here. Choose a copy to configure a second button." : null, null, choose);
+            null, null, _ => configure(), OpenEditor: true);
     }
 }
 internal sealed record PickerSpell(int Id, string Name, int Source, string Detail);
@@ -24,7 +24,8 @@ internal sealed record PickerSpell(int Id, string Name, int Source, string Detai
 internal sealed class AddActionPicker : C.StackPanel
 {
     internal readonly C.TextBox Search = new() { MaxLength = 100, MinHeight = 32 };
-    private readonly C.StackPanel create = new(), results = new(), details = new();
+    private readonly C.StackPanel create = new(), results = new(), details = new(), presets = new();
+    private readonly C.Grid searchBox = new() { Margin = new(0,4,0,10) };
     private readonly C.TextBlock availability = Text("", "Muted");
     private readonly C.Button createTab, existingTab;
     private readonly C.TextBlock placeholder;
@@ -34,7 +35,8 @@ internal sealed class AddActionPicker : C.StackPanel
     private readonly ReusableAction[] saved;
     private readonly Func<string,IEnumerable<PickerSpell>> find;
     private readonly Action<bool,PickerSpell?>? newSpell;
-    private bool existing;
+    private enum Mode { Choose, Create, Existing }
+    private Mode mode;
     private int limit = 40;
     private ReusableAction? selection;
 
@@ -46,27 +48,26 @@ internal sealed class AddActionPicker : C.StackPanel
         newSpell = newAbility;
         find = findSpells;
         if (destination.Length > 0) Children.Add(Text(destination, "Accent", true));
-        var searchBox = new C.Grid { Margin = new(0,8,0,10) };
         placeholder = Text("", "Muted");
         placeholder.IsHitTestVisible = false;
         placeholder.VerticalAlignment = W.VerticalAlignment.Center;
         placeholder.Margin = new(10,0,0,0);
         searchBox.Children.Add(Search);
         searchBox.Children.Add(placeholder);
-        Children.Add(searchBox);
-        var tabs = new C.Primitives.UniformGrid { Columns = 2, Margin = new(0,0,0,8) };
-        createTab = Button("Create new", () => Switch(false));
-        existingTab = Button("Use existing", () => Switch(true));
+        var tabs = new C.Primitives.UniformGrid { Columns = 2, Margin = new(0,10,0,8) };
+        createTab = Button("Create new", () => Switch(Mode.Create));
+        existingTab = Button("Use existing", () => Switch(Mode.Existing));
         createTab.Margin = new(0,0,3,0);
         existingTab.Margin = new(3,0,0,0);
         tabs.Children.Add(createTab);
         tabs.Children.Add(existingTab);
         Children.Add(tabs);
+        Children.Add(searchBox);
         if (manageLibrary)
         {
             libraryFilter = new C.ComboBox
             {
-                ItemsSource = new[] { "All actions", "Spells", "Alternate abilities", "Key sequences", "Group commands" },
+                ItemsSource = new[] { "All actions", "Spells", "Alternate abilities", "Key sequences", "Group commands", "Items" },
                 SelectedIndex = 0, Margin = new(0,0,0,8), MinHeight = 32
             };
             W.Automation.AutomationProperties.SetName(libraryFilter, "Action type");
@@ -74,9 +75,16 @@ internal sealed class AddActionPicker : C.StackPanel
             Children.Add(libraryFilter);
         }
         Children.Add(create);
-        if (newSpell != null) create.Children.Add(Option("Spell or AA", "Choose a spell, gem or hotbutton", () => newSpell(false, null)));
+        if (newSpell != null) create.Children.Add(Option("Spell, AA or item", "Choose a spell, ability or clickable item", () => newSpell(false, null)));
         create.Children.Add(Option("Key sequence", "Send keys to characters or personas", () => newButton(null)));
-        var group = new C.Primitives.UniformGrid { Columns = 2 };
+        if (newSpell != null) create.Children.Add(Option("Display-only tracking", "Watch an effect or timer without sending a key", () => newSpell(true, null)));
+        Children.Add(availability);
+        Children.Add(presets);
+        var heading = Text("Group commands", "Accent", true);
+        heading.Margin = new(0,12,0,4);
+        presets.Children.Add(heading);
+        presets.Children.Add(Text("Group members target the character you’re playing when you click.", "Text"));
+        var group = new C.Primitives.UniformGrid { Columns = 2, Margin = new(0,9,0,2) };
         foreach (var command in new[] { GroupCommand.Follow, GroupCommand.Assist })
         {
             var button = Button(command.ButtonLabel, () => newButton(command));
@@ -84,9 +92,9 @@ internal sealed class AddActionPicker : C.StackPanel
             button.ToolTip = command.ButtonHint;
             group.Children.Add(button);
         }
-        create.Children.Add(group);
-        if (newSpell != null) create.Children.Add(Option("Display-only tracking", "Watch an effect or timer without sending a key", () => newSpell(true, null)));
-        Children.Add(availability);
+        presets.Children.Add(group);
+        presets.Children.Add(Text("Without an EQ hotkey, Team Bar types /follow or /assist and presses Enter. The character’s chat must be clear.", "Muted"));
+        presets.Children.Add(Examples());
         resultScroll.Content = results;
         Children.Add(resultScroll);
         Children.Add(details);
@@ -111,7 +119,43 @@ internal sealed class AddActionPicker : C.StackPanel
             e.Handled = true;
             cancel();
         };
-        Switch(manageLibrary);
+        Switch(manageLibrary ? Mode.Existing : Mode.Choose);
+    }
+
+    internal void FocusInitial()
+    {
+        if (searchBox.Visibility == W.Visibility.Visible) Search.Focus();
+        else createTab.Focus();
+    }
+
+    private static C.Expander Examples()
+    {
+        var examples = new C.Expander { Header = "How EQ hotkeys work", Margin = new(0,8,0,0) };
+        examples.SetResourceReference(C.Control.ForegroundProperty, "Accent");
+        examples.Expanded += (_, _) =>
+        {
+            if (examples.Content != null) return;
+            var body = new C.StackPanel { Margin = new(0,6,0,0) };
+            body.Children.Add(Text("Put the command on its own line in an EQ social, place it on a hotbar and assign a key. A mapped key runs every line. Automatic typing sends just the one command.", "Text"));
+            foreach (var command in new[] { GroupCommand.Follow, GroupCommand.Assist })
+            {
+                using var stream = typeof(AddActionPicker).Assembly.GetManifestResourceStream($"TeamBar.Social.{command.Name}.png");
+                if (stream == null) { body.Children.Add(Text(command.SocialExample, "Text")); continue; }
+                var bitmap = new W.Media.Imaging.BitmapImage();
+                bitmap.BeginInit();
+                bitmap.CacheOption = W.Media.Imaging.BitmapCacheOption.OnLoad;
+                bitmap.StreamSource = stream;
+                bitmap.EndInit();
+                bitmap.Freeze();
+                var image = new C.Image { Source = bitmap, MaxWidth = bitmap.PixelWidth, Margin = new(0,8,0,0),
+                    HorizontalAlignment = W.HorizontalAlignment.Left, Stretch = W.Media.Stretch.Uniform };
+                W.Automation.AutomationProperties.SetName(image, command.Name + " social\n" + command.SocialExample);
+                body.Children.Add(image);
+            }
+            body.Children.Add(Text("Automatic typing requires Screen Detection and Spell Bar Data. If an EQ binding conflicts, check Keyboard Shortcuts.", "Muted"));
+            examples.Content = body;
+        };
+        return examples;
     }
 
     private static C.TextBlock Text(string label, string color, bool bold = false)
@@ -149,22 +193,27 @@ internal sealed class AddActionPicker : C.StackPanel
         return button;
     }
 
-    private void Switch(bool reuse)
+    private void Switch(Mode next)
     {
-        existing = reuse;
-        placeholder.Text = reuse || newSpell == null ? "Search saved actions" : "Search spells, AAs and saved actions";
+        mode = next;
+        bool reuse = next == Mode.Existing, creating = next == Mode.Create;
+        searchBox.Visibility = reuse || creating && newSpell != null ? W.Visibility.Visible : W.Visibility.Collapsed;
+        placeholder.Text = reuse ? "Search saved actions" : "Search spells, AAs and items";
         W.Automation.AutomationProperties.SetName(Search, placeholder.Text);
         if (libraryFilter != null) libraryFilter.Visibility = reuse ? W.Visibility.Visible : W.Visibility.Collapsed;
-        createTab.Content = reuse ? "Create new" : "✓  Create new";
-        existingTab.Content = reuse ? "✓  Use existing" : "Use existing";
-        W.Automation.AutomationProperties.SetItemStatus(createTab, reuse ? "" : "Selected");
-        W.Automation.AutomationProperties.SetItemStatus(existingTab, reuse ? "Selected" : "");
-        createTab.SetResourceReference(C.Control.BackgroundProperty, reuse ? "Field" : "KeySurface");
-        existingTab.SetResourceReference(C.Control.BackgroundProperty, reuse ? "KeySurface" : "Field");
-        createTab.SetResourceReference(C.Control.ForegroundProperty, reuse ? "Text" : "Accent");
-        existingTab.SetResourceReference(C.Control.ForegroundProperty, reuse ? "Accent" : "Text");
-        if (!reuse && Search.Text.Length > 0) Search.Clear();
+        SetTab(createTab, "Create New", creating);
+        SetTab(existingTab, "Use Existing", reuse);
+        if (Search.Text.Length > 0) Search.Clear();
         else ResetResults();
+        if (IsLoaded && searchBox.IsVisible) Search.Focus();
+
+        static void SetTab(C.Button button, string text, bool selected)
+        {
+            button.Content = selected ? "✓  " + text : text;
+            W.Automation.AutomationProperties.SetItemStatus(button, selected ? "Selected" : "");
+            button.SetResourceReference(C.Control.BackgroundProperty, selected ? "KeySurface" : "Field");
+            button.SetResourceReference(C.Control.ForegroundProperty, selected ? "Accent" : "Text");
+        }
     }
 
     private void ResetResults()
@@ -178,7 +227,7 @@ internal sealed class AddActionPicker : C.StackPanel
     internal void RefreshSources(string hint)
     {
         availability.Text = hint;
-        if (existing || selection != null) return;
+        if (mode != Mode.Create) return;
         var focused = results.Children.OfType<C.Button>().FirstOrDefault(b => b.IsKeyboardFocused)?.Tag;
         Render();
         if (focused != null)
@@ -189,21 +238,24 @@ internal sealed class AddActionPicker : C.StackPanel
         }
     }
 
-    private bool MatchesType(ReusableAction item) => !existing || (libraryFilter?.SelectedIndex switch
+    private bool MatchesType(ReusableAction item) => libraryFilter?.SelectedIndex switch
     {
         1 => item.Kind == "Spell",
         2 => item.Kind == "AA",
         3 => item.Kind == "Key sequence",
         4 => item.Kind is "Follow" or "Assist",
+        5 => item.Kind == "Item",
         _ => true
-    });
+    };
 
     private void Render()
     {
         var query = Search.Text.Trim();
         bool searching = query.Length > 0;
-        create.Visibility = !existing && !searching ? W.Visibility.Visible : W.Visibility.Collapsed;
-        availability.Visibility = !existing && availability.Text.Length != 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
+        bool existing = mode == Mode.Existing;
+        create.Visibility = mode == Mode.Create && !searching ? W.Visibility.Visible : W.Visibility.Collapsed;
+        presets.Visibility = !existing && !searching ? W.Visibility.Visible : W.Visibility.Collapsed;
+        availability.Visibility = mode == Mode.Create && newSpell != null && availability.Text.Length != 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
         results.Children.Clear();
         details.Children.Clear();
         resultScroll.MaxHeight = selection == null ? 345 : 174;
@@ -218,12 +270,8 @@ internal sealed class AddActionPicker : C.StackPanel
                 results.Children.Add(option);
             }
         }
-        var matches = saved.Where(s => MatchesType(s) && (!searching || s.Search.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-            || s.Kind.Contains(query, StringComparison.CurrentCultureIgnoreCase))).Take(limit + 1).ToArray();
-        if (matches.Length > 0 && searching && !existing)
-            results.Children.Insert(0, ActionEditor.Heading("Saved actions"));
-        int at = matches.Length > 0 && searching && !existing ? 1 : 0;
-        if (at == 1 && results.Children.Count > 1) results.Children.Insert(1, ActionEditor.Heading("Spells and AAs"));
+        var matches = existing ? saved.Where(s => MatchesType(s) && (!searching || s.Search.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || s.Kind.Contains(query, StringComparison.CurrentCultureIgnoreCase))).Take(limit + 1).ToArray() : [];
         foreach (var item in matches.Take(limit))
         {
             var row = Option(item.Name, $"{item.Kind} · {ActionReferences.Summary(item.Places)}",
@@ -235,10 +283,10 @@ internal sealed class AddActionPicker : C.StackPanel
                 row.SetResourceReference(C.Control.BorderBrushProperty, "Accent");
                 W.Automation.AutomationProperties.SetItemStatus(row, "Selected");
             }
-            results.Children.Insert(at++, row);
+            results.Children.Add(row);
         }
         if (matches.Length > limit)
-            results.Children.Insert(at, Button("Show more saved actions", () =>
+            results.Children.Add(Button("Show more saved actions", () =>
             {
                 int firstNew = limit;
                 limit += 40;
@@ -253,7 +301,7 @@ internal sealed class AddActionPicker : C.StackPanel
 
     private void Select(ReusableAction item)
     {
-        if (libraryFilter != null) { item.Choose(false); return; }
+        if (libraryFilter != null || item.OpenEditor) { item.Choose(false); return; }
         selection = item;
         Render();
         var choice = details.Children.OfType<C.Button>().FirstOrDefault(b => b.IsEnabled)

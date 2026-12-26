@@ -12,7 +12,7 @@ internal sealed record SpellSearchChoice(int Id, string Name, int? Icon = null, 
 internal sealed record SpellWatchChoice(SpellWatch Rule, BitmapSource? Image, int Index, string Section);
 public partial class SpellOverlayManagerWindow : W.Window
 {
-    private const string AlwaysVisibleSection = "Always visible";
+    internal const string AlwaysVisibleSection = "Always visible";
     private static SpellOverlayManagerWindow? current;
     internal static SpellOverlayManagerWindow? CurrentManager => current;
     private readonly string path;
@@ -30,14 +30,12 @@ public partial class SpellOverlayManagerWindow : W.Window
     private readonly Dictionary<(string Character, int Spell), int> previewIcons = [];
     private SpellOverlayCatalog? spellCatalog;
     private readonly SpellIcons spellIcons = new();
-    private bool resultsFromTarget;
     private readonly System.Windows.Threading.DispatcherTimer pollTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly Dictionary<string, SpellOverlayWindow> floating = [];
     private SpellOverlayDefinition[] applied = [];
     private bool polling;
     private int generation;
     private DateTime nextDiscovery;
-    private int lookupGeneration;
     internal Func<Discovery> DiscoverCharacters = () => Identity.Discover(feature: MemoryFeature.SpellBarData);
     internal Func<int, long?, TargetCapture> CaptureTarget = (pid, started) => TargetBuffDecoder.CaptureTarget(pid, started, MemoryFeature.SpellBarData);
     internal Func<DetectedClient, GameFrame?> ReadClientFrame = AnchorPositions.ReadFrame;
@@ -69,24 +67,32 @@ public partial class SpellOverlayManagerWindow : W.Window
         try { theme = preferences.Load().Theme; }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
         SetSettingsTheme(theme);
-        PreviewView.ItemsSource = SequenceActionEditor.Views;
-        SampleCondition.ItemsSource = Enum.GetValues<DockSample>().Select(SampleLabel).ToArray();
-        SampleCondition.SelectedIndex = 0;
-        SpellRepeatMinimum.TextChanged += SpellRepeat_Changed;
-        SpellRepeatMaximum.TextChanged += SpellRepeat_Changed;
-        ChooseSpellKey.Chosen += ChooseSpellKey_Chosen;
-        ChooseSpellKey.Current = () => CurrentRuleIndex >= 0 ? selected?.Spells[CurrentRuleIndex].ClickKey : null;
-        TargetChoice.ItemsSource = new[] { "NPC target", "Player target", "NPC or player", AlwaysVisibleSection };
-        CasterChoice.ItemsSource = new[] { "My casts", "Anyone’s casts" };
+        AbilityPanel.PreviewView.SelectionChanged += PreviewView_Changed;
+        AbilityPanel.Changed = UpdateAbility;
+        AbilityPanel.Recorder = () => SpellRecorder;
+        AbilityPanel.ReportProblem = message => Status(message, true);
+        AbilityPanel.ChooseAlternative = () => ShowAbilityPicker(alternative: true);
+        AbilityPanel.Remove = () => Act(() =>
+        {
+            if (selected != null && previewSelection is { } item) RemovePreviewPlacement(selected, item);
+        });
+        AbilityPanel.Detach = () => Act(() =>
+        {
+            if (selectedRule?.Rule.ActionId is { } id && selected != null) DetachAbility(selected.Id, id);
+        });
         InitializeColumnSettings();
         InitializeContainers();
-        SpellSourceChoice.ItemsSource = new[] { "Spell catalog", "Current target", "Memorized spells", "Alternate abilities" }; SpellSourceChoice.SelectedIndex = 0;
+        SpellSourceChoice.ItemsSource = new[] { "Memorized spells", "Alternate abilities", "Items" };
+        SpellSourceChoice.SelectedIndex = GemSource;
         AddTargetChoice.ItemsSource = new[] { "NPC", "Player", AlwaysVisibleSection }; AddTargetChoice.SelectedIndex = 0;
+        AddTargetChoice.SelectionChanged += (_, _) => UpdateNewSlowTimer();
         OverlayList.ItemsSource = definitions; initialized = true;
-        if (savedLibrary.Containers is { Length: > 0 } && savedLibrary.ActionButtons is not null) OpenContainerSettings(containers[0]);
+        if (savedLibrary.Containers is { Length: > 0 } && savedLibrary.ActionButtons is not null) OpenContainerSettings(containers[0], expand: false);
         else if (definitions.Count > 0) OverlayList.SelectedIndex = 0;
         else LoadEditor();
         InitializeAutoSave();
+        FirstDockInspector.Loaded += (_, _) => RefreshSetupRoster();
+        PreviewRosterChanged += RefreshSetupRoster;
         pollTimer.Tick += async (_, _) => await Poll();
         Loaded += async (_, _) => await InitializeRuntime();
         if (!review) InitializeLifetime();
@@ -114,7 +120,7 @@ public partial class SpellOverlayManagerWindow : W.Window
             upgradeBlocked=false;
             SaveButton.IsEnabled=true;
             RestoreSavedDraft();
-            if (containers.Count > 0) OpenContainerSettings(SelectedContainer ?? containers[0]);
+            if (containers.Count > 0) OpenContainerSettings(SelectedContainer ?? containers[0], expand: false);
         }
     }
     private async Task InitializeRuntime()
@@ -157,7 +163,14 @@ public partial class SpellOverlayManagerWindow : W.Window
         StatusLabel.SetResourceReference(C.TextBlock.ForegroundProperty, error ? "Error" : "Accent");
     }
     private void Act(Action action) { try { action(); } catch (Exception e) { Status(e.Message, true); } }
-    private void Dirty() { dirty = true; Status(""); ScheduleAutoSave(); }
+    private void Dirty(bool setupOnly = false)
+    {
+        // A pending live edit always takes priority over a later change to an unfinished setup.
+        onlySetupChanged = setupOnly && (!dirty || onlySetupChanged);
+        dirty = true;
+        Status("");
+        ScheduleAutoSave();
+    }
     private void Replace(SpellOverlayDefinition value)
     {
         if (selected is null) return;
@@ -186,7 +199,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         if (ColumnTools.IsVisible && OverlayList.IsVisible && OverlayList.IsKeyboardFocusWithin) return;
         selected = OverlayList.SelectedItem as SpellOverlayDefinition;
         if (selected is not null && ColumnTools.Visibility == W.Visibility.Visible && OverlayList.Visibility == W.Visibility.Visible)
-            expandedBarSettings.Add(selected.Id);
+            columnView = ColumnView.Settings;
         ShowBarEditor();
         LoadEditor();
     }
@@ -200,7 +213,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         ApplyBarSettingsExpansion();
         LoadColumnSettings();
         loading = false;
-        RefreshRules(FirstVisibleRule());
+        RefreshRules(columnView == ColumnView.Actions ? FirstVisibleRule() : -1);
         LoadDockEditor();
         _ = RefreshEditorCatalog();
     }
@@ -230,7 +243,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         foreach (var kind in new[] { SpellTargetKind.Npc, SpellTargetKind.Player, SpellTargetKind.Cooldown })
         {
             foreach (var entry in (selected?.Spells ?? []).Select((rule, i) => (rule, i)).Where(e => InSection(e.rule, kind)))
-                choices.Add(new(entry.rule, spellIcons.Get(entry.rule.IconId ?? (entry.rule.Target == SpellTargetKind.AlternateAbility ? null : spellSource?.Records?.GetValueOrDefault(entry.rule.SpellId)?.Icon)),
+                choices.Add(new(entry.rule, spellIcons.Get(entry.rule.IconId ?? (IsSpell(entry.rule.Target) ? spellSource?.Records?.GetValueOrDefault(entry.rule.SpellId)?.Icon : null), entry.rule.Target),
                     entry.i, kind == SpellTargetKind.Cooldown ? AlwaysVisibleSection : kind == SpellTargetKind.Npc ? "NPC" : "Player"));
         }
         watchChoices = choices;
@@ -257,57 +270,22 @@ public partial class SpellOverlayManagerWindow : W.Window
             ShowConfigure();
         }
     }
-    private (string?, int, SpellTargetKind)? keyChoiceRule;
     private void LoadRule(bool preserveRepeatInput = false)
     {
-        bool previous = loading; loading = true;
-        var rule = selectedRule?.Rule;
-        // Never carry an unused choice to another spell, even when the editor moves itself.
-        (string?, int, SpellTargetKind)? keyRule = rule is null ? null : (selected?.Id, rule.SpellId, rule.Target);
-        if (keyRule != keyChoiceRule) { ChooseSpellKey.IsOpen = false; keyChoiceRule = keyRule; }
-        SelectedSpellName.Text = rule?.Name ?? "Select a spell";
-        SelectedSpellIcon.Source = selectedRule?.Image;
-        SelectedSpellIcon.Visibility = SelectedSpellIcon.Source == null ? W.Visibility.Collapsed : W.Visibility.Visible;
-        SelectedSpellHint.Text = rule is null ? "Select an action in the preview."
-            : $"{(rule.Target == SpellTargetKind.AlternateAbility ? "AA" : "Spell")} · {selected?.CharacterPersona}";
-        SelectedSpellSettings.Visibility = rule is null ? W.Visibility.Collapsed : W.Visibility.Visible;
-        RuleEditor.IsEnabled = rule is not null;
-        TargetChoice.SelectedIndex = rule?.TimerOnly == true ? 3 : (int)(rule?.Target ?? SpellTargetKind.Npc);
-        TargetChoice.IsEnabled = rule?.Target != SpellTargetKind.AlternateAbility;
-        var visible = rule?.TimerOnly == true ? W.Visibility.Collapsed : W.Visibility.Visible;
-        CasterSettings.Visibility = ShowMissing.Visibility = ExpandTriggered.Visibility = TriggeredHint.Visibility = AlternativeEditor.Visibility = visible;
-        CasterChoice.SelectedIndex = (int)(rule?.Caster ?? SpellCasterKind.Mine);
-        ShowMissing.IsChecked = rule?.ShowMissing ?? true;
-        LoadActionTracking(rule);
-        ShowSpellUsage(rule);
-        ExpandTriggered.IsChecked = rule?.ExpandTriggered ?? true;
-        SpellAlias.Text = rule?.Alias ?? "";
-        ExpandTriggered.IsEnabled = rule is not null;
-        CancelSpellRecording();
-        var clickKey = rule?.ClickKey;
-        RecordSpellKey.IsEnabled = rule is not null;
-        RecordSpellKey.Content = clickKey ?? "Record";
-        ChooseSpellKey.IsEnabled = rule is not null;
-        AutoSpellKey.IsChecked = rule?.AutoKey == true;
-        AutoSpellKey.IsEnabled = rule is not null;
-        ClearSpellKey.IsEnabled = rule?.HasAction == true;
-        SpellRepeatPanel.Visibility = rule?.HasAction != true ? W.Visibility.Collapsed : W.Visibility.Visible;
-        if (!preserveRepeatInput)
-        {
-            SpellRepeatFields.Load(rule?.RepeatInterval);
-            SpellRepeatError.Visibility = W.Visibility.Collapsed;
-        }
-        var plan = rule is { ExpandTriggered: true } ? spellCatalog?.Resolve(rule.SpellId) : null;
-        TriggeredHint.Text = rule?.Alternatives is { Length: > 0 } ? rule.ExpandTriggered
-            ? "For cast-together spells, all required effects must be present for that option to count."
-            : "Any one listed spell counts as present. All ranks count automatically."
-            : plan?.Error is { } problem ? problem + ". Automatic missing alerts are suspended for this spell."
-            : plan?.Children.Length > 0 ? "Tracks separately: " + string.Join(" · ", plan.Children.Select(c => c.Name))
-                + ". Any rank counts; each effect uses the caster setting above. Chance-based bonuses are excluded."
-            : "Any rank counts automatically. Supported cast-together spells show their effects underneath.";
-        LoadAlternatives(rule);
-        ShowAbilityHint();
-        loading = previous;
+        var places = selectedRule?.Rule is { ActionId: not null } watch
+            ? ActionReferences.Spell(new(3, definitions.ToArray()) { Containers = containers.ToArray() }, watch) : [];
+        AbilityPanel.Load(selected, selectedRule?.Rule, selectedRule?.Image, places, spellCatalog, editorAbilities,
+            a => SearchChoice(a.SpellId, a.Name, a.IconId), preserveRepeatInput);
+        UpdateAlternativeAction();
+    }
+    private void UpdateAbility(SpellWatch rule, bool preserveRepeatInput)
+    {
+        if (!initialized || loading || selected is null || !CurrentChoice(selectedRule)) return;
+        int index = CurrentRuleIndex;
+        var rules = selected.Spells.ToArray();
+        rules[index] = rule;
+        Replace(selected with { Spells = rules });
+        RefreshRules(index, preserveRepeatInput);
     }
     private void SetCatalog(SpellNames names)
     {
@@ -316,51 +294,14 @@ public partial class SpellOverlayManagerWindow : W.Window
         spellSource = names; spellNames = names.Names; spellCatalog = CatalogFor(names);
         // Keep a sequence selected throughout a delayed catalog refresh.
         RefreshRules(CurrentRuleIndex, inlineSelection: previewInlineKey);
-        int? selectedId = (SearchResults.SelectedItem as SpellSearchChoice)?.Id;
         RefreshSearchResults();
-        if (selectedId is not null)
-            SearchResults.SelectedItem = SearchResults.Items.OfType<SpellSearchChoice>().FirstOrDefault(choice => choice.Id == selectedId);
     }
     private SpellSearchChoice SearchChoice(int id, string name, int? icon)
     {
         int? resolvedIcon = icon ?? spellSource?.Records?.GetValueOrDefault(id)?.Icon;
         return new(id, name, resolvedIcon, spellIcons.Get(resolvedIcon));
     }
-    private void Rule_Changed(object sender, W.RoutedEventArgs e)
-    {
-        if (!initialized || loading || selected is null || CurrentRuleIndex < 0 || TargetChoice.SelectedIndex < 0 || CasterChoice.SelectedIndex < 0) return;
-        int index = CurrentRuleIndex; var rules = selected.Spells.ToArray();
-        var targetKind = rules[index].Target == SpellTargetKind.AlternateAbility ? SpellTargetKind.AlternateAbility : (SpellTargetKind)TargetChoice.SelectedIndex;
-        if (targetKind == SpellTargetKind.Cooldown && rules[index].Alternatives is { Length: > 0 })
-        { LoadRule(); Status($"Remove alternative spells before switching to {AlwaysVisibleSection}."); return; }
-        rules[index] = rules[index] with { Target = targetKind, Caster = (SpellCasterKind)CasterChoice.SelectedIndex,
-            ShowMissing = ShowMissing.IsChecked == true, ExpandTriggered = ExpandTriggered.IsChecked == true };
-        Replace(selected with { Spells = rules }); RefreshRules(index);
-    }
-    private C.TextBox SpellRepeatMinimum => SpellRepeatFields.Minimum;
-    private C.TextBox SpellRepeatMaximum => SpellRepeatFields.Maximum;
-    private void SpellRepeat_Changed(object sender, C.TextChangedEventArgs e)
-    {
-        if (!initialized || loading || selected is null || CurrentRuleIndex < 0) return;
-        int index = CurrentRuleIndex;
-        var rule = selected.Spells[index];
-        if (!rule.HasAction) return;
-        RepeatInterval interval;
-        try { interval = SpellRepeatFields.Read(); }
-        catch (InvalidDataException error)
-        {
-            SpellRepeatError.Text = "Range not saved. " + error.Message;
-            SpellRepeatError.Visibility = W.Visibility.Visible;
-            return;
-        }
-        SpellRepeatError.Visibility = W.Visibility.Collapsed;
-        if (interval == (rule.RepeatInterval ?? ActionSequenceSettings.DefaultRepeatInterval)) return;
-        var rules = selected.Spells.ToArray();
-        rules[index] = rule with { RepeatInterval = interval == ActionSequenceSettings.DefaultRepeatInterval ? null : interval };
-        Replace(selected with { Spells = rules });
-        // Update both section choices without reformatting a decimal while it is being typed.
-        RefreshRules(index, preserveRepeatInput: true);
-    }
+
     internal Func<W.Window, DeleteRequest, bool> ConfirmOverlayDeletion = DeleteConfirmation.Ask;
     private void Delete_Click(object sender, W.RoutedEventArgs e) => Act(() =>
     {
@@ -373,7 +314,7 @@ public partial class SpellOverlayManagerWindow : W.Window
         if (current is null) return;
         int index = definitions.IndexOf(current); bool selectedRemoved = selected?.Id == current.Id;
         loading = true;
-        definitions.Remove(current); expandedBarSettings.Remove(current.Id);
+        definitions.Remove(current);
         loading = false;
         RemoveBarReferences(current.Id);
         if (selectedRemoved && SelectedContainer is not null) ShowContainerEditor();
@@ -385,24 +326,23 @@ public partial class SpellOverlayManagerWindow : W.Window
     });
     private void AddSpell_Click(object sender, W.RoutedEventArgs e) => Act(() =>
     {
-        if (selected is null || SearchResults.SelectedItem is not SpellSearchChoice choice) return;
-        var targetKind = SpellSourceChoice.SelectedIndex == 3 ? SpellTargetKind.AlternateAbility
-            : AddTargetChoice.SelectedIndex == 2 ? SpellTargetKind.Cooldown
-            : AddTargetChoice.SelectedIndex == 1 ? SpellTargetKind.Player : SpellTargetKind.Npc;
+        if (choosingAlternative || selected is null || SearchResults.SelectedItem is not SpellSearchChoice choice) return;
+        var targetKind = NewActionTarget;
         int existing = Array.FindIndex(selected.Spells, spell => (targetKind == SpellTargetKind.Cooldown ? spell.Target == targetKind : InSection(spell, targetKind)) && (spell.SpellId == choice.Id
-            || targetKind != SpellTargetKind.AlternateAbility && spellCatalog?.SameRankFamily(spell.SpellId, choice.Id) == true));
+            || IsSpell(targetKind) && spellCatalog?.SameRankFamily(spell.SpellId, choice.Id) == true));
         if (existing >= 0)
         {
             SelectRule(existing, targetKind == SpellTargetKind.Npc ? "NPC" : "Player"); ShowConfigure();
-            Status("That spell or another rank is already listed in this section.");
+            Status(IsSpell(targetKind) ? "That spell or another rank is already listed in this section." : "That action is already in this column.");
             return;
         }
-        if (selected.Spells.Length >= 24) throw new InvalidOperationException("Use up to 24 spells per overlay.");
+        if (selected.Spells.Length >= 24) throw new InvalidOperationException("Use up to 24 spells, AAs or items per column.");
         Replace(selected with { Spells = [.. selected.Spells, new(choice.Id, choice.Name, targetKind, IconId: choice.Icon)
-            { AutoKey = NewDisplayOnly.IsChecked != true, ExpandTriggered = targetKind != SpellTargetKind.AlternateAbility }] });
+            { AutoKey = NewDisplayOnly.IsChecked != true, AllowRepeat = false, ExpandTriggered = IsSpell(targetKind),
+              TrackSlow = (NewSlowTimerChoice.SelectedItem as TimerOption)?.Value }] });
         RefreshRules(selected!.Spells.Length - 1);
         ResetTrackingChoice();
-        if(savedLibrary.ActionButtons is not null) ShowConfigure();
+        ShowConfigure();
     });
     private void RemoveSpell_Click(object sender, W.RoutedEventArgs e)
     {
@@ -451,7 +391,7 @@ public partial class SpellOverlayManagerWindow : W.Window
     }
     private void ApplySaved()
     {
-        if (review || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData)) return;
+        if (review || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData) || !FlushPencilEdits()) return;
         overlaysHidden = false;
         var appearance = FloatingThemes.ForApplication(preferences.Load());
         StopOverlays();
@@ -514,6 +454,7 @@ public partial class SpellOverlayManagerWindow : W.Window
     }
     private void Hide_Click(object sender, W.RoutedEventArgs e) => Act(() =>
     {
+        if (!FlushPencilEdits()) return;
         FlushAutoSave(); overlaysHidden = true; RememberLoaded(false); StopOverlays(); Status("");
     });
     internal void ToggleFromKeyboard()
@@ -544,6 +485,11 @@ public partial class SpellOverlayManagerWindow : W.Window
                 if (editorRequest == catalogRequest && ReferenceEquals(editorClient, SelectedCatalogClient())) SetCatalog(names);
             }
             var clients = detected; var definitionsToRead = applied;
+            var editingAbilities = definitionsToRead.Where(d => floating[d.Id].RefreshPencilAbility != null)
+                .Select(d => d.Character).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var placedIds = definitionsToRead.SelectMany(d => d.DockGroups ?? []).SelectMany(g => g.ButtonIds).ToHashSet();
+            var timers = savedDockButtons.Where(b => placedIds.Contains(b.Value.Id)).Select(b => b.Value.Cooldown)
+                .OfType<ButtonCooldown>().Distinct().ToArray();
             var abilities = new Dictionary<string,AbilitySnapshot>(StringComparer.OrdinalIgnoreCase);
             var readings = await Task.Run(() => definitionsToRead.Select(d => d.Character).Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(name => name, name =>
             {
@@ -555,13 +501,19 @@ public partial class SpellOverlayManagerWindow : W.Window
                     var capture = CaptureTarget(client.ProcessId, client.StartedUtcTicks);
                     var installed = ReadSpellNames(client);
                     var watches = definitionsToRead.Where(d => d.Character.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-                        d.MatchesPersona(client.Character.Class)).SelectMany(d => d.Spells).ToArray();
+                        d.MatchesPersona(client.Character.Class)).SelectMany(d => d.Spells)
+                        .Concat(timers.Where(t => t.Character.Equals(name, StringComparison.OrdinalIgnoreCase)).Select(t => t.Watch())).ToArray();
                     if (watches.Length != 0 && capture.CharacterClass == client.Character.Class && capture.CharacterName == client.Character.Name)
-                        abilities[name] = AbilityReader.Capture(client, installed, watches.Any(s => s.Target == SpellTargetKind.AlternateAbility));
+                        abilities[name] = AbilityReader.Capture(client, installed,
+                            includeAAs: editingAbilities.Contains(name) || watches.Any(s => s.Target == SpellTargetKind.AlternateAbility),
+                            includeItems: watches.Any(s => s.Target == SpellTargetKind.Item));
                     return (Client: (DetectedClient?)client, Capture: (TargetCapture?)capture, Names: (SpellNames?)installed, Error: (string?)null);
                 }
                 catch (Exception e) { return (Client: (DetectedClient?)matches[0], Capture: (TargetCapture?)null, Names: (SpellNames?)null, Error: (string?)e.Message); }
             }, StringComparer.OrdinalIgnoreCase));
+            if (closed || version != generation) return;
+            Dictionary<ButtonCooldown,int?> timerValues = timers.Length == 0 ? [] :
+                await Task.Run(() => ButtonCooldownCatalog.Sample(timers, clients, abilities));
             if (closed || version != generation) return;
             RecordConnections(readings, abilities);
             // Reuse existing, character-scoped reads for icons on older watches with no saved icon ID.
@@ -571,7 +523,7 @@ public partial class SpellOverlayManagerWindow : W.Window
                 if (readings[column.Character].Names?.Records is not { } records) continue;
                 foreach (var spell in column.Spells)
                 {
-                    if (spell.IconId is not null || spell.Target == SpellTargetKind.AlternateAbility ||
+                    if (spell.IconId is not null || !IsSpell(spell.Target) ||
                         !records.TryGetValue(spell.SpellId, out var record)) continue;
                     var key = (column.Character, spell.SpellId);
                     if (previewIcons.TryGetValue(key, out int icon) && icon == record.Icon) continue;
@@ -587,7 +539,7 @@ public partial class SpellOverlayManagerWindow : W.Window
                 var reading = readings[definition.Character]; var window = floating[definition.Id];
                 var dockClients = detected.Select(c => reading.Capture is { } current && c.ProcessId == current.ProcessId
                     ? c with { Character = c.Character with { ClassId = Array.FindIndex(Identity.Classes, name => name == current.CharacterClass) + 1 } } : c).ToArray();
-                window.SetDockButtons(savedDockButtons, DockInputClients(dockClients), dockLibraryError);
+                window.SetDockButtons(savedDockButtons, DockInputClients(dockClients), dockLibraryError, timerValues);
                 var state = EvaluateReading(definition, reading.Capture, reading.Error, reading.Names);
                 if (abilities.TryGetValue(definition.Character, out var snapshot) && reading.Names is not null)
                 {
@@ -597,7 +549,9 @@ public partial class SpellOverlayManagerWindow : W.Window
                 window.SetClickContext(reading.Error is null ? reading.Capture : null);
                 window.SetCharacterFocusClient(reading.Error is null ? reading.Client : null, reading.Error is null ? reading.Capture : null);
                 window.SetTheme(overlayTheme);
+                window.PencilCatalog = reading.Names;
                 window.Render(definition, state);
+                window.RefreshPencilAbility?.Invoke();
                 // Never follow a different character if this process changed characters between discovery and reading.
                 bool sameCharacter = reading.Capture is null || reading.Capture.CharacterName.Equals(definition.Character, StringComparison.OrdinalIgnoreCase);
                 bool samePersona = definition.MatchesPersona(reading.Capture?.CharacterClass ?? reading.Client?.Character.Class);

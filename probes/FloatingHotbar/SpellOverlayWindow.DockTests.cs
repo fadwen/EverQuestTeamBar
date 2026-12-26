@@ -277,6 +277,10 @@ internal sealed partial class SpellOverlayWindow
             check(requests.Count == 1, "an edit-mode routed press and release cannot dispatch spell or dock input");
             check(EditorPosition(new(-100,40,20,20), new(500,300), new(-1000,0,1000,800), SpellDockSide.Right) == new System.Drawing.Point(-605,40),
                 "a popover at the right screen edge opens to the left on a negative-coordinate monitor");
+            check(BesideDock(new(-700, 40), new(500, 300), new(-1400, 0, 1400, 800), new(-800, 0, 750, 700)) == new System.Drawing.Point(-1305, 40),
+                "The editor leaves neighboring buttons exposed when the whole dock fits on the right.");
+            check(BesideDock(new(300, 40), new(500, 300), new(0, 0, 800, 600), new(0, 0, 700, 600)) == new System.Drawing.Point(300, 40),
+                "When there is no gap beside the dock, use the original on-screen position by the selected button.");
             display.Place(definition, null);
             check(!display.IsVisible && !display.LayoutLock.IsVisible && !panel!.IsVisible && !display.editingButtons,
                 "the overlay and its active editor close together when the character's game disappears");
@@ -295,10 +299,10 @@ public partial class SpellOverlayManagerWindow
         try
         {
             Replace(original with { DockGroups = SpellDockTests.Groups() }); savedDockButtons = SpellDockTests.Buttons(); LoadEditor();
-            SelectRule(0); SpellAlias.Text = "My spell";
+            SelectRule(0); AbilityPanel.SpellAlias.Text = "My spell";
             check(selected!.Spells[0].Alias == "My spell" && selected.Spells[0].Name == original.Spells[0].Name
                 && watchChoices.First().Rule.DisplayName == "My spell", "alias editor updates the watched label without replacing spell identity");
-            SpellAlias.Text = ""; check(selected.Spells[0].Alias is null, "clearing the alias restores the normal name");
+            AbilityPanel.SpellAlias.Text = ""; check(selected.Spells[0].Alias is null, "clearing the alias restores the normal name");
             dockSelection = "support"; LoadDockEditor();
             UpdateDock(SelectedDock! with { Scale = 1.35, ButtonIds = ["invis", "assist", "heal"] }); int previousColumns = SelectedDock!.Columns;
             var legacyCells = SelectedDock.PositionedLayout;

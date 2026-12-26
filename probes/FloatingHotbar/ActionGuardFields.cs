@@ -20,7 +20,7 @@ public sealed class ActionGuardFields : C.StackPanel
 
     public ActionGuardFields()
     {
-        Margin = new(0,12,0,0);
+        Children.Add(ActionEditor.CardHeading("Target & timers"));
         Children.Add(ActionEditor.Heading("Send only when"));
         W.Automation.AutomationProperties.SetName(Requirement, "Target requirement");
         W.Automation.AutomationProperties.SetName(StopOptions, "Target stop options");

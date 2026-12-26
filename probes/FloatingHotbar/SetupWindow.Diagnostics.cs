@@ -7,9 +7,10 @@ public partial class SetupWindow
 {
     private enum InventoryStage { Manual, ManualFailed, Ready, Sending, Confirm, Passed, NoChange, Failed }
 
-    private sealed class InventoryTrial(DetectedClient client, ConnectionState sender) : Observable
+    private sealed class DiagnosticRow(DetectedClient client, ConnectionState sender) : Observable
     {
         internal DetectedClient Client { get; } = client;
+        public PerformanceReading Performance { get; } = new();
         internal InventoryKey? Binding { get; private set; }
         internal InventoryStage Stage { get; private set; }
         internal string Message { get; private set; } = "";
@@ -65,8 +66,8 @@ public partial class SetupWindow
         }
     }
 
-    private InventoryTrial[] diagnosticRows = [];
-    private InventoryTrial? SelectedTrial => DiagnosticClients.SelectedItem as InventoryTrial;
+    private DiagnosticRow[] diagnosticRows = [];
+    private DiagnosticRow? SelectedTrial => DiagnosticClients.SelectedItem as DiagnosticRow;
     private int diagnosticRevision;
     private bool diagnosticReading, diagnosticSending;
     private bool DiagnosticUsesDockLogs => string.Equals(AppInputSession.ActiveProfile,
@@ -81,12 +82,40 @@ public partial class SetupWindow
         diagnosticReading = false;
         diagnosticRows = [];
         DiagnosticClients.ItemsSource = null;
+        PerformanceClients.ItemsSource = null;
+        MemoryFeedback.Text = "";
         DiagnosticFeedback.Text = "";
-        if (!DiagnosticPreferencePanel.IsVisible) return;
+        if (!DiagnosticPreferencePanel.IsVisible) { DisplayIgnoredShortcuts([]); return; }
+        RefreshIgnoredShortcuts();
         DiagnosticLogs.IsEnabled = !review && actionReferencePath != null;
         if (review) { ShowDiagnosticGuide(); return; }
         RefreshConnectionStatus();
     }
+
+    internal void RefreshIgnoredShortcuts()
+    {
+        if (closed || review || !DiagnosticPreferencePanel.IsVisible) return;
+        DisplayIgnoredShortcuts(TeamBarApplication.Current?.IgnoredShortcuts ?? []);
+    }
+
+    private void DisplayIgnoredShortcuts(IReadOnlyList<string> recent)
+    {
+        // Snapshot the safe labels so a copy always reflects the list on screen.
+        IgnoredShortcutList.ItemsSource = recent.ToArray();
+        IgnoredShortcutActions.Visibility = recent.Count == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
+        IgnoredShortcutEmpty.Visibility = recent.Count == 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
+        IgnoredShortcutFeedback.Text = "";
+        UpdateDiagnosticCopy();
+    }
+
+    private void IgnoredShortcutClear_Click(object sender, W.RoutedEventArgs e)
+    {
+        if (review || !IgnoredShortcutClear.IsVisible) return;
+        TeamBarApplication.Current?.ClearIgnoredShortcuts();
+    }
+
+    private void UpdateDiagnosticCopy() => DiagnosticCopy.IsEnabled = !diagnosticSending && !diagnosticReading &&
+        (diagnosticRows.Length > 0 || DiagnosticGroupCheck.Text.Length > 0 || IgnoredShortcutList.HasItems);
 
     private void UpdateDiagnosticRoster(ConnectionSnapshot snapshot)
     {
@@ -94,7 +123,7 @@ public partial class SetupWindow
         // Include the dock-only host. Resolve focus and identity again at send time.
         var roster = (AppInputSession.Current?.ShortcutClients ?? []).Concat(clients.Select(c => c.Client))
             .DistinctBy(c => c.ProcessId).OrderBy(c => c.Character.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-        var rows = new List<InventoryTrial>();
+        var rows = new List<DiagnosticRow>();
         foreach (var client in roster)
         {
             var match = snapshot.Rows.FirstOrDefault(r => r.Name.Equals(client.Character.Name, StringComparison.OrdinalIgnoreCase));
@@ -103,7 +132,7 @@ public partial class SetupWindow
             if (roster.Count(c => c.Character.Name.Equals(client.Character.Name, StringComparison.OrdinalIgnoreCase)) > 1)
                 state = ConnectionState.Send(ActionSender.Disconnected, "Multiple matches", "Keep only one matching character logged in, then refresh.");
             var row = diagnosticRows.FirstOrDefault(t => t.Client.UserAssigned == client.UserAssigned &&
-                Identity.Same(t.Client, client) && t.Client.ExecutablePath == client.ExecutablePath) ?? new InventoryTrial(client, state);
+                Identity.Same(t.Client, client) && t.Client.ExecutablePath == client.ExecutablePath) ?? new DiagnosticRow(client, state);
             row.UpdateSender(state);
             rows.Add(row);
         }
@@ -113,6 +142,9 @@ public partial class SetupWindow
             diagnosticRevision++;
             diagnosticRows = rows.ToArray();
             DiagnosticClients.ItemsSource = diagnosticRows;
+            PerformanceClients.ItemsSource = diagnosticRows;
+            MemoryFeedback.Text = "";
+            UpdatePerformanceMonitor();
             DiagnosticClients.SelectedItem = selectedTrial != null && rows.Contains(selectedTrial)
                 ? selectedTrial : rows.FirstOrDefault(t => t.Sender.Ready) ?? rows.FirstOrDefault();
             ReadInventoryKeys();
@@ -147,6 +179,7 @@ public partial class SetupWindow
     private async void DiagnosticRefresh_Click(object sender, W.RoutedEventArgs e)
     {
         if (review || diagnosticSending || diagnosticReading || refreshing || applying) return;
+        TeamBarApplication.Current?.RefreshKeyboardListener();
         DiagnosticRefresh.IsEnabled = false;
         var before = diagnosticRevision;
         if (CanRetrySender) { ClearFloatingStartup(); floatingConnectionPending = HasButtonDrafts || NeedsKeyboardSession; }
@@ -167,10 +200,11 @@ public partial class SetupWindow
         DiagnosticRefresh.IsEnabled = !review && !diagnosticReading && !diagnosticSending && !refreshing && !applying;
         DiagnosticRefresh.Content = CanRetrySender ? "Retry sender" : "Refresh";
         DiagnosticClients.IsEnabled = !diagnosticSending;
+        IgnoredShortcutsTab.IsEnabled = PerformanceTab.IsEnabled = !diagnosticSending;
         string? groupCheck = TeamBarApplication.Current?.LastGroupButtonCheck;
         DiagnosticGroupCheck.Text = groupCheck ?? "";
         DiagnosticGroupCheck.Visibility = groupCheck == null ? W.Visibility.Collapsed : W.Visibility.Visible;
-        DiagnosticCopy.IsEnabled = !diagnosticSending && !diagnosticReading && (diagnosticRows.Length > 0 || groupCheck != null);
+        UpdateDiagnosticCopy();
         DiagnosticTable.Visibility = diagnosticRows.Length > 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
         DiagnosticNotice.Text = review ? "Inventory tests are unavailable in a design review." :
             diagnosticRows.Length == 0 ? (FeatureEnabled(MemoryFeature.ScreenDetection) ?
@@ -267,7 +301,7 @@ public partial class SetupWindow
         if (review || diagnosticReading || diagnosticSending || !DiagnosticSend.IsVisible ||
             SelectedTrial is not { Stage: InventoryStage.Ready, Sender.Ready: true, Binding.Key: not null } row) return;
         int revision = diagnosticRevision;
-        bool Valid() => !closed && !closingApplication && DiagnosticPreferencePanel.IsVisible &&
+        bool Valid() => !closed && !closingApplication && InventoryView.IsVisible &&
             SelectedTrial == row && revision == diagnosticRevision && !diagnosticReading && IsActive;
         diagnosticSending = true;
         row.Set(InventoryStage.Sending);
@@ -302,25 +336,36 @@ public partial class SetupWindow
         DiagnosticClients.ScrollIntoView(DiagnosticClients.SelectedItem);
     }
 
-    private string DiagnosticSummary()
+    private string DiagnosticSummary(bool shortcutsOnly = false)
     {
         // Never include file paths, names, chat, raw errors, or unrelated bindings.
-        var lines = diagnosticRows.Select((r, i) =>
-            $"Character {i + 1} · {r.Client.Character.Class} · Inventory {r.Shortcut} · Sender {r.Sender.Label} · {r.Outcome}" +
-            (r.Attempted == null ? "" : $" · {r.Attempted:HH:mm:ss}"));
-        if (TeamBarApplication.Current?.LastGroupButtonCheck is { } groupCheck) lines = lines.Append(groupCheck);
-        return $"Team Bar {ReleaseUpdateConfiguration.InstalledVersion} · Inventory key test{Environment.NewLine}" +
-            string.Join(Environment.NewLine, lines);
+        var lines = new List<string> { $"Team Bar {ReleaseUpdateConfiguration.InstalledVersion} · Diagnostics" };
+        if (!shortcutsOnly)
+        {
+            if (diagnosticRows.Length > 0) lines.Add("Inventory key test");
+            lines.AddRange(diagnosticRows.Select((r, i) =>
+                $"Character {i + 1} · {r.Client.Character.Class} · Inventory {r.Shortcut} · Sender {r.Sender.Label} · {r.Outcome}" +
+                (r.Attempted == null ? "" : $" · {r.Attempted:HH:mm:ss}")));
+            if (TeamBarApplication.Current?.LastGroupButtonCheck is { } groupCheck) lines.Add(groupCheck);
+        }
+        if (IgnoredShortcutList.HasItems)
+        {
+            lines.Add("Ignored shortcuts · Local time");
+            lines.AddRange(IgnoredShortcutList.Items.Cast<string>());
+        }
+        return string.Join(Environment.NewLine, lines);
     }
 
     private void DiagnosticCopy_Click(object sender, W.RoutedEventArgs e)
     {
-        if (!DiagnosticCopy.IsEnabled) return;
+        bool shortcutsOnly = sender == IgnoredShortcutCopy;
+        if (shortcutsOnly ? !IgnoredShortcutList.HasItems : !DiagnosticCopy.IsEnabled) return;
+        var feedback = shortcutsOnly ? IgnoredShortcutFeedback : DiagnosticFeedback;
         try
         {
-            W.Clipboard.SetText(DiagnosticSummary());
-            DiagnosticFeedback.Text = "Results copied without character names or file paths.";
+            W.Clipboard.SetText(DiagnosticSummary(shortcutsOnly));
+            feedback.Text = "Results copied without character names or file paths.";
         }
-        catch (System.Runtime.InteropServices.ExternalException) { DiagnosticFeedback.Text = "Clipboard is busy. Try again."; }
+        catch (System.Runtime.InteropServices.ExternalException) { feedback.Text = "Clipboard is busy. Try again."; }
     }
 }

@@ -5,13 +5,12 @@ namespace TeamBar;
 
 public partial class SpellOverlayManagerWindow
 {
-    private void TestDisplayStates(Action<bool,string> check, string output)
+    private void TestDisplayStates(Action<bool,string> check)
     {
         var before = DraftLibrary();
         var bytes = File.ReadAllBytes(path);
         var current = StatusLabel.Text;
         var previousSelection = SelectedContainer?.Id;
-        var old = SampleCondition.SelectedIndex;
         var oldTarget = PreviewTarget;
         var client = new CharacterConnection("Fellwort", "Shaman", new(true,"Live",""), new(true,"Connected",""),
             ConnectionTarget.Npc, new([new(111,"Malo",2,"Alt+2","Gem 2",134)]));
@@ -36,6 +35,16 @@ public partial class SpellOverlayManagerWindow
         check(Inspect(fresh with { Abilities = null }, spell with { AutoKey=true, ClickKey=null }).Eligibility == ActionEligibility.BindingUnavailable &&
             Inspect(fresh, spell with { AutoKey=false,ClickKey=null }).Eligibility == ActionEligibility.DisplayOnly,
             "Missing automatic bindings and intentional display-only watches have different fixes.");
+        var aa = new AbilityAction(486, "Sample AA", 0, null, "Unbound AA", 0) { CanUseCommand = true };
+        var aaRule = new SpellWatch(aa.Id, aa.Name, SpellTargetKind.AlternateAbility) { AutoKey = true };
+        var unbound = fresh with { Abilities = new([aa]), Target = ConnectionTarget.None };
+        var commandState = Inspect(unbound, aaRule);
+        check(!commandState.Blocked && commandState.Message.Contains("command") && commandState.Message.Contains("Enter") &&
+            Inspect(unbound with { Abilities = new([aa with { CanUseCommand = false }]) }, aaRule).Eligibility == ActionEligibility.BindingUnavailable &&
+            Inspect(unbound with { Abilities = new([aa with { Seconds = 10 }]) }, aaRule).Blocked &&
+            !Inspect(unbound, aaRule with { AutoKey = false, ClickKey = "Alt+5" }).Message.Contains("command") &&
+            Inspect(unbound, aaRule with { AutoKey = false }).Eligibility == ActionEligibility.DisplayOnly,
+            "A verified unbound AA uses a command without a target. Cooldowns, ambiguous bindings and manual modes keep their existing behavior.");
         foreach (var eligibility in Enum.GetValues<ActionEligibility>().Where(x=>x!=ActionEligibility.Eligible))
         {
             var state = new ActionDisplayState(Eligibility:eligibility);
@@ -50,39 +59,36 @@ public partial class SpellOverlayManagerWindow
             SequenceTarget(filtered.Value, ConnectionTarget.Npc,true) == ActionEligibility.EnemyRequired &&
             SequenceTarget(filtered.Value, ConnectionTarget.Npc,null) == ActionEligibility.TargetUnknown,
             "Sequence explanations identify the affected recipient without assuming a pet is an NPC.");
-        void Sample(DockSample mode)
-        {
-            SampleCondition.SelectedIndex = (int)mode;
-            UpdateLayout();
-        }
-        bool ReadyMarker() => OverlayTestControls(ActionRows).OfType<C.Border>().Any(b => b.IsVisible &&
-            W.Automation.AutomationProperties.GetName(b) == "Ready");
+        var disconnected = Inspect(fresh with { Sending = new(false,"Disconnected","") });
+        check(disconnected is { Blocked:true, CooldownReady:true } &&
+            Inspect(fresh with { Reading=ConnectionState.Read(ActionReading.Offline,"Offline","") })
+                is { Blocked:true, CooldownReady:false },
+            "A disconnected sender preserves a verified ready timer while an offline reader cannot claim readiness.");
+        var header = OverlayTestControls(PreviewHeader).ToArray();
+        check(!header.OfType<C.ComboBox>().Any() && !header.OfType<C.TextBlock>().Any(t=>t.Text=="Sample") &&
+            header.OfType<C.RadioButton>().Select(b=>b.Content as string).SequenceEqual(new[] { "NPC", "Player", "Always visible" }),
+            "The dock preview keeps all three target filters without a sample state selector.");
         try
         {
-            Sample(DockSample.NoTarget);
-            check(!SampleTargetControls.IsEnabled && columnTiles.Values.SelectMany(t=>t).All(t=>t.Tag is DockAction { Ability:null or { TimerOnly:true } }) &&
-                OverlayTestControls(ActionRows).OfType<C.TextBlock>().Any(t=>t.Text=="No target"),
-                "No target leaves only persistent actions and clears sample target HP.");
-            Sample(DockSample.PersonaHidden);
+            PreviewAlways.IsChecked = true;
+            UpdateLayout();
+            check(PreviewTarget == SpellTargetKind.Cooldown && columnTiles.Values.SelectMany(t=>t)
+                .All(t=>t.Tag is DockAction { Ability:null or { TimerOnly:true } }),
+                "Always visible leaves only persistent actions in the preview.");
+            PreviewPlayer.IsChecked = true;
+            UpdateLayout();
             check(columnTiles.Count == 3 && OverlayTestControls(ActionRows).OfType<C.Button>()
                 .Any(b=>b.IsEnabled && W.Automation.AutomationProperties.GetName(b)=="Edit column Fellwort"),
-                "Persona-hidden sample columns keep selectable nameplates.");
-            Sample(DockSample.Offline);
-            check(!ReadyMarker() && SampleExplanation.Text.Contains("offline") &&
-                columnTiles.Values.SelectMany(t=>t).All(t=>t.ToolTip.ToString()!.Contains("Sample")),
-                "The offline sample cannot show a ready check or claim to be live.");
-            Sample(DockSample.InputUnavailable);
-            check(ReadyMarker() && columnTiles.Values.SelectMany(t=>t).Any(t=>t.ToolTip.ToString()!.Contains("not connected")),
-                "A sample disconnected sender is independent of the cooldown check.");
-            Sample(DockSample.Cooldown);
-            check(!ReadyMarker() && OverlayTestControls(ActionRows).OfType<C.TextBlock>().Any(t=>t.IsVisible && t.Text=="2:14"),
-                "The cooldown sample shows remaining time on the actual tile and suppresses the green check.");
-            GroupEditorTests.Screenshot((W.FrameworkElement)Content, output + ".sample-cooldown.png");
+                "Changing the preview target keeps character nameplates selectable.");
         }
-        finally { SampleCondition.SelectedIndex = old; UpdateLayout(); }
+        finally
+        {
+            (oldTarget == SpellTargetKind.Player ? PreviewPlayer : oldTarget == SpellTargetKind.Cooldown ? PreviewAlways : PreviewNpc).IsChecked = true;
+            UpdateLayout();
+        }
         check(!dirty && previousSelection == SelectedContainer?.Id && PreviewTarget == oldTarget && StatusLabel.Text == current &&
             File.ReadAllBytes(path).SequenceEqual(bytes) && before.Overlays.SequenceEqual(DraftLibrary().Overlays) &&
-            !floating.Any() && !SpellDiagnosis.IsVisible && !ButtonDiagnosis.IsVisible,
-            "Cycling all sample conditions leaves the draft, saved settings, real status, selection and input runtime alone.");
+            !floating.Any() && !AbilityPanel.SpellDiagnosis.IsVisible && !ButtonDiagnosis.IsVisible,
+            "Changing preview targets leaves the draft, saved settings, real status, selection and input runtime alone.");
     }
 }

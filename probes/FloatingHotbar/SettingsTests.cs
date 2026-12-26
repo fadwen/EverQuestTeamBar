@@ -16,6 +16,7 @@ internal static class SettingsTests
         var app = new W.Application { ShutdownMode = W.ShutdownMode.OnExplicitShutdown };
         TeamBarApplication.TestLinkedMouseStop(Check);
         InventoryKeyTests.Run(Check);
+        ClientPerformanceTests.Run(Check);
         SynchronizationContext.SetSynchronizationContext(new W.Threading.DispatcherSynchronizationContext(app.Dispatcher));
         var team = new TeamDefinition(1, [new("fellwort", "Fellwort")], [new("shaman", "fellwort", "Shaman")], []);
         string profile = Path.Combine(directory, "team.json"); TeamEditing.Save(profile, team, []);
@@ -315,10 +316,15 @@ public partial class SetupWindow
             "A saved button leaves all available height for the editor.");
         RenderSettings(Path.Combine(directory, "hot-keys-dark.png"));
         ShowSpellSettings(spells); Settle(); RenderSettings(Path.Combine(directory, "spell-overlays-dark.png"));
-        spells.ExpandBarSettingsForReview(true); Settle(); RenderSettings(Path.Combine(directory, "spell-overlays-expanded-dark.png"));
-        check(SettingsDescendants(SpellSettingsHost).OfType<C.Button>().Any(b => b.Content as string == "⌄  Column settings"
-            && W.Automation.AutomationProperties.GetName(b) == "Collapse column settings"), "The embedded column settings button updates to collapse in the unified window.");
-        spells.ExpandBarSettingsForReview(false); Settle();
+        spells.OpenColumnSettingsForReview(); Settle(); RenderSettings(Path.Combine(directory, "spell-overlays-expanded-dark.png"));
+        var columnToggle = SettingsDescendants(SpellSettingsHost).OfType<C.Button>().Single(b => b.Name == "BarSettingsToggle");
+        check(columnToggle.IsVisible && W.Automation.AutomationProperties.GetName(columnToggle) == "Collapse Column Settings",
+            "The embedded column settings panel has a collapse arrow.");
+        columnToggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent)); Settle();
+        RenderSettings(Path.Combine(directory, "spell-overlays-collapsed-dark.png"));
+        check(columnToggle.IsVisible && columnToggle.ActualWidth == 36 &&
+            W.Automation.AutomationProperties.GetName(columnToggle) == "Expand Column Settings",
+            $"The unified window returns to a wide preview with a narrow Column Settings button ({columnToggle.ActualWidth}px, {W.Automation.AutomationProperties.GetName(columnToggle)}).");
         LightThemeChoice.IsChecked = true; Settle(); RenderSettings(Path.Combine(directory, "spell-overlays-light.png"));
         check(((M.SolidColorBrush)spells.Resources["AppBackground"]).Color == ((M.SolidColorBrush)Resources["AppBackground"]).Color, "Theme changes reach both editors.");
         Width = 1020; Height = 760; Settle(); RenderSettings(Path.Combine(directory, "settings-compact.png"));
@@ -334,31 +340,39 @@ public partial class SetupWindow
         var multi = GroupHotbutton.Resolve(GroupCommand.Follow, ["[Socials]", "Page1Button2Name=Move", "Page1Button2Line1=/stand",
             "Page1Button2Line2=/follow", "[HotButtons11]", "Page3Button12=E1,@-1,0000000000000000,0,Follow Leader,"],
             ["[KeyMaps]", "KEYMAPPING_HOT11_12_1=268435491"]);
-        var unbound = GroupDisplay.For(new("Oak", 5, 130), GroupHotbutton.Resolve(GroupCommand.Follow, social, []), null);
-        check(unbound is { Name: "Follow Target", Key: null, Bar: "Hotbar 4", Issue: not null },
-            "The grid preserves the name and location when a slot has no binding.");
+        var missing = GroupHotbutton.Resolve(GroupCommand.Follow, social, []);
+        var unbound = GroupDisplay.For(GroupCommand.Follow, new("Oak", 5, 130), missing, null);
+        check(unbound is { Name: "Follow Target", Key: "/follow + Enter", Bar: "Hotbar 4", Issue: null, Source: "Typed in EQ chat" },
+            "The grid preserves the unbound slot and identifies the typed Follow command.");
+        check(GroupDisplay.For(GroupCommand.Follow, new("Oak", 5, 130), missing, "Alt+F") is
+            { Key: "Alt+F", Source: "Manual override", Issue: null }, "A manual override takes priority over automatic typing.");
+        check(GroupDisplay.For(GroupCommand.Assist, new("Oak", 5, 130), new(null, "Conflicting keys"), null) is
+            { Key: null, Issue: "Conflicting keys" }, "An unresolved binding stays unavailable in the grid.");
         GroupDisplay[] rows = [
-            GroupDisplay.For(new("Ash", 5, 130), simple, null),
-            GroupDisplay.For(new("Elm", 16, 130), GroupHotbutton.Resolve(GroupCommand.Follow, [], []), null),
-            GroupDisplay.For(new("Fellwort", 10, 130), multi, null)
+            GroupDisplay.For(GroupCommand.Follow, new("Ash", 5, 130), simple, null),
+            GroupDisplay.For(GroupCommand.Follow, new("Elm", 16, 130), GroupHotbutton.Resolve(GroupCommand.Follow, [], []), null),
+            GroupDisplay.For(GroupCommand.Follow, new("Fellwort", 10, 130), multi, null)
         ];
         FollowPanel.Detections.ItemsSource = rows;
         Settle();
         var labels = SettingsDescendants(FollowPanel.Detections).OfType<C.TextBlock>().Where(t => t.IsVisible)
             .Select(t => t.Text).ToArray();
         check(new[] { "Ash", "Shadowknight", "Follow Target", "Hotbar 4", "Page 1 · Button 1",
-            "Ctrl+Shift+T", "Unavailable", "Hotbar 11", "Follow Leader", "Move · Runs all 2 lines", "Alt+H" }
-            .All(labels.Contains), "Detected characters render aligned hotbutton names, locations, effective keys and setup issues.");
+            "Ctrl+Shift+T", "/follow + Enter", "Typed in EQ chat", "Hotbar 11", "Follow Leader", "Move · Runs all 2 lines", "Alt+H" }
+            .All(labels.Contains) && FollowPanel.Example.Text == "/follow" && FollowPanel.Description.Text.Contains("presses Enter"),
+            "The Follow grid renders hotbutton locations and effective keys alongside automatic typing for a missing social.");
         RenderSettings(Path.Combine(directory, "follow-grid.png"));
         var detected = GroupHotbutton.Resolve(GroupCommand.Assist,
             ["[Socials]", "Page2Button6Name=Assist", "Page2Button6Line1=/assist", "[HotButtons4]",
                 "Page1Button1=E17,@-1,0000000000000000,0,Assist Target,"], map);
-        AssistPanel.Detections.ItemsSource = new[] { GroupDisplay.For(new("Ash", 5, 130), detected, null),
-            GroupDisplay.For(new("Fellwort", 10, 130), GroupHotbutton.Resolve(GroupCommand.Assist, social, map), null) };
+        AssistPanel.Detections.ItemsSource = new[] { GroupDisplay.For(GroupCommand.Assist, new("Ash", 5, 130), detected, null),
+            GroupDisplay.For(GroupCommand.Assist, new("Fellwort", 10, 130), GroupHotbutton.Resolve(GroupCommand.Assist, social, map), null) };
         ShowGroupShortcutStatus(GroupCommand.Assist, "Assist Oak · 1 of 1 hotkeys sent.");
         AssistPanel.BringIntoView(); Settle();
         check(AssistPanel.CommandStatus.IsVisible && !FollowPanel.CommandStatus.IsVisible &&
             SettingsDescendants(AssistPanel.Detections).OfType<C.TextBlock>().Any(t => t.Text == "Assist Target") &&
+            SettingsDescendants(AssistPanel.Detections).OfType<C.TextBlock>().Any(t => t.Text == "/assist + Enter" && t.IsVisible) &&
+            AssistPanel.Example.Text == "/assist\n/attack on\n/disc Ceremonial Bloodletting" &&
             AssistPanel.InstructionsText.Text.Contains("/assist") && !AssistPanel.InstructionsText.Text.Contains("/follow"),
             "The Assist card shows its own command, results and hotbuttons.");
         RenderSettings(Path.Combine(directory, "assist-grid.png"));
@@ -366,7 +380,7 @@ public partial class SetupWindow
         ((C.ScrollViewer)ShortcutPreferencePanel.Child).ScrollToTop();
         double previousWidth = Width;
         Width = MinWidth;
-        FollowPanel.Detections.ItemsSource = new[] { unbound, GroupDisplay.For(new("Longcharacter", 5, 130), multi, "Ctrl+Shift+Alt+F10") };
+        FollowPanel.Detections.ItemsSource = new[] { unbound, GroupDisplay.For(GroupCommand.Follow, new("Longcharacter", 5, 130), multi, "Ctrl+Shift+Alt+F10") };
         Settle();
         check(SettingsDescendants(FollowPanel.Detections).OfType<C.TextBlock>().Any(t => t.Text == "Manual override\nEQ · Alt+H"),
             "A differing override distinguishes the saved EQ binding from the key sent.");
@@ -542,22 +556,22 @@ public partial class SpellOverlayManagerWindow
     {
         SelectRule(0);
         PressRecordSpellKey();
-        check(host.IsRecordingKeyboardShortcut && host.KeyRecorder.Current?.Button == RecordSpellKey,
+        check(host.IsRecordingKeyboardShortcut && host.KeyRecorder.Current?.Button == AbilityPanel.RecordSpellKey,
             "The spell tab records on the host window and blocks application shortcuts.");
         PressRecordSpellKey();
-        check(!host.IsRecordingKeyboardShortcut && RecordSpellKey.Content as string == "Alt+E",
+        check(!host.IsRecordingKeyboardShortcut && AbilityPanel.RecordSpellKey.Content as string == "Alt+E",
             "Cancelling preserves the existing spell shortcut.");
         TestRecordSpellKey("H", System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift);
-        check(SpellRepeatPanel.Visibility == W.Visibility.Visible && SpellRepeatMinimum.Text == "1" && SpellRepeatMaximum.Text == "2",
+        check(AbilityPanel.SpellRepeatPanel.Visibility == W.Visibility.Visible && AbilityPanel.SpellRepeatMinimum.Text == "1" && AbilityPanel.SpellRepeatMaximum.Text == "2",
             "A mapped spell starts with the button repeat defaults.");
-        PreviewView.SelectedIndex = (int)OverlayButtonView.IconOnly;
-        SpellRepeatMinimum.Text = "4";
-        check(SpellRepeatError.Visibility == W.Visibility.Visible && selected!.Spells[0].RepeatInterval is null,
+        AbilityPanel.PreviewView.SelectedIndex = (int)OverlayButtonView.IconOnly;
+        AbilityPanel.SpellRepeatMinimum.Text = "4";
+        check(AbilityPanel.SpellRepeatError.Visibility == W.Visibility.Visible && selected!.Spells[0].RepeatInterval is null,
             "An incomplete range keeps the previous spell timing while editing.");
-        SpellRepeatMaximum.Text = ActionSequenceSettings.FormatPauseSeconds(5500);
-        check(SpellRepeatError.Visibility == W.Visibility.Collapsed && selected!.Spells[0].RepeatInterval == new RepeatInterval(4000,5500),
+        AbilityPanel.SpellRepeatMaximum.Text = ActionSequenceSettings.FormatPauseSeconds(5500);
+        check(AbilityPanel.SpellRepeatError.Visibility == W.Visibility.Collapsed && selected!.Spells[0].RepeatInterval == new RepeatInterval(4000,5500),
             "Raising the maximum completes a valid range without resetting the minimum.");
-        SpellAlias.Text = "Priority spell";
+        AbilityPanel.SpellAlias.Text = "Priority spell";
         long deadline = Environment.TickCount64 + 5000;
         while (dirty && Environment.TickCount64 < deadline)
         { Dispatcher.Invoke(() => { }, W.Threading.DispatcherPriority.ContextIdle); Thread.Sleep(10); }
@@ -568,18 +582,26 @@ public partial class SpellOverlayManagerWindow
             "Only the selected spell changes to Icon only and the view survives reload.");
         check(saved.Spells[0].RepeatInterval == new RepeatInterval(4000,5500) && saved.Spells[1].RepeatInterval is null,
             "Autosave persists a custom repeat interval only for the edited spell.");
-        SpellRepeatMinimum.Text = "0";
-        check(FlushAutoSave() && SpellRepeatError.Visibility == W.Visibility.Visible &&
+        AbilityPanel.SpellRepeatMinimum.Text = "0";
+        check(FlushAutoSave() && AbilityPanel.SpellRepeatError.Visibility == W.Visibility.Visible &&
             SpellOverlayStore.Load(path).Library.Overlays.Single().Spells[0].RepeatInterval == new RepeatInterval(4000,5500),
             "Invalid edits cannot overwrite saved spell timing.");
         SelectRule(1);
-        check(SpellRepeatMinimum.Text == "1" && SpellRepeatMaximum.Text == "2" && SpellRepeatError.Visibility == W.Visibility.Collapsed,
+        check(AbilityPanel.SpellRepeatMinimum.Text == "1" && AbilityPanel.SpellRepeatMaximum.Text == "2" && AbilityPanel.SpellRepeatError.Visibility == W.Visibility.Collapsed,
             "Selecting another spell loads independent timing without carrying over a validation error.");
         SelectRule(0);
-        check(SpellRepeatMinimum.Text == "4" && SpellRepeatMaximum.Text == ActionSequenceSettings.FormatPauseSeconds(5500),
+        check(AbilityPanel.SpellRepeatMinimum.Text == "4" && AbilityPanel.SpellRepeatMaximum.Text == ActionSequenceSettings.FormatPauseSeconds(5500),
             "Reselecting the first spell restores its saved range.");
         var dock = containers.Single();
         OpenContainerSettings(dock);
+        DockSettingsToggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent));
+        host.UpdateLayout();
+        check(DockSettingsToggle.IsVisible && DockInspector.ActualWidth == 36 &&
+            W.Automation.AutomationProperties.GetName(DockSettingsToggle) == "Expand Dock Settings",
+            $"The dock panel also collapses inside the unified window ({DockInspector.ActualWidth}px, {W.Automation.AutomationProperties.GetName(DockSettingsToggle)}).");
+        DockSettingsToggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent));
+        host.UpdateLayout();
+        check(DockInspectorBody.IsVisible && DockInspector.ActualWidth >= 365, "Reopening the dock panel restores its full editor width.");
         var placement = containerBody.Children.OfType<C.ComboBox>().Single();
         placement.SelectedIndex = 0;
         FlushAutoSave();
@@ -590,17 +612,17 @@ public partial class SpellOverlayManagerWindow
         FlushAutoSave();
         check(SpellOverlayStore.Load(path).Library.Containers!.Single().FollowCharacterWindow,
             "The dock can be switched back to following the character window.");
-        SelectPreviewColumn("fixture", settings: false);
+        SelectPreviewColumn("fixture", ColumnView.Actions);
         SelectRule(0);
         var window = floating["fixture"];
-        SpellAlias.Text = "Breath"; FlushAutoSave();
+        AbilityPanel.SpellAlias.Text = "Breath"; FlushAutoSave();
         check(ReferenceEquals(window, floating["fixture"]), "Autosave preserves the floating window and input registration instead of recreating it.");
-        ClearSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+        AbilityPanel.NoSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
         check(FlushAutoSave() && SpellOverlayStore.Load(path).Library.Overlays.Single().Spells[0] is
             { ClickKey: null, RepeatInterval.MinimumMilliseconds: 4000, RepeatInterval.MaximumMilliseconds: 5500 }
-            && SpellRepeatPanel.Visibility == W.Visibility.Collapsed, "Clear saves a display-only spell without losing its timing.");
+            && AbilityPanel.SpellRepeatPanel.Visibility == W.Visibility.Collapsed, "Do nothing saves a display-only spell without losing its timing.");
         TestRecordSpellKey("E", System.Windows.Input.ModifierKeys.Alt); FlushAutoSave();
-        check(SpellRepeatMinimum.Text == "4" && SpellRepeatMaximum.Text == ActionSequenceSettings.FormatPauseSeconds(5500),
+        check(AbilityPanel.SpellRepeatMinimum.Text == "4" && AbilityPanel.SpellRepeatMaximum.Text == ActionSequenceSettings.FormatPauseSeconds(5500),
             "Recording again restores the original repeat range.");
         check(SpellOverlayStore.Load(path).Library.Overlays.Single().Spells.Select(s => s.ClickKey).SequenceEqual(["Alt+E", "E"]), "Spell entries also allow E and Alt+E together.");
         OverlayName.Text = "  ";
@@ -611,7 +633,7 @@ public partial class SpellOverlayManagerWindow
         check(!FlushAutoSave() && baseline.SequenceEqual(File.ReadAllBytes(path)), "Incomplete overlay settings preserve the last saved library.");
         SetColumnPersonas(["Shaman"]);
         OverlayName.Text = "Shaman Bar"; FlushAutoSave();
-        Hide_Click(this, new()); SpellAlias.Text = "Breath of Pustim"; FlushAutoSave();
+        Hide_Click(this, new()); AbilityPanel.SpellAlias.Text = "Breath of Pustim"; FlushAutoSave();
         check(applied.Length == 0 && overlaysHidden && !preferences.Load().SpellOverlaysLoaded, "Editing hidden overlays saves without reopening them.");
         host.ShowHotKeys(); OpenOverlaySettings("fixture");
         check(host.SpellOverlaysTab.IsChecked == true && !IsVisible && selected?.Id == "fixture", "The gear reopens the same combined window on the correct spell overlay.");

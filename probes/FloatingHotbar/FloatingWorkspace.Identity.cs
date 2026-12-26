@@ -8,6 +8,11 @@ internal sealed partial class FloatingWorkspace
     private readonly Dictionary<int, DetectedClient> lastIdentityMismatches = [];
     internal Func<long> IdentityClock = () => Environment.TickCount64;
 
+    // Keep the native enrollment (live) intact through zoning and death. Only
+    // the identities verified by the latest observation (current) may receive input.
+    private bool AllClientsLoading => identityUnavailable && current.Length == 0;
+    private bool IsAvailable(int processId) => current.Any(c => c.ProcessId == processId);
+
     private bool CheckIdentities()
     {
         var detected = new List<DetectedClient>(); bool changed = false, personaChanged = false, unavailable = false;
@@ -36,14 +41,16 @@ internal sealed partial class FloatingWorkspace
             }
             catch (Exception error) { unavailable = true; Write("identity_unavailable", new { expected.ProcessId, error.Message }); }
         }
+        var previousRoster = current;
         current = detected.ToArray();
+        bool rosterChanged = previousRoster.Length != current.Length || previousRoster.Any(c => !IsAvailable(c.ProcessId));
         identityUnavailable = unavailable;
         if (changed && !identityBlocked)
         {
             identityBlocked = identityMismatchWaiting = true;
             CancelPendingInput("Character identity changed", "identity_changed");
         }
-        else if (unavailable && !wasUnavailable && !identityBlocked)
+        else if (AllClientsLoading && (!wasUnavailable || previousRoster.Length != 0) && !identityBlocked)
             CancelPendingInput("Character identity temporarily unavailable", "identity_unavailable");
 
         if (identityMismatchWaiting)
@@ -65,32 +72,44 @@ internal sealed partial class FloatingWorkspace
                 Write("identity_session_restored", new { clients = current, inputRequiresNewClick = true });
             }
         }
-        if (!identityBlocked && !unavailable && personaChanged)
+        if (!identityBlocked && current.Length > 0 && (rosterChanged || personaChanged || recovered))
         {
-            CancelPendingInput("Persona changed · updating mappings", "persona_changed");
+            if (personaChanged) CancelPendingInput("Persona changed · updating mappings", "persona_changed");
+            else if (rosterChanged)
+            {
+                // A group may collapse or reorder when a persona disappears.
+                // Never carry a pressed position across that change.
+                if (pressed != null) ClearCapturedClick();
+                StopUnavailableRecipients();
+            }
             try
             {
-                RebindPersonas(current);
+                RebindPersonas(current, personaChanged);
                 status = BuildEdition.ReadyHint;
-                Write("personas_updated", new { clients = current.Select(c => new { c.ProcessId, c.Character.Name, c.Character.Class }), inputRequiresNewClick = true });
+                if (personaChanged)
+                    Write("personas_updated", new { clients = current.Select(c => new { c.ProcessId, c.Character.Name, c.Character.Class }), inputRequiresNewClick = true });
+                if (rosterChanged)
+                    Write("input_roster_updated", new { available = current.Select(c => c.ProcessId),
+                        waiting = LoadingWindows.Select(c => c.ProcessId), inputReplayed = false });
             }
             catch (Exception error) when (error is InvalidDataException or InvalidOperationException or ArgumentException)
             {
+                if (!cancelInFlight) CancelPendingInput("Cannot update button mappings", "mapping_failed");
                 identityBlocked = true; identityMismatchWaiting = false;
                 identityProblem = "Persona mappings need attention · check Setup";
                 Write("persona_mapping_failed", new { error.Message });
             }
         }
         if (identityBlocked) status = identityProblem;
-        else if (unavailable) status = IdentityWaitingMessage;
-        else if (wasUnavailable || recovered)
+        else if (AllClientsLoading) status = IdentityWaitingMessage;
+        else if ((wasUnavailable && !unavailable) || recovered)
         {
             status = BuildEdition.ReadyHint;
             if (!recovered) Write("identity_restored", new { inputRequiresNewClick = true });
         }
         RefreshPlacement();
         // Even the gesture discovering recovery or a new persona is discarded.
-        Invalidate(); return !identityBlocked && !identityUnavailable && !personaChanged && !recovered;
+        Invalidate(); return !identityBlocked && !AllClientsLoading && !personaChanged && !recovered;
     }
 
     private static object IdentityLog(DetectedClient client) => new { client.ProcessId, client.StartedUtcTicks, client.Window,

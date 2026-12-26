@@ -10,7 +10,8 @@ internal sealed record SpellClickRequest(string Kind, long Window = 0, string? O
     int ProcessId = 0, long Started = 0, uint TargetId = 0, string? TargetName = null, string? Class = null, int ZoneId = 0, string? Key = null,
     string? GroupId = null, string? ButtonId = null, string? ButtonRevision = null, string? Recipients = null, bool Repeat = false, string? AbilitySource = null);
 internal sealed record SpellClickReply(bool Ok, string Message, bool Paused = true, string? Session = null, bool ReconnectRequired = false,
-    bool RefreshCharactersRequired = false, string? RepeatingActionKey = null, string? RepeatingAssistKey = null);
+    bool RefreshCharactersRequired = false, string? RepeatingActionKey = null, string? RepeatingAssistKey = null,
+    string? RepeatingAssistLeader = null);
 
 // One current-user endpoint belongs to the existing Team Bar session. It resolves
 // saved spell mappings itself; clients cannot supply arbitrary recipients or keys.

@@ -65,7 +65,7 @@ public partial class SetupWindow
             Rules = [.. original.Rules], ShowFor = [.. original.ShowFor], Floating = false
         };
         LibrarySearch.Clear();
-        var copy = new ButtonDraft(new(doc.Id, doc.Label, doc.Rules) { TargetRequirement = doc.TargetRequirement, StopOnTargetChange = doc.StopOnTargetChange, RepeatInterval = doc.RepeatInterval })
+        var copy = new ButtonDraft(doc.AsTeamButton())
         {
             Document = doc, ShowFor = doc.ShowFor, PersonaSpecific = original.PersonaSpecific,
             FollowCharacterId = doc.FollowCharacterId, Floating = false, Dirty = true

@@ -1,4 +1,5 @@
 using C=System.Windows.Controls;
+using W=System.Windows;
 using System.Text.Json;
 namespace TeamBar;
 internal static class ActionDockTests
@@ -59,6 +60,7 @@ internal static class ActionDockTests
         check(SpellOverlayRules.Evaluate(filtered,target,catalog:catalog).Rows.Single() is { Applied:true, Children.Length:1 },
             "Only selected triggered effects count toward status.");
         SpellOverlayWindow.TestActionPacking(check,moved,capture);
+        SpellOverlayWindow.TestReuseLayout(check,output+".reuse.png");
         SpellOverlayManagerWindow.TestActionEditor(check,path);
     }
 }
@@ -70,8 +72,9 @@ internal sealed partial class SpellOverlayWindow
         try
         {
             var buttons=SpellDockTests.Buttons();
-            buttons[0]=buttons[0] with { Value=buttons[0].Value with { TrackedEffect=new(100,"Sample slow") } };
-            window.SetDockButtons(buttons,SpellDockTests.Clients());
+            var timer = new ButtonCooldown("Fellwort", SpellTargetKind.Item, 70886, "Chestguard");
+            buttons[0]=buttons[0] with { Value=buttons[0].Value with { TrackedEffect=new(100,"Sample slow"), Cooldown=timer } };
+            window.SetDockButtons(buttons,SpellDockTests.Clients(), timers: new() { [timer] = 286 });
             var state=SpellOverlayRules.Evaluate(bar,capture);
             state.Tracked.Add(100,state.Rows[0]);
             window.Render(bar,state);
@@ -80,12 +83,78 @@ internal sealed partial class SpellOverlayWindow
                 && ReferenceEquals(grid.Children[1],window.rows[(1,100,false)].Border)
                 && window.trackedLabels.Single().Label.Text=="1:34",
                 "A saved sequence and spell share one compact row with the tracked effect timer.");
+            var reuse = window.reuseTiles.Values.Single().Tile;
+            check(reuse.Time.Text == "4:46", "Saved buttons display item reuse alongside the tracked effect.");
+            window.SetDockButtons(buttons,SpellDockTests.Clients(), timers: new() { [timer] = 0 });
             window.Render(bar,SpellOverlayRules.Evaluate(bar,capture with { Target=null }));
+            check(reuse.ReadyMark.Visibility == W.Visibility.Visible && reuse.Time.Visibility == W.Visibility.Collapsed
+                && ReferenceEquals(reuse, window.reuseTiles.Values.Single().Tile),
+                "Reuse timers keep updating without a target and do not rebuild captured controls.");
             check(window.rows.Count==0 && window.trackedLabels.Single().Label.Text=="—" && window.dockRows.All(r=>r.Border.Parent!=null),
                 "Target loss clears timers and preserves sequence buttons.");
+            window.SetDockButtons(buttons,SpellDockTests.Clients());
             window.Render(bar,state);
+            check(reuse.Time.Text == "Unknown" && reuse.ReadyMark.Visibility == W.Visibility.Collapsed,
+                "Missing readings clear a saved timer instead of showing false readiness.");
             check(window.dockRows.Count==2 && window.rows.Count==2 && window.trackedLabels.Count==1,
                 "Target return does not duplicate actions or hit targets.");
+        }
+        finally { window.Close(); }
+    }
+
+    internal static void TestReuseLayout(Action<bool,string> check, string output)
+    {
+        var item = new ButtonCooldown("Fellwort", SpellTargetKind.Item, 70886, "Chestguard");
+        var aa = new ButtonCooldown("Fellwort", SpellTargetKind.AlternateAbility, 747, "Visage of Decay");
+        var buttons = SpellDockTests.Buttons()[..2];
+        buttons[0] = buttons[0] with { Value = buttons[0].Value with { Label = "Epic", Icon = "eq:item:584", Cooldown = item } };
+        buttons[1] = buttons[1] with { Value = buttons[1].Value with { Label = "Visage", Icon = "eq:spell:131", Cooldown = aa } };
+        var spell = new SpellWatch(100, "Roar", SpellTargetKind.Cooldown, IconId: 104);
+        var window = new SpellOverlayWindow(FloatingThemes.ForAppTheme(AppearanceTheme.Dark)) { clickMessage = "Cooldown preview" };
+        try
+        {
+            foreach (var view in Enum.GetValues<OverlayButtonView>())
+            {
+                var rule = spell with { View = view };
+                var group = new SpellDockGroup("sample", "", SpellDockSide.Inline, ["invis","assist"]);
+                group = group.WithLayout(group.Layout.Select(p => p with { View = view }).ToArray());
+                var bar = new SpellOverlayDefinition("sample", "Primary Setup", "Fellwort", [rule], Width: 334,
+                    DockGroups: [group]) { ActionOrder = ["b:sample:invis", "b:sample:assist", "a:0"] };
+                var state = new SpellOverlayState("No target", "", [
+                    new WatchedSpellRow(1, rule, "Cooldown", null, rule.IconId) { Action = new(100, "Roar", 1, "Alt+1", "Gem", 19) }
+                ]) { TargetDisplay = SpellTargetDisplay.None, CharacterClass = "Shaman", CharacterHealthPercent = 94,
+                    CharacterEndurancePercent = 86, CharacterManaPercent = 97 };
+                window.SetDockButtons(buttons, SpellDockTests.Clients(), timers: new() { [item] = 77, [aa] = 286 });
+                window.Render(bar, state);
+                var content = (W.FrameworkElement)window.Content;
+                content.Measure(new(window.Width, double.PositiveInfinity));
+                content.Arrange(new W.Rect(0, 0, window.Width, content.DesiredSize.Height));
+                content.UpdateLayout();
+                var reference = window.rows.Values.Single();
+                var saved = window.dockRows.Select(x => window.reuseTiles[x.Border].Tile).ToArray();
+                bool iconOnly = view == OverlayButtonView.IconOnly;
+                check(saved.Length == 2 && saved[0].Time.Text == (iconOnly ? "1m" : "1:17") &&
+                    saved[1].Time.Text == (iconOnly ? "4m" : "4:46") && saved[0].Name.Text == "Epic" &&
+                    saved.All(t => t.View == view && t.Icon.Opacity == reference.Icon.Opacity &&
+                        Colored(t.Time.Foreground, ButtonCooldown.CountdownColor) && t.Time.FontSize == reference.Time.FontSize &&
+                        t.Border.DesiredSize.Height == reference.Border.DesiredSize.Height &&
+                        t.Time.TranslatePoint(new(), t.Border).Y == reference.Time.TranslatePoint(new(), reference.Border).Y),
+                    $"Saved item and AA reuse match spell timers in {view} without an extra row. " +
+                    string.Join(" / ", saved.Append(reference).Select(t =>
+                        $"{t.Name.Text} {t.Time.Text} height {t.Border.DesiredSize.Height}, timer Y {t.Time.TranslatePoint(new(), t.Border).Y}")));
+                if (view == OverlayButtonView.Compact)
+                {
+                    check(saved.All(t => t.Time.TranslatePoint(new(), t.Border).X > t.Icon.TranslatePoint(new(), t.Border).X &&
+                        t.Time.TranslatePoint(new(), t.Border).Y < t.Name.TranslatePoint(new(), t.Border).Y),
+                        "The compact timer sits above the name beside the icon.");
+                    SavePreview(content, output);
+                }
+                window.SetDockButtons(buttons, SpellDockTests.Clients(), timers: new() { [item] = 0, [aa] = null });
+                window.Render(bar, state);
+                check(saved[0].ReadyMark.Visibility == W.Visibility.Visible && saved[0].Time.Visibility == W.Visibility.Collapsed &&
+                    saved[0].Icon.Opacity == 1 && saved[1].Time.Text == (iconOnly ? "?" : "Unknown") &&
+                    saved[1].ReadyMark.Visibility == W.Visibility.Collapsed, $"Ready and unavailable reuse update in place in {view}.");
+            }
         }
         finally { window.Close(); }
     }

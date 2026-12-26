@@ -34,7 +34,14 @@ internal sealed class GameViewInlineDraft
                 Characters = names;
                 Windows = windows;
             }
-            Plan = Plan with { Count = count, Kind = kind, Edge = edge };
+            Plan = Plan with { Count = count, Kind = kind, Edge = edge, Custom = kind == GameViewKind.Custom ? Plan.Custom : null };
+        }
+
+        internal void Replace(GameViewScreen plan, string[] characters, GameViewWindow?[] windows)
+        {
+            Plan = plan;
+            Characters = characters;
+            Windows = windows;
         }
     }
 
@@ -151,15 +158,45 @@ internal sealed class GameViewInlineDraft
         RequireScreen(screen);
         if (count is < 0 or > 6) throw new ArgumentOutOfRangeException(nameof(count));
         if (!Enum.IsDefined(kind) || !Enum.IsDefined(edge)) throw new ArgumentException("Choose a valid screen arrangement and edge.");
-        if (!GameViewGeometry.SupportsCount(kind, count)) kind = GameViewKind.EqualSplit;
+        if (!GameViewGeometry.SupportsCount(kind, count) ||
+            kind == GameViewKind.Custom && (screen.Kind != kind || count != screen.Count)) kind = GameViewKind.EqualSplit;
         screen.Resize(count, kind, edge);
-        if (chosenMaster == screen && chosenSeat >= count)
+        UpdateMaster(chosenMaster == screen && chosenSeat >= count ? -1 : chosenSeat);
+    }
+
+    internal void ConfigureCustom(Screen screen, GameViewCustom custom, string[] characters,
+        GameViewWindow?[] windows, int[] originalSeats)
+    {
+        RequireScreen(screen);
+        var plan = screen.Plan with { Kind = GameViewKind.Custom, Count = characters.Length, Custom = custom };
+        GameViewGeometry.ValidateScreen(plan);
+        if (windows.Length != plan.Count || originalSeats.Length != plan.Count ||
+            originalSeats.Any(seat => seat < -1 || seat >= screen.Count) ||
+            originalSeats.Where(seat => seat >= 0).Distinct().Count() != originalSeats.Count(seat => seat >= 0))
+            throw new InvalidDataException("The screen assignments have changed. Reopen the custom designer.");
+
+        // Validate the entire edit before replacing any seats. Keep the other
+        // displays' reservations and detach the saved plan from the editor.
+        var others = screens.Where(s => s != screen).ToArray();
+        var names = GameViewLayouts.NormalizeAssignments([.. characters, .. others.SelectMany(s => s.Characters)],
+            [.. windows, .. others.SelectMany(s => s.Windows)]);
+        // Resolve an automatic star before adding slots to another monitor.
+        chosenMaster ??= MasterScreen;
+        int newSeat = chosenMaster == screen ? Array.IndexOf(originalSeats, chosenSeat) : chosenSeat;
+        screen.Replace(plan with { Custom = custom with { Slots = custom.Slots.ToArray() } }, names[..plan.Count], windows.ToArray());
+        UpdateMaster(newSeat);
+    }
+
+    private void UpdateMaster(int newSeat)
+    {
+        if (newSeat < 0)
         {
             chosenMaster = null;
             chosenSeat = 0;
             swapping = false;
             addSwapButton = false;
         }
+        else chosenSeat = newSeat;
         if (TotalSlots < 2) { SwapOnClick = false; AddSwapButton = false; }
     }
 
@@ -241,8 +278,9 @@ internal sealed class GameViewInlineDraft
     internal GameViewMapSlot[] PreviewSlots(Screen screen, Func<GameViewWindow, string>? windowLabel = null)
     {
         if (screen.Count == 0) return [];
-        Rectangle area = screen.Display is { } display ? (AvoidTaskbar ? display.WorkArea : display.Bounds) : new(0, 0, 1920, 1080);
-        var bounds = GameViewGeometry.Slots(screen.Kind, area, screen.Count, screen.Edge);
+        Rectangle area = screen.Display is { } display ? (AvoidTaskbar ? display.WorkArea : display.Bounds)
+            : new(0, 0, screen.Plan.Custom?.Width ?? 1920, screen.Plan.Custom?.Height ?? 1080);
+        var bounds = GameViewGeometry.Slots(screen.Plan, area);
         int star = UsesSwapTarget && MasterScreen == screen ? chosenSeat : -1;
         return bounds.Select((rect, i) =>
         {
@@ -264,7 +302,8 @@ internal sealed class GameViewInlineDraft
         var windows = active.SelectMany(s => s.Windows).ToArray();
         return GameViewLayouts.Normalize(new(name, first.Kind, first.Monitor, swapping, active.SelectMany(s => s.Characters).ToArray())
         {
-            Edge = first.Edge, Screens = active.Length > 1 || first.MonitorId is not null ? active.Select(s => s.Plan).ToArray() : null,
+            Edge = first.Edge, Screens = active.Length > 1 || first.MonitorId is not null || first.Custom is not null
+                ? active.Select(s => s.Plan).ToArray() : null,
             MasterSlot = master is null ? null : active.TakeWhile(s => s != master).Sum(s => s.Count) + chosenSeat,
             Windows = windows.Any(w => w is not null) ? windows : null,
             AvoidTaskbar = AvoidTaskbar, AlwaysOnTop = AlwaysOnTop,

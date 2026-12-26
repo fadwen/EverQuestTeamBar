@@ -1,0 +1,111 @@
+<Window x:Class="TeamBar.GameViewCustomWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:TeamBar"
+ Title="Team Bar · Custom layout" Width="1120" Height="770" MinWidth="680" MinHeight="460"
+ WindowStartupLocation="CenterOwner" Background="{DynamicResource AppBackground}" Foreground="{DynamicResource Text}"
+ FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True" PreviewKeyDown="Window_Key">
+ <Grid>
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="20,12">
+   <DockPanel>
+    <Border DockPanel.Dock="Right" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource Line}"
+            Background="{DynamicResource Field}" Padding="3" VerticalAlignment="Center">
+     <StackPanel Orientation="Horizontal">
+      <RadioButton Style="{DynamicResource Mode}" x:Name="Edit" IsChecked="True" Content="Edit" Checked="Mode_Changed"/>
+      <RadioButton Style="{DynamicResource Mode}" x:Name="Preview" Content="Preview" Checked="Mode_Changed"/>
+     </StackPanel>
+    </Border>
+    <Border DockPanel.Dock="Left" Width="38" Height="38" Background="{DynamicResource BrandSurface}" CornerRadius="8" Margin="0,0,12,0">
+     <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" Text="&#xECA5;" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Border>
+    <StackPanel>
+     <TextBlock Text="Custom layout" FontSize="20" FontWeight="SemiBold"/>
+     <TextBlock x:Name="ScreenDescription" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+  <Border Grid.Row="1" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="20,10">
+   <Grid Height="46">
+    <Grid x:Name="EditTools">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <Button x:Name="AddWindow" Style="{DynamicResource Primary}" Content="＋  Add window" Click="Add_Click"/>
+      <Border Background="{DynamicResource Line}" Width="1" Margin="14,8"/>
+      <Button x:Name="Undo" Style="{DynamicResource Quiet}" Content="&#xE7A7;" FontFamily="Segoe MDL2 Assets" ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo" Click="Undo_Click"/>
+      <Button x:Name="Redo" Style="{DynamicResource Quiet}" Content="&#xE7A6;" FontFamily="Segoe MDL2 Assets" ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo" Click="Redo_Click"/>
+     </StackPanel>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+      <CheckBox x:Name="Snap" Content="Snap to grid" VerticalAlignment="Center" Style="{DynamicResource FloatingToggle}" IsChecked="True"
+                Checked="Grid_Changed" Unchecked="Grid_Changed" ToolTip="Hold Alt while dragging to ignore the grid."/>
+      <ComboBox x:Name="GridStep" Width="90" Margin="10,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Grid spacing"
+                IsEnabled="{Binding IsChecked, ElementName=Snap}" SelectionChanged="Grid_Changed" ItemStringFormat="{}{0} px"/>
+     </StackPanel>
+    </Grid>
+    <DockPanel x:Name="PreviewTools" Visibility="Collapsed" VerticalAlignment="Center">
+     <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" Text="●  Preview only"/>
+     <TextBlock Foreground="{DynamicResource Muted}" Text="Select a window to bring it to the front."/>
+    </DockPanel>
+   </Grid>
+  </Border>
+  <Grid Grid.Row="2">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="250"/></Grid.ColumnDefinitions>
+   <local:GameViewCustomCanvas x:Name="Surface" ClipToBounds="True" Focusable="True" AutomationProperties.Name="Window positions"/>
+   <Border Grid.Column="1" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="15,14">
+      <DockPanel Margin="0,0,0,10">
+       <TextBlock x:Name="WindowCount" Foreground="{DynamicResource Muted}" DockPanel.Dock="Right"/>
+       <TextBlock x:Name="WindowHeading" FontWeight="SemiBold" FontSize="15"/>
+      </DockPanel>
+      <StackPanel x:Name="WindowList"/>
+      <Border Height="1" Background="{DynamicResource Line}" Margin="-15,12,-15,15"/>
+      <StackPanel x:Name="Inspector">
+       <TextBlock Text="Character" FontWeight="SemiBold" Margin="0,0,0,7"/>
+       <ComboBox x:Name="Character" DisplayMemberPath="Label" AutomationProperties.Name="Character" SelectionChanged="Character_Changed"/>
+       <DockPanel Margin="0,15,0,7">
+        <TextBlock DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" Text="px"/>
+        <TextBlock Text="Position &amp; size" FontWeight="SemiBold"/>
+       </DockPanel>
+       <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="10"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+        <StackPanel>
+         <TextBlock Text="X" Style="{DynamicResource Hint}" Margin="0,0,0,4"/>
+         <TextBox x:Name="LeftField" AutomationProperties.Name="X" LostKeyboardFocus="Field_LostFocus" PreviewKeyDown="Field_Key"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2">
+         <TextBlock Text="Y" Style="{DynamicResource Hint}" Margin="0,0,0,4"/>
+         <TextBox x:Name="TopField" AutomationProperties.Name="Y" LostKeyboardFocus="Field_LostFocus" PreviewKeyDown="Field_Key"/>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Margin="0,9,0,0">
+         <TextBlock Text="Width" Style="{DynamicResource Hint}" Margin="0,0,0,4"/>
+         <TextBox x:Name="WidthField" AutomationProperties.Name="Width" LostKeyboardFocus="Field_LostFocus" PreviewKeyDown="Field_Key"/>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,9,0,0">
+         <TextBlock Text="Height" Style="{DynamicResource Hint}" Margin="0,0,0,4"/>
+         <TextBox x:Name="HeightField" AutomationProperties.Name="Height" LostKeyboardFocus="Field_LostFocus" PreviewKeyDown="Field_Key"/>
+        </StackPanel>
+       </Grid>
+       <TextBlock x:Name="FieldHint" Style="{DynamicResource Hint}" Margin="0,6,0,0" Visibility="Collapsed"/>
+       <Button x:Name="RemoveWindow" Content="Remove window" Style="{DynamicResource Quiet}" HorizontalAlignment="Left"
+               Foreground="{DynamicResource WarningText}" Margin="0,8,0,0" Padding="4,6" Click="Remove_Click"/>
+      </StackPanel>
+      <StackPanel x:Name="FocusInfo" Visibility="Collapsed">
+       <TextBlock Text="Window order" FontWeight="SemiBold" Margin="0,0,0,9"/>
+       <TextBlock x:Name="OrderHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+       <TextBlock x:Name="TopHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
+      </StackPanel>
+     </StackPanel>
+    </ScrollViewer>
+   </Border>
+  </Grid>
+  <Border Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="20,12">
+   <DockPanel>
+    <Button x:Name="Done" Content="Done" DockPanel.Dock="Right" Style="{DynamicResource Primary}" MinWidth="82" Click="Done_Click"/>
+    <Button x:Name="Cancel" Content="Cancel" DockPanel.Dock="Right" MinWidth="82" Margin="0,0,10,0" IsCancel="True"/>
+    <TextBlock x:Name="Hint" VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+   </DockPanel>
+  </Border>
+ </Grid>
+</Window>

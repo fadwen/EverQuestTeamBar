@@ -31,4 +31,23 @@ internal static class InputKeys
         ? found : throw new InvalidDataException("Choose a supported keyboard key.");
     internal static string Normalize(string key) => Find(key).Name;
     internal static int Scan(string key) => Find(key).Scan;
+
+    // DirectInput encodes E0 in bit 7. Account for both Num Lock states
+    // when matching a physical key against the controller's scan checks.
+    internal static bool Held(int scan, Func<int, bool> down)
+    {
+        int numpad = scan switch
+        {
+            0x52 => 0x60, 0x4f => 0x61, 0x50 => 0x62, 0x51 => 0x63,
+            0x4b => 0x64, 0x4c => 0x65, 0x4d => 0x66, 0x47 => 0x67,
+            0x48 => 0x68, 0x49 => 0x69, 0x53 => 0x6e, _ => 0
+        };
+        if (numpad != 0 && down(numpad)) return true;
+        int code = (scan & 0x80) == 0 ? scan : 0xe000 | (scan & 0x7f);
+        int key = (int)MapVirtualKeyW((uint)code, 3); // MAPVK_VSC_TO_VK_EX
+        return key != 0 && down(key);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyW(uint code, uint map);
 }

@@ -12,10 +12,28 @@ public partial class SetupWindow
 
     private void InitializeActionFields()
     {
-        SequenceControls.RecipientsChanged += () =>
+        SequenceControls.AllowRepeatChanged += enabled =>
+        {
+            if (!initialized || loading || selected is null) return;
+            selected.AllowRepeat = enabled;
+            // Turning off an unfinished interval restores the saved values in the draft.
+            loading = true;
+            try
+            {
+                RepeatMinimumSeconds.Text = selected.RepeatMinimumSeconds;
+                RepeatMaximumSeconds.Text = selected.RepeatMaximumSeconds;
+            }
+            finally { loading = false; }
+            MarkChanged();
+        };
+        SequenceControls.AssistSettingsChanged += () =>
         {
             if (!initialized || loading || selected?.Document is not { } doc || doc.Preset != GroupCommand.Assist) return;
-            selected.Document = doc with { RepeatAssistCharacters = SequenceControls.AssistCharacters };
+            selected.Document = doc with
+            {
+                RepeatAssistLeader = SequenceControls.AssistLeader,
+                RepeatAssistCharacters = SequenceControls.AssistCharacters
+            };
             MarkChanged();
         };
         RepeatMinimumSeconds.TextChanged += (_, _) => CaptureRepeatOptions();

@@ -6,18 +6,38 @@ namespace TeamBar;
 
 public partial class SpellOverlayManagerWindow
 {
-    private void AddAction_Click(object sender,W.RoutedEventArgs e) => Act(() =>
+    private C.Button AddColumnAction(SpellOverlayDefinition bar)
     {
-        if (selected is null) return;
-        if (!LeaveAttached()) return;
-        OpenInlinePicker();
-    });
-    private void OpenInlinePicker()
-    {
-        if(selected is null || !FlushAutoSave()) return;
-        var group=selected.DockGroups?.FirstOrDefault(g=>g.Side==SpellDockSide.Inline);
-        OpenActionPicker(null,null,selected.Id,SpellDockSide.Inline,group?.Id,null,0,false,null);
+        var add = PreviewAddButton("Add action for " + bar.CharacterPersona, AddActionControl(bar.Id), false, () =>
+        {
+            if (selected?.Id != bar.Id) SelectPreviewColumn(bar.Id, ColumnView.Actions);
+            if (selected?.Id != bar.Id) return;
+            var group = selected.DockGroups?.FirstOrDefault(g => g.Side == SpellDockSide.Inline);
+            OpenActionPicker(null, null, selected.Id, SpellDockSide.Inline, group?.Id, null, 0, false, null);
+        });
+        add.Margin = new(1,3,1,1);
+        add.LayoutTransform = previewAddScale;
+        add.HorizontalAlignment = W.HorizontalAlignment.Left;
+        return add;
     }
+
+    private C.Button PreviewAddButton(string name, string id, bool edge, Action open)
+    {
+        var add = SpellOverlayWindow.CreateAddButton(previewTheme, name, edge);
+        RegisterPreviewControl(add, id);
+        add.Click += (_, e) =>
+        {
+            // A row or column control is nested inside a clickable group.
+            e.Handled = true;
+            if (!add.IsEnabled || !add.IsDescendantOf(ActionRows)) return;
+            Act(() =>
+            {
+                if (LeaveAttached() && FlushAutoSave()) open();
+            });
+        };
+        return add;
+    }
+
     private void LinkAbility(string barId, SpellWatch action, bool copy = false)
     {
         if (!FlushAutoSave()) throw new IOException("Finish saving this column first.");
@@ -37,19 +57,10 @@ public partial class SpellOverlayManagerWindow
             w.SpellId == watch.SpellId && (w.Target == watch.Target ||
             !w.TimerOnly && !watch.TimerOnly && (w.Target == SpellTargetKind.Either || watch.Target == SpellTargetKind.Either))))
             return "Already in this column. Use Make independent here on the placed action to separate it.";
-        return bar.Spells.Length >= 24 ? "This column already has 24 spells and AAs." : null;
+        return bar.Spells.Length >= 24 ? "This column already has 24 spells, AAs or items." : null;
     }
 
-    private void ShowSpellUsage(SpellWatch? watch)
-    {
-        SpellUsage.Content = null;
-        if (watch?.ActionId is not { } id || selected is null) return;
-        var places = ActionReferences.Spell(new(3, definitions.ToArray()) { Containers = containers.ToArray() }, watch);
-        if (places.Length < 2) return;
-        var column = selected.Id;
-        SpellUsage.Content = new ActionUsage(places, () => Act(() => DetachAbility(column, id)));
-        SelectedSpellHint.Text += " · Shared behavior, local size and label visibility";
-    }
+
 
     private void DetachAbility(string column, string id)
     {
@@ -75,7 +86,7 @@ public partial class SpellOverlayManagerWindow
             });
             PersistLibrary(next, savedBytes);
         }
-        SelectPreviewColumn(updated.Id, settings: false);
+        SelectPreviewColumn(updated.Id, ColumnView.Actions);
         if (review) Replace(updated);
         else
         {
@@ -94,36 +105,48 @@ public partial class SpellOverlayManagerWindow
         ShowConfigure();
     }
 
-    private void ChangeTracking(Func<SpellWatch,SpellWatch> update)
+    internal sealed record TimerOption(string Label, SlowTracking? Value);
+    private (string? Column, int Source, int Id)? newTimerOwner;
+    private SpellTargetKind NewActionTarget => FixedPickerTarget ?? (AddTargetChoice.SelectedIndex == 2
+        ? SpellTargetKind.Cooldown : AddTargetChoice.SelectedIndex == 1 ? SpellTargetKind.Player : SpellTargetKind.Npc);
+
+    // New buttons and saved actions use the same choices. Owned passive ranks
+    // only add a timer option, never an activation or shortcut.
+    internal static TimerOption[] SlowTimerOptions(SpellWatch? rule, SpellOverlayCatalog? spellCatalog, AbilitySnapshot editorAbilities)
     {
-        int index=CurrentRuleIndex;
-        if(loading || selected is null || index<0) return;
-        Replace(selected with { Spells=selected.Spells.Select((w,i)=>i==index?update(w):w).ToArray() });
-        RefreshRules(index);
+        if (rule == null || rule.Target is SpellTargetKind.Item or SpellTargetKind.Player) return [];
+        var slow = spellCatalog?.SlowEffect(rule);
+        if (slow == null && rule.TrackSlow == null) return [];
+        bool direct = !rule.TimerOnly && slow?.SpellId == rule.SpellId && rule.Alternatives is not { Length: > 0 };
+        var options = new List<TimerOption>();
+        if (!direct) options.Add(new(rule.TimerOnly ? "No target timer" : "Use spell settings", null));
+        if (slow != null || rule.TrackSlow == SlowTracking.Slow)
+            options.Add(new("Slow duration", direct && rule.TrackSlow != SlowTracking.Slow ? null : SlowTracking.Slow));
+        if (rule.TrackSlow == SlowTracking.LanguidBite ||
+            slow != null && editorAbilities.HasLanguidBite && spellCatalog?.LanguidBiteEffect() != null)
+            options.Add(new("Languid Bite Bleed", SlowTracking.LanguidBite));
+        return options.Count > 1 || rule.TrackSlow != null ? options.ToArray() : [];
     }
-    private void ShowCompactName_Click(object sender, W.RoutedEventArgs e) =>
-        ChangeTracking(w => w with { ShowCompactName = ShowCompactName.IsChecked == true });
-    private void ShowActionCooldown_Click(object sender,W.RoutedEventArgs e) =>
-        ChangeTracking(w=>w with { ShowCooldown=ShowActionCooldown.IsChecked==true });
-    private void LoadActionTracking(SpellWatch? rule)
+    private void UpdateNewSlowTimer()
     {
-        ShowCompactName.Visibility = rule?.View == OverlayButtonView.Compact ? W.Visibility.Visible : W.Visibility.Collapsed;
-        ShowCompactName.IsChecked = rule?.ShowCompactName ?? true;
-        ShowActionCooldown.IsChecked=rule?.ShowCooldown!=false;
-        TrackedParts.Children.Clear();
-        if(rule is null || rule.TimerOnly || !rule.ExpandTriggered || rule.Alternatives?.Length>0 ||
-            spellCatalog?.Resolve(rule.SpellId).Children is not { Length: >0 } parts) return;
-        foreach(var part in parts)
+        if (!initialized || choosingAlternative || SearchResults.SelectedItem is not SpellSearchChoice candidate)
         {
-            int id=part.SpellIds[0];
-            var check=new C.CheckBox { Content="Track "+part.Name, IsChecked=rule.HiddenEffects?.Contains(id)!=true,Margin=new(0,7,0,0) };
-            check.Click+=(_,_)=>ChangeTracking(w=>w with { HiddenEffects= check.IsChecked==true
-                ? (w.HiddenEffects??[]).Where(x=>x!=id).ToArray() : [..w.HiddenEffects??[],id] });
-            TrackedParts.Children.Add(check);
+            NewSlowTimerPanel.Visibility = W.Visibility.Collapsed;
+            return;
         }
+        var owner = (selected?.Id, SpellSourceChoice.SelectedIndex, candidate.Id);
+        var prior = newTimerOwner == owner ? NewSlowTimerChoice.SelectedItem as TimerOption : null;
+        newTimerOwner = owner;
+        var options = SlowTimerOptions(new(candidate.Id, candidate.Name, NewActionTarget), spellCatalog, editorAbilities);
+        NewSlowTimerPanel.Visibility = options.Length == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
+        NewSlowTimerChoice.ItemsSource = options;
+        NewSlowTimerChoice.SelectedItem = options.FirstOrDefault(o => o.Label == prior?.Label)
+            ?? options.FirstOrDefault(o => o.Label == "Slow duration") ?? options.FirstOrDefault();
     }
+
     private FloatingTheme previewTheme = FloatingThemes.ForAppTheme(AppearanceTheme.Dark);
-    private SpellTargetKind PreviewTarget => SampleMode == DockSample.NoTarget || PreviewAlways.IsChecked == true ? SpellTargetKind.Cooldown : PreviewPlayer.IsChecked == true ? SpellTargetKind.Player : SpellTargetKind.Npc;
+    private SpellTargetKind PreviewTarget => PreviewAlways.IsChecked == true ? SpellTargetKind.Cooldown :
+        PreviewPlayer.IsChecked == true ? SpellTargetKind.Player : SpellTargetKind.Npc;
     private bool syncingPreview;
     private string? previewInlineKey;
     private DockAction? previewSelection;
@@ -157,8 +180,7 @@ public partial class SpellOverlayManagerWindow
             finally { refreshingRules = false; }
             LoadRule();
         }
-        if (SpellSourceChoice.SelectedIndex == 0)
-            AddTargetChoice.SelectedIndex = PreviewAlways.IsChecked == true ? 2 : PreviewPlayer.IsChecked == true ? 1 : 0;
+        if (SpellSourceChoice.SelectedIndex == GemSource) AddTargetChoice.SelectedIndex = PreviewSection;
         RefreshActionRows();
         ActionScroll.ScrollToTop();
     }
@@ -172,13 +194,13 @@ public partial class SpellOverlayManagerWindow
     private PreviewTile PreviewSpell(SpellOverlayDefinition bar, SpellWatch spell, int priority)
     {
         int? icon = spell.IconId;
-        if (icon is null && spell.Target != SpellTargetKind.AlternateAbility)
+        if (icon is null && IsSpell(spell.Target))
         {
             if (selected?.Id == bar.Id) icon = spellSource?.Records?.GetValueOrDefault(spell.SpellId)?.Icon;
             else if (previewIcons.TryGetValue((bar.Character, spell.SpellId), out int cached)) icon = cached;
         }
         var sample = new WatchedSpellRow(priority, spell, "Preview", null, icon);
-        var face = SpellOverlayWindow.BuildSpellTile<PreviewTile>(previewTheme, bar, sample, spell, false, spellIcons.Get(icon));
+        var face = SpellOverlayWindow.BuildSpellTile<PreviewTile>(previewTheme, bar, sample, spell, false, spellIcons.Get(icon, spell.Target));
         RenderSampleTimer(face, spell);
         if (spell.View == OverlayButtonView.SpellList && spell.HasAction)
         {
@@ -189,9 +211,11 @@ public partial class SpellOverlayManagerWindow
     }
     private PreviewTile PreviewButton(StandaloneButton? button, OverlayButtonView view, bool tight)
     {
-        var icon = view == OverlayButtonView.IconOnly;
-        var face = SpellOverlayWindow.DockButtonFace(icon ? "" : button?.Label ?? "Missing button",
-            button?.Icon, EqIconArtwork.Shared, PreviewBrush(previewTheme.Text), previewTheme);
+        var tile = new PreviewTile { MinHeight = tight ? 34 : 43, Padding = new(tight ? 3 : 5),
+            Margin = tight ? new(0,0,2,2) : new(0,0,4,5), BorderThickness = new(1), CornerRadius = new(5),
+            Background = PreviewBrush(previewTheme.Button), BorderBrush = PreviewBrush(previewTheme.ButtonBorder) };
+        var face = SpellOverlayWindow.SavedFace(tile, previewTheme, button?.Label ?? "Missing button",
+            button?.Icon, button?.Cooldown, view, PreviewBrush(previewTheme.Text), PreviewReuse, tight);
         if (button?.TrackedEffect is not null)
         {
             var panel = new C.DockPanel();
@@ -199,29 +223,24 @@ public partial class SpellOverlayManagerWindow
             C.DockPanel.SetDock(timer, view == OverlayButtonView.SpellList ? C.Dock.Right : C.Dock.Bottom);
             panel.Children.Add(timer); panel.Children.Add(face); face = panel;
         }
-        return new PreviewTile { Child = face, MinHeight = tight ? 34 : 43, Padding = new(tight ? 3 : 5),
-            Margin = tight ? new(0,0,2,2) : new(0,0,4,5), BorderThickness = new(1), CornerRadius = new(5),
-            Background = PreviewBrush(previewTheme.Button), BorderBrush = PreviewBrush(previewTheme.ButtonBorder) };
+        tile.Child = face;
+        return tile;
     }
     private void PreviewView_Changed(object sender, C.SelectionChangedEventArgs e)
     {
-        if (syncingPreview || loading || selected is null || PreviewView.SelectedIndex < 0 || previewSelection is not { } item) return;
-        var updated = ActionDocks.SetView(selected, item, (OverlayButtonView)PreviewView.SelectedIndex);
+        if (syncingPreview || loading || selected is null || AbilityPanel.PreviewView.SelectedIndex < 0 || previewSelection is not { } item) return;
+        var updated = ActionDocks.SetView(selected, item, (OverlayButtonView)AbilityPanel.PreviewView.SelectedIndex);
         Replace(updated);
         if (item.Ability is null) previewInlineKey = item.Key;
         else RefreshRules(item.Index);
         LoadDockEditor();
     }
-    private void RemovePreviewAction_Click(object sender, W.RoutedEventArgs e) => Act(() =>
-    {
-        if (selected is null || previewSelection is not { } item) return;
-        RemovePreviewPlacement(selected, item);
-    });
+
 
     private void RemovePreviewPlacement(SpellOverlayDefinition owner, DockAction item) =>
         RemoveFromPreview(ActionControl(owner.Id, item.Key), () =>
     {
-        SelectPreviewColumn(owner.Id, settings: false);
+        SelectPreviewColumn(owner.Id, ColumnView.Actions);
         if (selected?.Id != owner.Id || !ActionDocks.Items(selected).Contains(item)) return;
         previewInlineKey = null;
         if (item.Ability is not null)
@@ -257,7 +276,7 @@ public partial class SpellOverlayManagerWindow
         string id = ActionControl(owner.Id, item.Key);
         RegisterPreviewControl(tile, id, selected?.Id == owner.Id && item == previewSelection);
         W.Automation.AutomationProperties.SetName(tile, "Edit " + name + " · " + owner.CharacterPersona);
-        tile.ToolTip += "\nEnter to edit · Alt + arrows to reorder · Delete to remove from this column";
+        tile.ToolTip += "\nEnter to edit · Arrows to select · Alt + arrows to reorder · Delete to remove from this column";
         W.Automation.AutomationProperties.SetHelpText(tile, tile.ToolTip.ToString());
         var normal = tile.BorderBrush;
         tile.MouseEnter += (_, _) => tile.BorderBrush = PreviewBrush(previewTheme.Accent);
@@ -267,7 +286,7 @@ public partial class SpellOverlayManagerWindow
         void Edit() => Act(() =>
         {
             if (!tile.IsEnabled || !tile.IsDescendantOf(ActionRows) || !LeaveAttached()) return;
-            SelectPreviewColumn(owner.Id, settings: false);
+            SelectPreviewColumn(owner.Id, ColumnView.Actions);
             if (selected?.Id != owner.Id) return;
             previewInlineKey = item.Ability is null ? item.Key : null;
             SelectRule(item.Index, PreviewTarget == SpellTargetKind.Player ? "Player" : "NPC");
@@ -277,10 +296,12 @@ public partial class SpellOverlayManagerWindow
             if (item.Placement is { } placement) OpenAttached(item.Group!, placement.ButtonId);
         });
         tile.Edit = Edit;
+        if (item.Ability != null || PreviewSaved(item) != null)
+            RegisterPreviewAction(tile, owner, Edit);
         void MoveHere(string key, int index)
         {
             if (!tile.IsEnabled || !tile.IsDescendantOf(ActionRows) || index < 0 || index >= tiles.Count) return;
-            SelectPreviewColumn(owner.Id, settings: false);
+            SelectPreviewColumn(owner.Id, ColumnView.Actions);
             if (ReferenceEquals(owner, selected)) MovePreviewAction(key, index);
         }
         tile.KeyDown += (_, e) =>

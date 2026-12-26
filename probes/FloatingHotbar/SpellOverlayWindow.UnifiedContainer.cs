@@ -11,6 +11,12 @@ internal sealed partial class SpellOverlayWindow
     private readonly C.Border columnFrame=new() { CornerRadius=new(6) };
     internal const double ColumnGap=8;
     internal bool UnifiedMember=>unifiedContainer && !unifiedHost;
+    internal bool CanHostSharedControls(SpellOverlayDefinition bar) =>
+        dockClickContext is { } context && ActionReadingStatus() == ActionReading.Live
+        && (sendClick is null || !ClickRegistrationStatus.Blocked)
+        && dockClients.Any(c => c.ProcessId == context.ProcessId && c.StartedUtcTicks == context.Started
+            && c.Character.Name.Equals(bar.Character, StringComparison.OrdinalIgnoreCase)
+            && c.Character.Class == context.Class && bar.MatchesPersona(context.Class));
     private readonly C.StackPanel unifiedBody=new();
     private readonly C.Canvas unifiedColumns=new();
     private readonly C.TextBlock unifiedTitle=new() { FontSize=11,Margin=new(0,0,90,8),TextTrimming=W.TextTrimming.CharacterEllipsis };
@@ -20,6 +26,7 @@ internal sealed partial class SpellOverlayWindow
     internal void ConfigureUnified(string name,bool host)
     {
         if(unifiedContainer && unifiedHost==host && unifiedTitle.Text==name) return;
+        if (unifiedContainer && unifiedHost != host) CancelSpellClick();
         unifiedContainer=true;unifiedHost=host;unifiedTitle.Text=name;unifiedTitle.Foreground=Brush(theme.Accent);
         var root=(C.Grid)shell.Child;
         if(columnSurface.Parent is C.Panel old) old.Children.Remove(columnSurface);

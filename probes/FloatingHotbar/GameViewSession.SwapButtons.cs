@@ -116,6 +116,8 @@ internal sealed partial class GameViewSession
             // Selecting the current master is a focus action and never triggers a resize.
             bool focused = index == current.Layout.SwapTargetIndex
                 ? GameViewWindows.TryFocus(client.Handle) : Promote(index);
+            if (focused && Native.GetForegroundWindow() == client.Handle)
+                AppInputSession.Current?.NoteCharacterSelection(client.Handle, client.Pid);
             SetPreviewNotice(focused ? null : previews[index]?.WaitingForPicture == true
                 ? $"Waiting for {client.Name}'s live preview to settle. Try again shortly."
                 : $"Windows declined to focus {client.Name}.");

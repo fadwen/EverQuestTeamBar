@@ -16,11 +16,13 @@ internal sealed partial class FloatingWorkspace
         internal long? FocusLostAt;
         internal readonly Func<DetectedClient, Func<bool>, Task?> Request = request;
         internal Task? Cycle;
+        internal int CyclesStarted;
         internal long Due;
     }
 
     private AssistRepeat? assistRepeat;
-    private const string AssistRepeatStatus = "Repeating Assist · click to stop";
+    private string? AssistLeaderName => assistRepeat?.Leader.Character.Name;
+    private string AssistRepeatStatus => $"Assisting {AssistLeaderName} · click to stop";
 
     private (bool Ok, string Message) DispatchGroupButton(StandaloneButton button, nint foreground,
         Func<bool> unchanged, bool repeat, long sourceWindow = 0, bool keyboard = false)
@@ -38,26 +40,32 @@ internal sealed partial class FloatingWorkspace
         if (app == null || session?.UsesWorkspace(this) != true || !session.Ready)
             return Result(false, "The sender changed. Wait for it to reconnect and click again.");
         if (!unchanged()) return Result(false, "The button or dock changed. Wait for it to refresh and click again.");
-        var check = senderCheck.Resolve(current, foreground.ToInt64(), group: true);
+        var check = ResolveButtonLeader(senderCheck, foreground.ToInt64(), button, repeat);
         if (check.Leader is not { } leader) return Result(false, check.Problem!);
         if (!GameDataAccess.IsEnabled(MemoryFeature.SpellBarData))
             return Result(false, "Enable Spell Bar Data in Settings → Memory Reading to verify group members and targets.");
         if (!repeat || command != GroupCommand.Assist)
-            return app.GroupShortcut(command, (nint)leader.Window, unchanged) == null
-                ? Result(false, "Wait for the current group command to finish.") : Result(true, "Group action requested");
+        {
+            var request = app.GroupShortcut(command, (nint)leader.Window, unchanged);
+            return Result(request.Work != null, request.Message);
+        }
         if (assistRepeat != null) return Result(false, "Stop the other repeating Assist button first.");
-        if (TeamBarApplication.AssistRecipients(current, leader, button).Length < 2)
-            return Result(false, "Select another connected character for repeated Assist.");
+        var receivers = TeamBarApplication.AssistRecipients(current, leader, button);
+        if (!receivers.Any(c => c.ProcessId != leader.ProcessId && !c.UserAssigned && c.ClientChannel == "Live"))
+            return Result(false, $"Select another connected character to assist {leader.Character.Name} on repeat.");
         var run = new AssistRepeat(RepeatActionKeys.Saved(button.Id), button.RepeatInterval ?? ActionSequenceSettings.DefaultRepeatInterval,
             sourceWindow, keyboard, leader,
             () => GameDataAccess.IsEnabled(MemoryFeature.SpellBarData) && AppInputSession.Current?.UsesWorkspace(this) == true,
             (sender, valid) =>
             {
                 if (!unchanged()) { StopAssistRepeat("settings_changed"); return null; }
-                return app.GroupShortcut(command, (nint)sender.Window, () => valid() && unchanged(), button);
+                return app.GroupShortcut(command, (nint)sender.Window, () => valid() && unchanged(), button).Work;
             });
         assistRepeat = run;
-        Write("assist_repeat_started", new { actionKey = run.Key, keyboard, leaderProcessId = leader.ProcessId });
+        Write("assist_repeat_started", new { actionKey = run.Key, keyboard, leaderProcessId = leader.ProcessId,
+            fixedLeader = button.RepeatAssistLeader != null, startedBy = senderCheck.Owner,
+            selection = button.RepeatAssistLeader != null ? "fixed" : lastPlayed != null ? "player" :
+                repeatRun?.StartingCharacter != null ? "repeat start" : "foreground" });
         Invalidate();
         CheckAssistRepeat();
         return ReferenceEquals(run, assistRepeat) ? Result(true, AssistRepeatStatus) : Result(false, "Assist stopped · check the sending character.");
@@ -94,7 +102,11 @@ internal sealed partial class FloatingWorkspace
         try
         {
             if (!CheckIdentities() || !HasSource()) { StopAssistRepeat("identity_changed"); return; }
-            if (HasFocus()) run.Cycle = run.Request(run.Leader, Valid);
+            if (HasFocus())
+            {
+                run.Cycle = run.Request(run.Leader, Valid);
+                if (run.Cycle != null) run.CyclesStarted++;
+            }
         }
         catch (InputSettingsPendingException) { run.Due = TapClock() + 100; }
         catch (Exception error) when (GroupCommandRunner.ReadFailure(error)) { StopAssistRepeat("settings_unavailable"); }

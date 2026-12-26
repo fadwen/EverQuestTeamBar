@@ -55,7 +55,7 @@ public partial class SpellOverlayManagerWindow
         var ability = client.Abilities?.Find(watch, catalog);
         var state = ActionDisplayState.Spell(watch, ability, context with { Eligibility = issue });
         if (state.Eligibility == ActionEligibility.BindingUnavailable && client.Abilities?.Problem is { } problem &&
-            !client.Abilities.Sources.Any(a => a.IsAA == (watch.Target == SpellTargetKind.AlternateAbility)))
+            !client.Abilities.Sources.Any(a => SourceFor(a.Kind) == SourceFor(watch.Target)))
             return state with { Detail = problem };
         return state;
     }
@@ -98,7 +98,7 @@ public partial class SpellOverlayManagerWindow
         {
             // Diagnosis is optional. A roster or saved action can change between
             // observations. Never close an overlay or interrupt a save for this.
-            var panel = attached == null ? SpellDiagnosis : ButtonDiagnosis;
+            var panel = attached == null ? AbilityPanel.SpellDiagnosis : ButtonDiagnosis;
             panel.Show("Status unavailable. Refresh characters and reselect this action.", true);
             panel.ToolTip = error.Message;
         }
@@ -106,7 +106,7 @@ public partial class SpellOverlayManagerWindow
 
     private void PresentActionDiagnosis()
     {
-        SpellDiagnosis.ToolTip = ButtonDiagnosis.ToolTip = null;
+        AbilityPanel.SpellDiagnosis.ToolTip = ButtonDiagnosis.ToolTip = null;
         if (attached is { } edit)
         {
             var problem = SelectedContainer is { Enabled:false } ? ActionEligibility.Hidden :
@@ -137,11 +137,11 @@ public partial class SpellOverlayManagerWindow
         }
         if (selected == null || selectedRule is not SpellWatchChoice item || !CurrentChoice(item))
         {
-            SpellDiagnosis.Show(null);
+            AbilityPanel.SpellDiagnosis.Show(null);
             return;
         }
         var status = InspectSpell(selected, SelectedContainer, item.Rule, ConnectionForColumn(selected), spellCatalog);
-        SpellDiagnosis.Show(!status.Blocked && !item.Rule.ShowCooldown ? null : status.Message,
+        AbilityPanel.SpellDiagnosis.Show(!status.Blocked && !item.Rule.ShowCooldown ? null : status.Message,
             status.Blocked && status.Eligibility != ActionEligibility.DisplayOnly);
     }
 }

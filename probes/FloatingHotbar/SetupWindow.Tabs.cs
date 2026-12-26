@@ -4,6 +4,8 @@ namespace TeamBar;
 public partial class SetupWindow
 {
     private SpellOverlayManagerWindow? spellEditor;
+    internal IEnumerable<string> DockCharacterNames => team.Characters.Select(c => c.Name)
+        .Concat(clients.Select(c => c.Client.Character.Name));
     private ItemCollectorWindow? dataEditor;
     private bool closingApplication;
     internal void ShowHotKeys() { HotKeysTab.IsChecked = true; SetSettingsTab(); }
@@ -98,6 +100,9 @@ public partial class SpellOverlayManagerWindow
         if (settingsContent is null)
         {
             settingsContent = (W.FrameworkElement)Content;
+            // Keep ElementName bindings (including both settings panels) in the
+            // dock editor's XAML scope when moving its content into SetupWindow.
+            W.NameScope.SetNameScope(settingsContent, W.NameScope.GetNameScope(this));
             Content = null;
             settingsContent.Resources = Resources;
             System.Windows.Controls.TextBlock.SetFontSize(settingsContent, 13);

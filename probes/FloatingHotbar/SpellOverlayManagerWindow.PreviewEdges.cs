@@ -14,32 +14,6 @@ public partial class SpellOverlayManagerWindow
     private void WireColumnEdges(C.Border frame, C.Button nameplate, SpellOverlayDefinition bar, SpellBarContainer dock)
     {
         var body = (C.StackPanel)frame.Child;
-        int row = body.Children.IndexOf(nameplate);
-        var header = new C.DockPanel { Margin = nameplate.Margin };
-        body.Children.RemoveAt(row);
-        nameplate.Margin = new(0);
-        // DockPanel lays out the right-hand × first. Tab through this header
-        // in reading order without moving it ahead of previous columns.
-        I.KeyboardNavigation.SetTabNavigation(header, I.KeyboardNavigationMode.Local);
-        nameplate.TabIndex = 0;
-        var remove = new C.Button
-        {
-            Content = "×", TabIndex = 1, Padding = new(0), FontSize = 18, Width = 28, Margin = new(5, 0, 0, 0),
-            ToolTip = "Remove from this dock · Keep the saved column and its actions",
-            Background = PreviewBrush(previewTheme.Button), Foreground = PreviewBrush(previewTheme.Text)
-        };
-        W.Automation.AutomationProperties.SetName(remove, "Remove from this dock · " + bar.EditorName);
-        RegisterPreviewControl(remove, "remove:" + bar.Id);
-        void Remove() => Act(() => RemoveFromPreview(ColumnControl(bar.Id), () => RemoveContainerBar(bar.Id)));
-        remove.Click += (_, e) =>
-        {
-            e.Handled = true;
-            if (frame.IsDescendantOf(ActionRows)) Remove();
-        };
-        C.DockPanel.SetDock(remove, C.Dock.Right);
-        header.Children.Add(remove);
-        header.Children.Add(nameplate);
-        body.Children.Insert(row, header);
         if (dock.BarIds.Length > 1) WireColumnReorder(frame, nameplate, bar, dock);
 
         // Keep the grips in the frame padding, clear of action tiles and the nameplate.
@@ -57,7 +31,11 @@ public partial class SpellOverlayManagerWindow
         W.Automation.AutomationProperties.SetHelpText(nameplate, hint);
         nameplate.PreviewKeyDown += (_, e) =>
         {
-            if (IsPreviewDelete(nameplate, e)) { Remove(); return; }
+            if (IsPreviewDelete(nameplate, e))
+            {
+                Act(() => RemoveFromPreview(ColumnControl(bar.Id), () => RemoveContainerBar(bar.Id)));
+                return;
+            }
             var key = e.Key == I.Key.System ? e.SystemKey : e.Key;
             if (key is not (I.Key.Left or I.Key.Right)) return;
             var modifiers = I.Keyboard.Modifiers;

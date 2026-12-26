@@ -23,6 +23,7 @@ internal static class ActionSequenceRuntimeTests
         plan = new([first, first, other, other]); plan.TakeReady(0); plan.Acknowledge(10); plan.Stop(1);
         Check(plan.TakeReady(5010).Single().ProcessId == 2, "Stopping one recipient preserves another recipient's sequence.");
         plan.Clear(); Check(plan.Count == 0 && plan.TakeReady(long.MaxValue).Length == 0, "Cancellation discards every future action permanently.");
+        CheckRepeatRecovery(Check, first, other);
 
         TeamBar.InputConnectionProblemsTests.Run(Check);
         var now = DateTimeOffset.UtcNow;
@@ -83,7 +84,48 @@ internal static class ActionSequenceRuntimeTests
         TeamBar.KeySharingTests.Run(Check);
         TeamBar.PassThroughSettingsTests.Run(Check);
         ActionTargetReaderTests.Run(Check);
+        GroupHotbuttonPageTests.Run(Check);
         Task.Run(() => GroupCommandTests.Run(Check)).GetAwaiter().GetResult();
         CollectorFormat.WriteNew(output, new { passed = true, checks, gameInput = false, processMemoryRead = false });
+    }
+
+    private static void CheckRepeatRecovery(Action<bool, string> check, RoutedTap first, RoutedTap other)
+    {
+        var interval = new RepeatInterval(1000, 1000);
+        first = first with { RepeatInterval = interval };
+        other = other with { RepeatInterval = interval };
+        var plan = new ScheduledTapSequence([first, first with { Key = "Alt+3" },
+            other, other with { Key = "Alt+4", PauseAfterMilliseconds = 250 }]);
+        plan.TakeReady(100);
+        plan.Suspend(1, 120);
+        check(plan.InFlight && plan.HasSuspendedRecipients && plan.ActiveRecipients.Single() == other &&
+            plan.RejoinAvailable(150, _ => true).Length == 0, "A returning character waits for the outstanding release.");
+        plan.Acknowledge(200);
+        check(plan.RejoinAvailable(4200, _ => true).Length == 0 && plan.TakeReady(4200).Single().Key == "Alt+4",
+            "A character returning mid-sequence cannot join a peer’s second action.");
+        plan.Acknowledge(4220);
+        check(plan.NextReadyAt == 5470 && plan.RejoinAvailable(5469, _ => true).Length == 0 && !plan.Due(5469).Any(),
+            "Rejoining respects the peer’s final pause and the shared repeat delay.");
+        check(plan.RejoinAvailable(5470, _ => true) is [1] && !plan.HasSuspendedRecipients &&
+            plan.RejoinAvailable(5470, _ => true).Length == 0 && plan.TakeReady(5470).SequenceEqual([first, other]),
+            "The next cycle includes the returning character exactly once, starting at the first key.");
+
+        first = first with { PauseAfterMilliseconds = 0 };
+        other = other with { PauseAfterMilliseconds = 0 };
+        plan = new([first, other]);
+        plan.TakeReady(0); plan.Acknowledge(10);
+        plan.Suspend(1, 100);
+        check(plan.RejoinAvailable(1010, _ => false).Length == 0 && plan.TakeReady(1010).Single() == other,
+            "A still-unverified character misses the cycle without delaying a peer.");
+        check(plan.DeferUnsent(1020) && plan.RejoinAvailable(2020, _ => true).Length == 0 &&
+            plan.TakeReady(2020).Single() == other, "A deferred first key is a retry within the same cycle.");
+        plan.Acknowledge(2040);
+        check(plan.RejoinAvailable(3040, _ => true) is [1] && plan.TakeReady(3040).Length == 2,
+            "A character returning during a retry joins after the retry completes and the next delay expires.");
+        plan.Acknowledge(3050);
+        plan.Suspend(1, 3100);
+        plan.StopAll();
+        check(!plan.HasSuspendedRecipients && !plan.Due(9999).Any() && plan.RejoinAvailable(9999, _ => true).Length == 0,
+            "Stopping a repeat while a recipient is unavailable prevents later automatic rejoining.");
     }
 }

@@ -68,19 +68,18 @@ public partial class SpellOverlayManagerWindow
 {
     private void TestBarSettings(Action<bool, string> check)
     {
-        var original = selected!; bool oldDirty = dirty; var expanded = expandedBarSettings.ToArray();
+        var original = selected!; bool oldDirty = dirty; var previousView = columnView;
         try
         {
-            expandedBarSettings.Clear(); ApplyBarSettingsExpansion(); UpdateLayout();
-            double fullHeight = SpellWorkspace.ActualHeight;
+            columnView = ColumnView.Actions; ApplyBarSettingsExpansion(); UpdateLayout();
             var workspace = (C.Grid)Editor.Parent;
             var visibilityButton = SaveButton.IsVisible ? SaveButton : HideOverlaysControl;
             check(workspace.TranslatePoint(new(), OverlayReviewRoot).Y == OverlayReviewRoot.Padding.Top
                 && SaveButton.IsVisible != HideOverlaysControl.IsVisible
-                && Math.Abs(visibilityButton.TranslatePoint(new(), workspace).Y - BarSettingsToggle.TranslatePoint(new(), workspace).Y) <= 1
+                && !BarSettingsToggle.IsVisible && SpellWorkspace.IsVisible
                 && Math.Abs(visibilityButton.TranslatePoint(new(visibilityButton.ActualWidth, 0), workspace).X - workspace.ActualWidth) <= 1
                 && Editor.TranslatePoint(new(0, Editor.ActualHeight), workspace).Y == workspace.ActualHeight,
-                "The visibility control is at the top right alongside Bar settings and the editor reaches the bottom.");
+                "The visibility control stays at the top right and the action editor uses the full panel.");
             check(BarSettingsPanel.Visibility == W.Visibility.Collapsed, "bar-wide settings start collapsed");
             static IEnumerable<W.DependencyObject> Descendants(W.DependencyObject root)
             {
@@ -95,11 +94,13 @@ public partial class SpellOverlayManagerWindow
             var remove = Descendants(row).OfType<C.Button>().Single();
             check(remove.IsVisible && remove.Content.ToString() == "×", "the bar library uses an inline delete X beside its name");
             CloseColumnTools();
+            SelectPreviewColumn(original.Id, ColumnView.Preview); UpdateLayout();
             var toggle = BarSettingsToggle;
-            check(toggle.IsVisible && toggle.Content.ToString() == "›  Column settings", "bar settings have their own labeled toggle in the editor");
+            check(toggle.IsVisible && Editor.ActualWidth == 36 && W.Automation.AutomationProperties.GetName(toggle) == "Expand Column Settings",
+                "Column settings start in a narrow labeled strip beside the preview.");
             toggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent)); UpdateLayout();
-            check(BarSettingsPanel.IsVisible && toggle.Content.ToString() == "⌄  Column settings" && !SpellWorkspace.IsVisible,
-                "expanding reveals general settings and collapsing can return that height to the spell editor");
+            check(BarSettingsPanel.IsVisible && W.Automation.AutomationProperties.GetName(toggle) == "Collapse Column Settings" && !SpellWorkspace.IsVisible,
+                "The arrow opens column settings beside the preview.");
             var appearance = BarAppearanceOptions.Children.OfType<C.CheckBox>().ToArray();
             check(appearance.Length == 2 && appearance.All(input => input.IsVisible
                 && input.Template.FindName("Box", input) is C.Border && input.Template.FindName("Tick", input) is C.TextBlock)
@@ -107,29 +108,29 @@ public partial class SpellOverlayManagerWindow
                     W.Automation.AutomationProperties.GetName(input) == "Width"),
                 "Bar appearance uses two themed checkboxes and no width field.");
             var template=columnTargetNameplateInput.Template;
-            check(new[] { OverlayEnabled, ShowActionCooldown, AutoSpellKey, ShowMissing, ExpandTriggered }
+            check(new[] { OverlayEnabled, AbilityPanel.ShowActionCooldown, AbilityPanel.AllowSpellRepeat,
+                AbilityPanel.ActiveOnly, AbilityPanel.ShowCompactName }
                 .All(box => ReferenceEquals(box.Template,template)),
                 "Column visibility, tracking and shortcut checkboxes use the appearance template.");
             toggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent)); UpdateLayout();
-            check(SpellWorkspace.ActualHeight == fullHeight && selected == original && dirty == oldDirty,
-                "collapsing reclaims all panel space without changing or saving the overlay");
+            check(!SpellWorkspace.IsVisible && !BarSettingsPanel.IsVisible && Editor.ActualWidth == 36 &&
+                CurrentRuleIndex < 0 && selected == original && dirty == oldDirty,
+                "Collapsing returns the space to the preview without selecting an action or changing the overlay.");
             check(!Descendants(BarSettingsPanel).OfType<C.ComboBox>().Any(c =>
                 W.Automation.AutomationProperties.GetName(c) == "Column placement"),
                 "Placement is managed by the dock without a hidden per-column selector.");
-            expandedBarSettings.Add(selected!.Id); ApplyBarSettingsExpansion();
-            Replace(selected with { Name = selected.Name + " edited" }); UpdateLayout();
+            toggle.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent));
+            Replace(original with { Name = original.Name + " edited" }); UpdateLayout();
             check(BarSettingsPanel.IsVisible, "editing a bar does not close its expanded settings");
         }
         finally
         {
-            expandedBarSettings.Clear(); expandedBarSettings.UnionWith(expanded);
+            columnView = previousView;
             Replace(original); LoadEditor(); dirty = oldDirty;
         }
     }
-    internal void ExpandBarSettingsForReview(bool expanded)
+    internal void OpenColumnSettingsForReview()
     {
-        if (selected is null) return;
-        if (expanded) expandedBarSettings.Add(selected.Id); else expandedBarSettings.Remove(selected.Id);
-        ApplyBarSettingsExpansion();
+        if (selected is not null) SelectPreviewColumn(selected.Id);
     }
 }

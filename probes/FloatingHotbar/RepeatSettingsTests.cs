@@ -61,11 +61,12 @@ internal static class RepeatSettingsTests
             && restored.Buttons[0].Extra!["futureSetting"].GetString() == "preserved",
             "Team serialization preserves repeat ranges alongside guards and unknown fields.");
         var legacyAndNew = JsonSerializer.SerializeToNode(repeating)!.AsObject();
+        legacyAndNew.Remove(nameof(TeamButton.AllowRepeat));
         legacyAndNew["RePeAt"] = JsonNode.Parse("{\"intervalMs\":1,\"variationMs\":0}");
         var imported = legacyAndNew.Deserialize<TeamButton>(Program.Json)!;
         var importedJson = JsonSerializer.SerializeToNode(imported, Program.Json)!.AsObject();
-        Check(imported.RepeatInterval == interval && !importedJson.Any(p => p.Key.Equals("repeat", StringComparison.OrdinalIgnoreCase)),
-            "Retired Repeat fields are stripped without deleting the new explicit RepeatInterval.");
+        Check(imported.AllowRepeat && imported.RepeatInterval == interval && !importedJson.Any(p => p.Key.Equals("repeat", StringComparison.OrdinalIgnoreCase)),
+            "Legacy buttons keep long press and their saved range without reactivating retired loop fields.");
         foreach (string legacy in new[] { "null", "false", "{}", "{\"intervalMs\":1}" })
         {
             var node = JsonSerializer.SerializeToNode(button)!.AsObject(); node["repeat"] = JsonNode.Parse(legacy);
@@ -99,9 +100,12 @@ internal static class RepeatSettingsTests
         finally { CultureInfo.CurrentCulture = priorCulture; }
 
         string profile = Path.Combine(folder, "team.json");
-        var bytes = TeamEditing.SaveChecked(profile, team, clients, null);
-        Check(TeamEditing.Load(profile).Buttons[0].RepeatInterval == interval,
-            "Team file save and reload preserve an explicitly configured long-click range.");
+        var singleClick = team with { Buttons = [repeating with { AllowRepeat = false }] };
+        var bytes = TeamEditing.SaveChecked(profile, singleClick, clients, null);
+        var loaded = TeamEditing.Load(profile);
+        Check(!loaded.Buttons[0].AllowRepeat && loaded.Buttons[0].RepeatInterval == interval &&
+            Routing.DisplayButton(loaded, button.Id, clients).SingleClick && Routing.Resolve(loaded, button.Id, clients).SequenceEqual(routed),
+            "Turning off long press survives a profile reload without losing keyboard repeat timing or routing.");
         Reject(() => TeamEditing.SaveChecked(profile, team with { Buttons = [repeating with { RepeatInterval = new(10, 20) }] }, clients, bytes),
             "A subsecond repeat cannot overwrite a working team file.");
         Check(File.ReadAllBytes(profile).SequenceEqual(bytes), "A rejected repeat edit leaves the previous file intact.");
@@ -112,6 +116,11 @@ internal static class RepeatSettingsTests
             Extra = repeating.Extra
         };
         string savedPath = StandaloneButtons.PathFor(profile, saved.Id);
+        var legacyButton = JsonSerializer.SerializeToNode(saved)!.AsObject();
+        legacyButton.Remove(nameof(StandaloneButton.AllowRepeat));
+        var legacySaved = legacyButton.Deserialize<StandaloneButton>(Program.Json)!;
+        Check(legacySaved.CanRepeatOnHold && !StandaloneButtons.Display(legacySaved, detected).SingleClick,
+            "Existing saved buttons with no long-press option keep their gesture.");
         StandaloneButtons.Save(savedPath, saved, null);
         var savedRead = StandaloneButtons.Load(profile).Single();
         Check(savedRead.Value.RepeatInterval == interval && StandaloneButtons.Resolve(savedRead.Value, detected).SequenceEqual(routed),
@@ -120,31 +129,38 @@ internal static class RepeatSettingsTests
         Check(draft.Build().RepeatInterval == interval && draft.Build().StopOnTargetChange,
             "Main-editor drafts retain repeat and target cancellation settings.");
         draft.RepeatInterval = new(3000, 4500);
-        Check(draft.Build().RepeatInterval == new RepeatInterval(3000, 4500),
-            "The main editor can change the long-click range without an enable checkbox.");
+        draft.AllowRepeat = false;
+        Check(!draft.Build().AllowRepeat && draft.Build().RepeatInterval == new RepeatInterval(3000, 4500),
+            "Disabling long press retains a valid custom delay.");
+        draft.AllowRepeat = true;
+        draft.RepeatMinimumSeconds = "";
+        draft.AllowRepeat = false;
+        Check(draft.Build().RepeatInterval == interval, "An unfinished delay reverts to the saved interval when repeat is disabled.");
         Check(new ButtonDraft(button).Build().RepeatInterval is null,
             "Editing an existing button without changing its default range preserves omitted configuration.");
 
         ButtonGroups.Migrate(profile);
         var migrated = StandaloneButtons.Load(profile).Single(b => b.Value.Id != saved.Id).Value;
-        Check(migrated.RepeatInterval == interval && migrated.StopOnTargetChange && migrated.Extra!["futureSetting"].GetString() == "preserved",
-            "Migrating a team bar into saved buttons preserves the explicit repeat range and target guards.");
+        Check(!migrated.CanRepeatOnHold && migrated.CanRepeat && migrated.RepeatInterval == interval && migrated.StopOnTargetChange &&
+            migrated.Extra!["futureSetting"].GetString() == "preserved",
+            "Migrating a team bar preserves the gesture setting, repeat range and target guards.");
 
         string overlayPath = Path.Combine(folder, "overlays.json");
         var definition = new SpellOverlayDefinition("fixture", "Fixture", "Ash", [], PersonaClass: "Shaman",
             DockGroups: [new("actions", "Actions", SpellDockSide.Left, [saved.Id])]);
         var library = new SpellOverlayLibrary(3, [definition]);
         var overlayBytes = SpellOverlayStore.Save(overlayPath, library, null);
-        var edited = saved with { RepeatInterval = new(3000, 4500), Extra = null };
+        var edited = saved with { AllowRepeat = false, RepeatInterval = new(3000, 4500), Extra = null };
         SpellOverlayButtonEditing.Save(profile, overlayPath, library, overlayBytes, definition.Id,
             new(OverlayButtonAction.EditSynced, SpellDockSide.Left, "actions", savedRead, edited));
         var synced = StandaloneButtons.Load(profile).Single(b => b.Value.Id == saved.Id);
-        Check(synced.Value.RepeatInterval == new RepeatInterval(3000, 4500) && synced.Value.Extra!["futureSetting"].GetString() == "preserved",
-            "Editing a shared docked button replaces its repeat range and preserves unrelated fields.");
+        Check(!synced.Value.CanRepeatOnHold && synced.Value.CanRepeat && StandaloneButtons.Display(synced.Value, detected).SingleClick &&
+            synced.Value.RepeatInterval == new RepeatInterval(3000, 4500) && synced.Value.Extra!["futureSetting"].GetString() == "preserved",
+            "Editing a shared docked button updates long press and its delay and preserves unrelated fields.");
         SpellOverlayButtonEditing.Save(profile, overlayPath, library, overlayBytes, definition.Id,
-            new(OverlayButtonAction.EditSynced, SpellDockSide.Left, "actions", synced, synced.Value with { RepeatInterval = null }));
-        Check(StandaloneButtons.Load(profile).Single(b => b.Value.Id == saved.Id).Value.RepeatInterval is null,
-            "Clearing a custom shared range restores default long-click timing without storing running state.");
+            new(OverlayButtonAction.EditSynced, SpellDockSide.Left, "actions", synced, synced.Value with { AllowRepeat = true, RepeatInterval = null }));
+        Check(StandaloneButtons.Load(profile).Single(b => b.Value.Id == saved.Id).Value is { CanRepeatOnHold: true, RepeatInterval: null },
+            "Re-enabling a shared long press with no custom delay restores default timing.");
         Check(File.ReadAllBytes(overlayPath).SequenceEqual(overlayBytes), "Repeat edits do not change dock placement or layout.");
         CollectorFormat.WriteNew(report, new { passed = true, checks, gameInputSent = false, processMemoryRead = false, processMemoryWritten = false });
     }

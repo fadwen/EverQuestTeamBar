@@ -4,11 +4,14 @@ internal enum OverlayButtonAction { Link, Create, EditSynced, Remove, Copy, Deta
 
 internal sealed record OverlayButtonChange(OverlayButtonAction Action, SpellDockSide Side, string? GroupId = null,
     SavedButton? Source = null, StandaloneButton? Draft = null, int Column = 0,
-    string? PlacementId = null, bool NewColumn = false, int? Row = null, OverlayButtonView? View = null, bool SharedDock = false);
+    string? PlacementId = null, bool NewColumn = false, int? Row = null, OverlayButtonView? View = null, bool SharedDock = false)
+{
+    internal bool UpdatesSource => Action == OverlayButtonAction.EditSynced || (Action == OverlayButtonAction.Link && Draft != null);
+}
 
 internal static class SpellOverlayButtonEditing
 {
-    internal static (SpellOverlayLibrary Library, byte[]? Bytes, string ButtonId) Save(string profile, string overlayPath,
+    internal static (SpellOverlayLibrary Library, byte[]? Bytes, string ButtonId, SavedButton? Updated) Save(string profile, string overlayPath,
         SpellOverlayLibrary library, byte[]? expectedOverlayBytes, string overlayId, OverlayButtonChange change)
     {
         // Shared controls belong to the dock even when its last column was removed.
@@ -57,7 +60,7 @@ internal static class SpellOverlayButtonEditing
         StandaloneButton? edited = change.Action switch
         {
             OverlayButtonAction.Create => change.Draft! with { Id = buttonId, Floating = false },
-            OverlayButtonAction.EditSynced => Edit(change.Source!.Value, change.Draft!),
+            _ when change.UpdatesSource => Edit(change.Source!.Value, change.Draft!),
             OverlayButtonAction.Copy or OverlayButtonAction.Detach => Independent(change, buttonId),
             _ => null
         };
@@ -65,14 +68,17 @@ internal static class SpellOverlayButtonEditing
         var next = UpdateLayout(library, overlay, dock, group, change, buttonId);
         SpellOverlayStore.Validate(next);
 
-        return SpellOverlayStore.WithEditLock<(SpellOverlayLibrary, byte[]?, string)>(overlayPath, expectedOverlayBytes, () =>
+        return SpellOverlayStore.WithEditLock<(SpellOverlayLibrary, byte[]?, string, SavedButton?)>(overlayPath, expectedOverlayBytes, () =>
         {
             string destination = StandaloneButtons.PathFor(profile, buttonId);
-            if (change.Action == OverlayButtonAction.EditSynced)
+            if (change.UpdatesSource)
             {
                 byte[] revision = StandaloneButtons.Save(destination, edited!, change.Source!.Bytes);
-                if (ReferenceEquals(next, library)) return (library, expectedOverlayBytes, buttonId);
-                try { return (next, SpellOverlayStore.WriteLocked(overlayPath, next), buttonId); }
+                // Keep the exact revision we wrote. Reading it back after unlocking
+                // could adopt another editor's change as the next autosave baseline.
+                var updated = new SavedButton(destination, edited!, revision);
+                if (ReferenceEquals(next, library)) return (library, expectedOverlayBytes, buttonId, updated);
+                try { return (next, SpellOverlayStore.WriteLocked(overlayPath, next), buttonId, updated); }
                 catch
                 {
                     // The placement belongs to the column, not the shared button.
@@ -86,9 +92,9 @@ internal static class SpellOverlayButtonEditing
             using var sourceGuard = change.Action is OverlayButtonAction.Link or OverlayButtonAction.Copy or OverlayButtonAction.Detach
                 ? LockSource(profile, change.Source!) : null;
             if (!createsButton)
-                return (next, SpellOverlayStore.WriteLocked(overlayPath, next), buttonId);
+                return (next, SpellOverlayStore.WriteLocked(overlayPath, next), buttonId, null);
             byte[] created = StandaloneButtons.Save(destination, edited!, null);
-            try { return (next, SpellOverlayStore.WriteLocked(overlayPath, next), buttonId); }
+            try { return (next, SpellOverlayStore.WriteLocked(overlayPath, next), buttonId, null); }
             catch
             {
                 // Roll back the new definition if the layout could not be saved.
@@ -101,9 +107,9 @@ internal static class SpellOverlayButtonEditing
     private static StandaloneButton Independent(OverlayButtonChange change, string id)
     {
         var source = change.Source!.Value;
-        // A draft can already contain edits when the user chooses to detach.
+        // Placement and detach can both carry edits meant only for the copy.
         // Keyboard triggers and saved window positions stay with the old ID.
-        var copy = change.Action == OverlayButtonAction.Detach && change.Draft is { } draft ? Edit(source, draft) : source;
+        var copy = change.Draft is { } draft ? Edit(source, draft) : source;
         return copy with { Id = id, Floating = false };
     }
 
@@ -123,9 +129,11 @@ internal static class SpellOverlayButtonEditing
     // data owned by the original document when changing only its visible fields.
     private static StandaloneButton Edit(StandaloneButton saved, StandaloneButton draft) => saved with
     {
-        Label = draft.Label, Icon = draft.Icon, Rules = draft.Rules, TrackedEffect = draft.TrackedEffect,
+        Label = draft.Label, Icon = draft.Icon, Rules = draft.Rules, TrackedEffect = draft.TrackedEffect, Cooldown = draft.Cooldown,
         TargetRequirement = draft.TargetRequirement, StopOnTargetChange = draft.StopOnTargetChange,
-        RepeatInterval = draft.RepeatInterval, RepeatAssistCharacters = draft.RepeatAssistCharacters,
+        RestoreHotbarPages = draft.RestoreHotbarPages,
+        AllowRepeat = draft.AllowRepeat, RepeatInterval = draft.RepeatInterval, RepeatAssistCharacters = draft.RepeatAssistCharacters,
+        RepeatAssistLeader = draft.RepeatAssistLeader,
         Characters = draft.Characters, Personas = draft.Personas
     };
 

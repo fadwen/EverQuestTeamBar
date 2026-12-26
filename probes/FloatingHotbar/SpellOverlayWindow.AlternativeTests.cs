@@ -8,6 +8,9 @@ internal sealed partial class SpellOverlayWindow
         var (sample, capture) = SpellOverlayTests.Fixture();
         var rule = new SpellWatch(100, "Our protection", Caster: SpellCasterKind.Anyone, IconId: 56,
             ExpandTriggered: false, ClickKey: "Alt+H", Alternatives: [new(200, "Cleric protection", 104), new(300, "Druid protection", 131)]);
+        var records = new[] { 100, 200, 300 }.ToDictionary(id => id,
+            id => new LocalSpellRecord(id, $"Protection {id}", 7, 5, 56, id, 1, true, []));
+        var catalog = new SpellOverlayCatalog(new(records.ToDictionary(p => p.Key, p => p.Value.Name), "fixture", null, records));
         var definition = sample with { Spells = [rule] };
         var display = new SpellOverlayWindow(FloatingThemes.Presets[1]);
         var sent = new List<SpellClickRequest>();
@@ -17,7 +20,7 @@ internal sealed partial class SpellOverlayWindow
         {
             capture = capture with { Buffs = capture.Buffs! with { Effects = effects } };
             definition = definition with { Spells = [configured ?? rule] };
-            display.Render(definition, SpellOverlayRules.Evaluate(definition, capture));
+            display.Render(definition, SpellOverlayRules.Evaluate(definition, capture, catalog: catalog));
             display.Place(definition, frame);
             await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
         }

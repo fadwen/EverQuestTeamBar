@@ -12,7 +12,7 @@ internal sealed class AbilityReader
     internal AbilityReader(Func<ulong,int,byte[]> read, ulong image, Identity.Snapshot owner, long now)
     { this.read = read; this.image = image; this.owner = owner; this.now = now; }
 
-    internal static AbilitySnapshot Capture(DetectedClient client, SpellNames names, bool includeAAs)
+    internal static AbilitySnapshot Capture(DetectedClient client, SpellNames names, bool includeAAs, bool includeItems = false)
     {
         const string unavailable = "Ability data unavailable for this EQ build or character.";
         if (client.UserAssigned || client.ClientChannel != "Live" || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData))
@@ -27,25 +27,64 @@ internal sealed class AbilityReader
             if (id.Character.Name != client.Character.Name || id.Character.ClassId != client.Character.ClassId) return new([], unavailable);
             var reader = new AbilityReader(memory.Read, memory.Base, id, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             var sources = new List<AbilityAction>();
+            bool hasLanguidBite = false;
             string? problem = null;
             var gems = memory.Read(id.Profile + 0x14b0, 56);
             try { sources.AddRange(reader.Gems(gems, names)); }
             catch (Exception e) when (GroupCommandRunner.ReadFailure(e)) { problem = "Spell gems unavailable."; }
             if (includeAAs)
             {
-                try { sources.AddRange(reader.AlternateAbilities(client, memory.Path)); }
+                try
+                {
+                    var aa = reader.AlternateAbilities(client, memory.Path);
+                    sources.AddRange(aa.Actions);
+                    hasLanguidBite = aa.HasLanguidBite;
+                }
                 catch (Exception e) when (GroupCommandRunner.ReadFailure(e)) { problem = "AA list unavailable."; }
             }
+            if (includeItems)
+            {
+                try
+                {
+                    var items = ClickyInventory.Read(session, id);
+                    var timers = memory.Read(id.Profile + 0x50ec, 100 * sizeof(uint));
+                    sources.AddRange(ItemActions(items, timers, reader.now));
+                }
+                catch (Exception e) when (GroupCommandRunner.ReadFailure(e)) { problem = "Item list unavailable."; }
+            }
             var bindings = GroupHotbutton.Read(client);
-            if (includeAAs && bindings.Problem is null)
+            if ((includeAAs || includeItems) && bindings.Problem is null)
                 bindings = bindings with { Pages = HotbarPages.Read(session) };
             var keys = new AbilityKeys(bindings);
             if (!gems.SequenceEqual(memory.Read(id.Profile + 0x14b0, 56)) ||
                 Identity.Decode(memory.Read, memory.Base, session.Layout) != id) return new([], "Character or gems changed.");
             session.Verify();
-            return new(sources.Select(keys.Bind).ToArray(), problem);
+            return new(sources.Select(keys.Bind).ToArray(), problem) { HasLanguidBite = hasLanguidBite };
         }
         catch (Exception e) when (GroupCommandRunner.ReadFailure(e)) { return new([], unavailable); }
+    }
+
+    // Item reuse stores an absolute expiry, unlike AA timers which store the
+    // time of activation. A shared timer can also be started by another item.
+    internal static IEnumerable<AbilityAction> ItemActions(ClickyItem[] items, byte[] timers, long now)
+    {
+        var duplicateNames = items.GroupBy(i => i.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var copies in items.GroupBy(i => i.Id))
+        {
+            var item = copies.First();
+            if (item.Id is < 1 or > 1_000_000 || string.IsNullOrWhiteSpace(item.Name)) continue;
+            int? seconds = null;
+            if (item.RecastTime is >= 0 and <= 604800 && item.RecastType is >= -1 and < 100 &&
+                timers.Length == 100 * sizeof(uint))
+            {
+                uint shared = item.RecastType <= 0 ? 0 : BitConverter.ToUInt32(timers, item.RecastType * 4);
+                var remaining = copies.Select(i => Math.Max(0L, Math.Max(shared, i.LastCastTime) - now)).Distinct().Take(2).ToArray();
+                if (remaining is [var left] && left <= 604800) seconds = (int)left;
+            }
+            yield return new(item.Id, item.Name, -1, null, "", seconds)
+                { Icon = item.Icon, AmbiguousItemName = duplicateNames.Contains(item.Name) };
+        }
     }
 
     private ulong Pointer(ulong address, bool optional = false)
@@ -91,7 +130,9 @@ internal sealed class AbilityReader
     }
 
     internal sealed record Rank(int Activation, int Name, int Duration, int Group);
-    private sealed record Catalog(long Start, ulong Profile, ulong Manager, byte[] List, Rank[] Entries);
+    internal sealed record OwnedRanks(Rank[] Activated, bool HasLanguidBite);
+    private sealed record Catalog(long Start, ulong Profile, ulong Manager, byte[] List,
+        IReadOnlyDictionary<int,string> Names, OwnedRanks Ranks);
     private static readonly Dictionary<int, Catalog> catalogs = [];
     private static readonly Dictionary<string, (DateTime Stamp, Dictionary<int,string> Names)> aaNames = new(StringComparer.OrdinalIgnoreCase);
 
@@ -116,7 +157,7 @@ internal sealed class AbilityReader
         }
     }
 
-    private AbilityAction[] AlternateAbilities(DetectedClient client, string path)
+    private (AbilityAction[] Actions, bool HasLanguidBite) AlternateAbilities(DetectedClient client, string path)
     {
         var names = Names(path);
         ulong manager = Pointer(image + 0xe1c320);
@@ -124,9 +165,9 @@ internal sealed class AbilityReader
         Catalog? catalog;
         lock (catalogs) catalog = catalogs.GetValueOrDefault(client.ProcessId);
         if (catalog is null || catalog.Start != client.StartedUtcTicks || catalog.Profile != owner.Profile ||
-            catalog.Manager != manager || !list.SequenceEqual(catalog.List))
+            catalog.Manager != manager || !ReferenceEquals(names, catalog.Names) || !list.SequenceEqual(catalog.List))
         {
-            catalog = new(client.StartedUtcTicks, owner.Profile, manager, list, ReadRanks(manager, list));
+            catalog = new(client.StartedUtcTicks, owner.Profile, manager, list, names, ReadRanks(manager, list, names));
             lock (catalogs)
             {
                 if (catalogs.Count >= 16) catalogs.Clear();
@@ -139,9 +180,10 @@ internal sealed class AbilityReader
         catch (Exception e) when (GroupCommandRunner.ReadFailure(e)) { reductions = null; }
         if (Pointer(image + 0xe1c320) != manager || !list.SequenceEqual(read(owner.Profile + 0x1b64, list.Length)))
             throw new InvalidDataException("AA list changed.");
-        return catalog.Entries.Where(r => names.ContainsKey(r.Name)).Select(r => new AbilityAction(r.Activation, names[r.Name], 0, null, "",
+        var actions = catalog.Ranks.Activated.Where(r => names.ContainsKey(r.Name)).Select(r => new AbilityAction(r.Activation, names[r.Name], 0, null, "",
             r.Group is < 0 or >= 100 || reductions is null ? null :
             AASeconds(BitConverter.ToUInt32(timers, 4*r.Group), r.Duration, reductions.GetValueOrDefault(r.Activation), now))).ToArray();
+        return (actions, catalog.Ranks.HasLanguidBite);
     }
 
     internal static int? AASeconds(uint used, int duration, long reduction, long now)
@@ -151,12 +193,13 @@ internal sealed class AbilityReader
         return (int)Math.Max(0, used + (long)duration - reduction - now);
     }
 
-    internal Rank[] ReadRanks(ulong manager, byte[] list)
+    internal OwnedRanks ReadRanks(ulong manager, byte[] list, IReadOnlyDictionary<int,string> names)
     {
         ulong table = Pointer(manager + 0x248), buckets = Pointer(table);
         int size = Number(table + 8);
         if (size is < 5 or > 1000000) throw new InvalidDataException("Invalid AA catalog.");
         var entries = new List<Rank>();
+        bool hasLanguidBite = false;
         for (int offset = 0; offset < list.Length; offset += 12)
         {
             int key = BitConverter.ToInt32(list, offset);
@@ -166,17 +209,27 @@ internal sealed class AbilityReader
             {
                 if (Number(node) != key) continue;
                 byte[] data = read(Pointer(node + 8), 0x88);
+                int name = BitConverter.ToInt32(data, 16);
+                // Only a rank in the character's own list establishes ownership. The
+                // passive and its toggles must never become actions or /alt commands.
+                if (names.TryGetValue(name, out var label) && (label.Equals("Languid Bite", StringComparison.OrdinalIgnoreCase)
+                    || label.StartsWith("Languid Bite:", StringComparison.OrdinalIgnoreCase)))
+                {
+                    hasLanguidBite = true;
+                    break;
+                }
                 int activation = BitConverter.ToInt32(data, 32), duration = BitConverter.ToInt32(data, 128);
                 if (activation is <= 0 or > 1000000 || duration is <= 0 or > 604800 || BitConverter.ToInt32(data, 0x68) != 1) break;
                 ulong p = BitConverter.ToUInt64(data, 0x70);
                 if (p is >= 65536 and < 0x800000000000 && p % 4 == 0)
-                    entries.Add(new(activation, BitConverter.ToInt32(data, 16), duration, Number(p)));
+                    entries.Add(new(activation, name, duration, Number(p)));
                 break;
             }
         }
         if (Pointer(manager + 0x248) != table || Pointer(table) != buckets || Number(table + 8) != size)
             throw new InvalidDataException("AA catalog changed.");
-        return entries.GroupBy(r => r.Activation).Where(g => g.Count() == 1).Select(g => g.Single()).ToArray();
+        var activated = entries.GroupBy(r => r.Activation).Where(g => g.Count() == 1).Select(g => g.Single()).ToArray();
+        return new(activated, hasLanguidBite);
     }
 
     internal Dictionary<int,long> Reductions()

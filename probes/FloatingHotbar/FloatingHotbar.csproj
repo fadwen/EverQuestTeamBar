@@ -88,6 +88,8 @@
                       Condition="Exists('Assets/ItemIconNames.tsv.gz') and '$(TeamBarIncludeItemIconNames)' != 'false'" />
     <EmbeddedResource Include="Assets\TeamBarTray.ico" LogicalName="TeamBar.Branding.Tray.ico" />
     <EmbeddedResource Include="Assets\EqIcons.zip" LogicalName="TeamBar.EqIcons.zip" />
+    <EmbeddedResource Include="..\..\docs\guides\images\eq-social-follow.png" LogicalName="TeamBar.Social.Follow.png" />
+    <EmbeddedResource Include="..\..\docs\guides\images\eq-social-assist.png" LogicalName="TeamBar.Social.Assist.png" />
     <Using Include="System.IO" />
     <Compile Include="..\IdentityProbe\MemoryReader.cs" Link="MemoryReader.cs" />
     <None Update="buttons.json" CopyToOutputDirectory="PreserveNewest" Condition="'$(TeamBarReleaseBuild)' != 'true'" />

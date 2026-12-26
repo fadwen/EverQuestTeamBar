@@ -7,21 +7,53 @@ namespace TeamBar;
 // action. Keep keyboard traversal and the visual order identical in each host.
 public class ActionEditor : C.StackPanel
 {
-    private readonly W.UIElement?[] slots = new W.UIElement?[7];
-    public W.UIElement? Identity { get => slots[0]; set => Set(0, value); }
-    public W.UIElement? Behavior { get => slots[1]; set => Set(1, value); }
-    public W.UIElement? Repeat { get => slots[2]; set => Set(2, value); }
-    public W.UIElement? Guard { get => slots[3]; set => Set(3, value); }
-    public W.UIElement? Tracking { get => slots[4]; set => Set(4, value); }
-    public W.UIElement? Display { get => slots[5]; set => Set(5, value); }
-    public W.UIElement? Advanced { get => slots[6]; set => Set(6, value); }
+    internal static readonly TimeSpan AutoSaveDelay = TimeSpan.FromMilliseconds(500);
+    protected enum Section { Identity, Behavior, Repeat, Guard, Cooldown, Tracking, Display, Advanced }
+    private readonly Dictionary<Section, W.UIElement?> slots = new();
+    public W.UIElement? Identity { get => slots.GetValueOrDefault(Section.Identity); set => Set(Section.Identity, value); }
+    public W.UIElement? Behavior { get => slots.GetValueOrDefault(Section.Behavior); set => Set(Section.Behavior, value); }
+    public W.UIElement? Repeat { get => slots.GetValueOrDefault(Section.Repeat); set => Set(Section.Repeat, value); }
+    public W.UIElement? Guard { get => slots.GetValueOrDefault(Section.Guard); set => Set(Section.Guard, value); }
+    public W.UIElement? Cooldown { get => slots.GetValueOrDefault(Section.Cooldown); set => Set(Section.Cooldown, value); }
+    public W.UIElement? Tracking { get => slots.GetValueOrDefault(Section.Tracking); set => Set(Section.Tracking, value); }
+    public W.UIElement? Display { get => slots.GetValueOrDefault(Section.Display); set => Set(Section.Display, value); }
+    public W.UIElement? Advanced { get => slots.GetValueOrDefault(Section.Advanced); set => Set(Section.Advanced, value); }
 
-    private void Set(int index, W.UIElement? value)
+    private readonly Dictionary<Section, C.StackPanel> groups = new();
+
+    protected void AddCard(params Section[] sections)
     {
-        if (slots[index] == value) return;
-        if (slots[index] is { } old) Children.Remove(old);
-        slots[index] = value;
-        if (value != null) Children.Insert(slots.Take(index).Count(slot => slot != null), value);
+        var content = new C.StackPanel();
+        var card = new C.Border { Child = content, Visibility = W.Visibility.Collapsed };
+        card.SetResourceReference(StyleProperty, "ActionCard");
+        Children.Add(card);
+        foreach (var section in sections) groups.Add(section, content);
+    }
+
+    private void Set(Section section, W.UIElement? value)
+    {
+        var panel = groups.GetValueOrDefault(section, this);
+        var old = slots.GetValueOrDefault(section);
+        if (old == value) return;
+        if (old != null) panel.Children.Remove(old);
+        slots[section] = value;
+        if (value != null)
+            panel.Children.Insert(slots.Count(pair => pair.Key < section && pair.Value != null &&
+                groups.GetValueOrDefault(pair.Key, this) == panel), value);
+        // Each card follows its first control, including when switching to a
+        // preset that hides the entire target or shortcut section.
+        if (panel != this && panel.Parent is C.Border card)
+        {
+            if (panel.Children.Count == 0) card.Visibility = W.Visibility.Collapsed;
+            else card.SetBinding(VisibilityProperty, new W.Data.Binding(nameof(Visibility)) { Source = panel.Children[0] });
+        }
+    }
+
+    internal static C.TextBlock CardHeading(string text)
+    {
+        var heading = new C.TextBlock { Text = text };
+        heading.SetResourceReference(StyleProperty, "ActionHeading");
+        return heading;
     }
 
     internal static C.TextBlock Heading(string text)
@@ -32,9 +64,20 @@ public class ActionEditor : C.StackPanel
     }
 }
 
+public class ButtonSettingsEditor : ActionEditor
+{
+    public ButtonSettingsEditor()
+    {
+        AddCard(Section.Identity, Section.Display);
+        AddCard(Section.Behavior, Section.Repeat);
+        AddCard(Section.Guard, Section.Cooldown, Section.Tracking);
+        AddCard(Section.Advanced);
+    }
+}
+
 public sealed class TrackedEffectFields : C.StackPanel
 {
-    private readonly C.Expander section = new() { Header = "Cooldown and tracked effects", Margin = new(0,12,0,0) };
+    private readonly C.Expander section = new() { Header = "Tracked target effect", Margin = new(0,12,0,0) };
     private readonly C.TextBlock hint = new() { Margin = new(0,4,0,6), TextWrapping = W.TextWrapping.Wrap };
     private readonly C.TextBox query = new() { MaxLength = 100 };
     private readonly C.StackPanel results = new();

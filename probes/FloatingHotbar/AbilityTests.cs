@@ -72,8 +72,82 @@ internal sealed partial class SpellOverlayWindow
         finally { window.Close(); }
     }
 
+    private static void TestOwnedLanguidBite(Action<bool,string> check)
+    {
+        // A profile fixture with two owned rank keys. Both use the same rank scan as the AA picker.
+        const int manager = 0x10000, table = 0x10300, buckets = 0x10400;
+        var memory = new byte[0x11000];
+        var list = new byte[24];
+        void Number(int offset, int value) => BitConverter.GetBytes(value).CopyTo(memory, offset);
+        void Pointer(int offset, int value) => BitConverter.GetBytes((ulong)value).CopyTo(memory, offset);
+        Pointer(manager + 0x248, table);
+        Pointer(table, buckets);
+        Number(table + 8, 5);
+        void Rank(int slot, int key, int name, bool activated)
+        {
+            int node = 0x10500 + slot * 32, data = 0x10600 + slot * 0x100;
+            BitConverter.GetBytes(key).CopyTo(list, slot * 12);
+            Pointer(buckets + 8 * (key % 5), node);
+            Number(node, key);
+            Pointer(node + 8, data);
+            Number(data + 16, name);
+            if (!activated) return;
+            Number(data + 32, key);
+            Number(data + 128, 60);
+            Number(data + 0x68, 1);
+            Pointer(data + 0x70, 0x10900);
+            Number(0x10900, 7);
+        }
+        Rank(0, 42, 6706, false);
+        Rank(1, 43, 6281, true);
+        var reader = new AbilityReader((address, count) => memory.AsSpan(checked((int)address), count).ToArray(),
+            0, new(0, 0, 0, new("Fixture", 10, 130)), 0);
+        var names = new Dictionary<int,string> { [6706] = "Languid Bite", [6281] = "Turgur's Swarm" };
+        AbilityReader.OwnedRanks Read() => reader.ReadRanks(manager, list, names);
+        check(Read() is { HasLanguidBite: true, Activated: [{ Activation: 43, Group: 7 }] },
+            "An owned passive with no activation or reuse data is detected separately from the slow AA.");
+        Rank(0, 42, 6706, true);
+        foreach (var label in new[] { "Languid Bite: Enabled", "Languid Bite: Disabled", "lANGUID bITE: Future state" })
+        {
+            names[6706] = label;
+            check(Read() is { HasLanguidBite: true, Activated: [{ Activation: 43 }] },
+                "A colon-suffixed Languid Bite rank is ownership evidence only, even when it has a timer.");
+        }
+        foreach (var label in new[] { "Languid Bite Bleed XXVIII", "Greater Languid Bite", "Languid Bites: Enabled" })
+        {
+            names[6706] = label;
+            check(!Read().HasLanguidBite, "Unrelated AA names cannot prove ownership of Languid Bite.");
+        }
+        names[6706] = "Languid Bite: Enabled";
+        Array.Clear(list, 0, 12);
+        check(!Read().HasLanguidBite && !new AbilitySnapshot([]).HasLanguidBite,
+            "An installed AA name without a matching owned rank cannot enable a passive timer.");
+    }
+
     internal static void TestAbilities(Action<bool,string> check)
     {
+        ClickyInventoryTests.Run();
+        AbilityCommandTests.Run(check);
+        TestOwnedLanguidBite(check);
+        var timers = new byte[400];
+        BitConverter.GetBytes(1_798_076_464u).CopyTo(timers, 7 * 4);
+        var chest = new ClickyItem(70886, "Test breastplate", 624, 6394, 300, 7, 1_798_076_464u);
+        const long sampleTime = 1_798_076_178;
+        var item = AbilityReader.ItemActions([chest], timers, sampleTime).Single();
+        check(item.IsItem && item.Seconds == 286 && item.Countdown == "4:46" &&
+            AbilityReader.ItemActions([chest], timers, sampleTime + 286).Single().Seconds == 0 &&
+            AbilityReader.ItemActions([chest with { LastCastTime = 0 }], timers, sampleTime).Single().Seconds == 286 &&
+            AbilityReader.ItemActions([chest with { RecastType = -1 }], timers, sampleTime).Single().Seconds == 286 &&
+            AbilityReader.ItemActions([chest with { RecastType = 100 }], timers, sampleTime).Single().Seconds == null &&
+            AbilityReader.ItemActions([chest with { LastCastTime = uint.MaxValue }], timers, sampleTime).Single().Seconds == null &&
+            AbilityReader.AASeconds(1_798_076_167,720,0,sampleTime) == 709,
+            "Item timers are expiry times, including shared groups. AA timers are activation times. Invalid data stays unknown.");
+        var independent = chest with { RecastType = -1 };
+        check(AbilityReader.ItemActions([independent, independent with { LastCastTime = 0 }], timers, sampleTime).Single().Seconds is null &&
+            AbilityReader.ItemActions([independent, independent with { LastCastTime = 0 }], timers, sampleTime + 300).Single().Seconds == 0 &&
+            ButtonCooldown.IconText(null) == "?" && ButtonCooldown.IconText(0) == "" && ButtonCooldown.IconText(286) == "4m" &&
+            ButtonCooldown.IconText(45) == "45s" && ButtonCooldown.IconText(3650) == "1h",
+            "Conflicting personal item timers never appear ready. Saved buttons distinguish unavailable, ready and cooling.");
         check(AbilityReader.GemSeconds(1931770,1935424,1912690,0,0) == 4 &&
             AbilityReader.GemSeconds(1936347,1935424,1912690,0,0) == 0 &&
             AbilityReader.GemSeconds(100,200,2300,0,0) == 3 &&
@@ -131,6 +205,16 @@ internal sealed partial class SpellOverlayWindow
         var firstPage = OnPage(shared, 0, 0);
         var secondPage = OnPage(shared, 1, 1);
         var otherAA = ability with { Id = 2 };
+        var itemPage = OnPage(["[HotButtons3]", "Page1Button8=U0,A624,instance,70886,,Test", "Page2Button8=E606,@-1,0,0,,"], 0, 0);
+        var bound = itemPage.Bind(item);
+        var linked = new AbilitySnapshot([bound, ability with { Id = chest.Id }, gem with { Id = chest.Id }]);
+        var itemWatch = new SpellWatch(chest.Id, chest.Name, SpellTargetKind.Item) { AutoKey = true };
+        check(bound.Key == "A" && itemPage.Bind(ability).Key == null &&
+            Map(item, ["[HotButtons3]", "Page1Button8=M0,A624,instance,70886,,Test"], binding).Key == "A" &&
+            Map(item, ["[HotButtons3]", "Page1Button8=E42,A624,instance,70886,Social,"], binding).Key == null &&
+            linked.Find(itemWatch,null) == bound && linked.Find(itemWatch with { Target = SpellTargetKind.Cooldown },null)?.IsSpell == true &&
+            linked.Find(itemWatch with { Target = SpellTargetKind.AlternateAbility },null)?.IsAA == true,
+            "Item links use the active page. Item, AA and memorized spell identities remain independent for the same ID.");
         check(firstPage.Bind(ability) == aa && firstPage.Bind(otherAA).Key is null &&
             secondPage.Bind(aa) is { Key: null, Seconds: 52000 } &&
             secondPage.Bind(otherAA) is { Key: "A", Binding: "Hotbar 3 · page 2 · button 8" },
@@ -196,6 +280,12 @@ internal sealed partial class SpellOverlayWindow
             ProcessId:capture.ProcessId,Started:capture.ProcessStartedUtcTicks,Class:capture.CharacterClass,
             ZoneId:capture.Zone.Id,AbilitySource:aa.Identity);
         var client = new DetectedClient(capture.ProcessId,capture.ProcessStartedUtcTicks,1,0,new(capture.CharacterName,10,130));
+        var itemRequest = request with { SpellId = itemWatch.SpellId, Target = itemWatch.Target, Key = bound.Key, AbilitySource = bound.Identity };
+        check(SpellOverlayClickRules.CheckSend(itemWatch, bound, itemRequest) == SpellSendCheck.Cooling &&
+            SpellOverlayClickRules.CheckSend(itemWatch, bound with { Seconds = 0 }, itemRequest) == SpellSendCheck.Allowed &&
+            SpellOverlayClickRules.CheckSend(itemWatch, null, itemRequest) == SpellSendCheck.Changed &&
+            SpellOverlayRules.Evaluate(definition with { Spells = [itemWatch] }, capture).Rows.Single().Rule == itemWatch,
+            "Direct items remain visible without a target and reject cooling or vanished auto bindings.");
         RoutedTap Resolve(AbilityAction? result) => SpellOverlayClickRules.Resolve(new(1,[definition]),request,[client],(_,_)=>capture,(_,_)=>result);
         var ready = aa with { Seconds = 0 };
         var tap = Resolve(ready);
@@ -244,7 +334,7 @@ internal sealed partial class SpellOverlayWindow
             window.Render(definition,active with { Rows = [active.Rows[0] with { Action = ready },active.Rows[1]] });
             check(first.Time.Text == "" && first.ReadyMark.Visibility == W.Visibility.Visible && first.Icon.Opacity == 1 && window.CanClickSpell(button),
                 "Ready restores the existing hit target when the cooldown expires.");
-            window.pressedSpell=(first.Border,default,request,0);
+            window.pressedSpell=(first.Border,default,request,0,button.AllowRepeat);
             window.Render(definition,active);
             check(window.pressedSpell is null && first.ReadyMark.Visibility == W.Visibility.Collapsed, "Cooldown starting during a press cancels the gesture.");
             window.Render(definition,state);

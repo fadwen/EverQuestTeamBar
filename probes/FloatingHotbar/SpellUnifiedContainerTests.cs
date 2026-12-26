@@ -8,6 +8,8 @@ public partial class SpellOverlayManagerWindow
 {
     internal static void TestUnifiedContainers(Action<bool,string> check,string output)
     {
+        TestSharedPreviewPluses(check, output);
+        TestConfiguredButtonPopup(check, output);
         var fixture=SpellOverlayTests.Fixture();var buttons=SpellDockTests.Buttons();var groups=SpellDockTests.Groups();
         var bars=new[]{("Alder","Berserker"),("Runa","Shadowknight"),("Fellwort","Shaman")}.Select((c,i)=>fixture.Definition with
         {
@@ -19,6 +21,7 @@ public partial class SpellOverlayManagerWindow
         var path=output+".shared.json";SpellOverlayStore.Save(path,library,null);
         var manager=ColumnTestManager(path);var frame=new GameFrame("fixture","Fixture",ColumnTestDesktop);
         var hidden=new HashSet<string>();
+        var dockRoster = SpellDockTests.Clients();
         void Draw()
         {
             var active=manager.ActiveBars();
@@ -30,7 +33,7 @@ public partial class SpellOverlayManagerWindow
             foreach(var bar in active)
             {
                 if(!manager.floating.TryGetValue(bar.Id,out var window)) { window=manager.CreateColumnTestOverlay(FloatingThemes.Presets[1]);manager.floating.Add(bar.Id,window); }
-                window.SetDockButtons(buttons,SpellDockTests.Clients());
+                window.SetDockButtons(buttons,dockRoster);
                 window.Render(bar,new("a practice target","Connected",bar.Spells.Select((s,i)=>new WatchedSpellRow(i+1,s,i%2==0?"Active":"Missing",i%2==0?90000:null,s.IconId)).ToArray())
                     { CharacterClass=bar.PersonaClass,TargetHealthPercent=100-bar.ColumnOrder*23,
                         CharacterHealthPercent=bar.Character=="Alder"?92:bar.Character=="Runa"?64:38,
@@ -84,6 +87,33 @@ public partial class SpellOverlayManagerWindow
             check(manager.floating.Values.All(w => !w.SurfaceRepaintPending),
                 "Unchanged polling never requests another full surface repaint.");
             var restored = manager.floating.ToDictionary(p => p.Key, p => p.Value.ColumnBounds);
+            // A loading EQ window still has bounds. Only the shared controls
+            // move to another HWND, without reordering the visible characters.
+            var first = new DetectedClient(303, 3003, 33, 0, new("Alder", 16, 130));
+            var healthy = manager.floating["shared1"];
+            void Observe(SpellOverlayWindow window, DetectedClient client) =>
+                window.SetClickContext(fixture.Capture with { ObservedAtUtc = DateTimeOffset.UtcNow,
+                    ProcessId = client.ProcessId, ProcessStartedUtcTicks = client.StartedUtcTicks,
+                    CharacterName = client.Character.Name, CharacterClass = client.Character.Class, Target = null, Buffs = null });
+            Observe(healthy, dockRoster[1]);
+            Draw();
+            check(host.UnifiedMember && host.VisibleOuterGroupCount == 0 && healthy.VisibleOuterGroupCount == 2
+                && healthy.VisibleInlineGroupCount == 1 && healthy.ColumnBounds.Location == restored["shared0"].Location
+                && host.ColumnBounds.Left < restored["shared1"].Left && manager.floating["shared2"].ColumnBounds.Left == restored["shared2"].Left,
+                "An unreadable first column stays in place while a healthy sibling owns the shared controls.");
+            Observe(host, first);
+            Observe(healthy, dockRoster[1]);
+            Draw();
+            check(healthy.VisibleOuterGroupCount == 2 && host.UnifiedMember,
+                "A fresh reading cannot take over shared controls before the sender reconnects.");
+            dockRoster = [..dockRoster, first];
+            Observe(host, first);
+            Draw();
+            check(host.VisibleOuterGroupCount == 2 && manager.floating.All(p => p.Value.ColumnBounds == restored[p.Key]),
+                "Reconnecting the first character restores the original layout with one set of shared controls.");
+            host.SetClickContext(null); healthy.SetClickContext(null);
+            dockRoster = SpellDockTests.Clients();
+            Draw(); FlushPaint();
             foreach (int mask in new[] { 1, 3, 7, 5, 4, 0, 2, 6, 7, 3, 1, 0, 4, 5, 7, 6, 2, 0 })
             {
                 hidden.Clear();
@@ -173,8 +203,8 @@ public partial class SpellOverlayManagerWindow
             check(manager.floating.Values.All(w=>w.ContainerEditing) && manager.floating.Values.Count(w=>w.LayoutLock?.IsVisible==true)==1,"The single pencil edits all character columns and their outer groups together.");
             manager.TestColumnWidths(check,Draw);
             Snapshot(".shared-pencil.png");
-            manager.selectedContainerId="shared";manager.savedDockButtons=buttons;manager.ShowContainerEditor();
-            check(manager.DockContextGroups.SequenceEqual(manager.savedLibrary.Containers[0].DockGroups!) && manager.dockContainerId=="shared","Container settings and pencil editing use the same shared-button groups.");
+            manager.savedDockButtons=buttons;manager.OpenSharedGroups("shared", manager.savedLibrary.Containers![0].DockGroups![0].Side);
+            check(manager.DockContextGroups.SequenceEqual(manager.savedLibrary.Containers[0].DockGroups!) && manager.dockContainerId=="shared","Shared controls and pencil editing use the same shared-button groups.");
             var renamed=manager.DockContextGroups[0] with { Name="Party actions" };manager.UpdateDock(renamed);
             check(manager.DraftLibrary().Containers![0].DockGroups![0].Name=="Party actions","Settings changes update the container group without copying it into a character bar.");
             manager.savedLibrary=manager.DraftLibrary();manager.savedBytes=SpellOverlayStore.Save(path,manager.savedLibrary,manager.savedBytes);manager.RestoreSavedDraft();
@@ -209,6 +239,115 @@ public partial class SpellOverlayManagerWindow
         finally { manager.StopOverlays();manager.Close(); }
         check(manager.columnOffsets.Count==0 && manager.columnSizes.Count==0,
             "Stopping the container clears all placement caches before the manager can show overlays again.");
+    }
+    private static void TestSharedPreviewPluses(Action<bool, string> check, string output)
+    {
+        string folder = Directory.CreateDirectory(output + ".shared-preview").FullName;
+        string profile = Path.Combine(folder, "team.json"), path = Path.Combine(folder, "docks.json");
+        var buttons = SpellDockTests.Buttons();
+        TeamEditing.Save(profile, new(1, buttons[0].Value.Characters, buttons[0].Value.Personas, []), []);
+        foreach (var saved in buttons)
+            StandaloneButtons.Save(StandaloneButtons.PathFor(profile, saved.Value.Id), saved.Value, null);
+        var column = new SpellOverlayDefinition("column", "Support", "Fellwort", [], PersonaClass: "Shaman");
+        var initial = SpellOverlayStore.Save(path, new(3, [column]) { Containers = [new("party", "Party", [column.Id])] }, null);
+        var m = new SpellOverlayManagerWindow(path, userSettings: new MemoryUserSettingsStore())
+        {
+            ButtonProfile = () => profile, ReadDockButtons = () => StandaloneButtons.Load(profile),
+            overlaysHidden = true, runtimeInitialized = true, DiscoverCharacters = () => new([], [])
+        };
+        try
+        {
+            SpellDockGroup[] Groups() => SpellOverlayStore.Load(path).Library.Containers!.Single().DockGroups ?? [];
+            IEnumerable<C.Button> Named(W.DependencyObject host, string name) => OverlayTestControls(host)
+                .OfType<C.Button>().Where(b => b.IsVisible && W.Automation.AutomationProperties.GetName(b) == name);
+            void Click(W.DependencyObject host, string name)
+            {
+                var button = Named(host, name).SingleOrDefault();
+                if (button is not { IsEnabled: true }) throw new InvalidOperationException("Missing or disabled control " + name);
+                button.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, button));
+                m.UpdateLayout();
+            }
+            void Link(string add, string name)
+            {
+                Click(m.ActionRows, add);
+                Click(m.AddContent, "Use existing");
+                m.TestSavedButtonDialog(() => Click(m.AddContent, name));
+                if (m.addPicker != null) throw new InvalidOperationException("Shared placement failed. " + m.AddFailure.Text);
+            }
+            m.Show();
+            m.Dispatcher.Invoke(W.Threading.DispatcherPriority.Loaded, new Action(() => { }));
+            m.runtimeInitialized = false;
+            m.SelectPreviewColumn(column.Id, ColumnView.Actions);
+            m.UpdateLayout();
+            const string left = "Add shared controls on the left";
+            check(new[] { "left", "right", "top", "bottom" }.All(side =>
+                Named(m.ActionRows, "Add shared controls on the " + side).Single().Content is C.TextBlock { Text: "+" }),
+                "Every empty edge offers a shared plus while the character column is selected.");
+            Click(m.ActionRows, left);
+            check(Named(m.AddContent, "Create new").Any() && Named(m.AddContent, "Use existing").Any() &&
+                Named(m.AddContent, GroupCommand.Follow.ButtonLabel).Any() && Named(m.AddContent, GroupCommand.Assist.ButtonLabel).Any() &&
+                !Named(m.AddContent, "Key sequence").Any(), "Edges start with the two creation paths and the group commands.");
+            Click(m.AddContent, "Create new");
+            check(m.addPicker != null && m.addColumnId == null && m.AddInspector.IsVisible &&
+                !Named(m.AddContent, "Spell, AA or item").Any() && Named(m.AddContent, "Key sequence").Any(),
+                "The left edge opens the shared button picker, independent of the selected character.");
+            Click(m.AddContent, "Cancel");
+            check(m.addPicker == null && Groups().Length == 0 && !m.dirty && File.ReadAllBytes(path).SequenceEqual(initial) &&
+                !m.sharedGroupsSelected && !m.containerList.Items.OfType<SharedGroupsLink>().Any(),
+                "Canceling a preview edge picker creates no empty group or pending save.");
+            Link(left, "Quick heal");
+            var group = Groups().Single();
+            check(group.Side == SpellDockSide.Left && group.ButtonIds.SequenceEqual(["heal"]) &&
+                m.attached?.Group.Id == group.Id && !Named(m.ActionRows, left).Any(),
+                "Linking from an edge selects its new group and replaces the edge plus with group controls.");
+            Link($"Add a row to {group.EditorName}, column 1", "All invis");
+            Link($"Add a column to {group.EditorName} at row 2", "Cure");
+            var widened = Groups().Single();
+            check(widened.Id == group.Id && widened.Columns == 2 && widened.PositionedLayout.ToHashSet().SetEquals(
+                [new ButtonPlacement("heal", 0, 0), new("invis", 0, 1), new("cure", 1, 1)]) &&
+                Named(m.ActionRows, $"Add a button to {group.EditorName}, column 2, row 1").Any(),
+                "Preview row and column pluses preserve the requested row and leave an editable gap above it.");
+            Link("Add shared controls on the top", "Quick heal");
+            var both = Groups();
+            check(both.Length == 2 && both.Single(g => g.Id == group.Id).PositionedLayout.SequenceEqual(widened.PositionedLayout) &&
+                both.Single(g => g.Side == SpellDockSide.Top).Id == m.attached?.Group.Id &&
+                SpellOverlayStore.Load(path).Library.Overlays.Single().DockGroups is not { Length: > 0 },
+                "A second edge selects the new placement even when the same saved button is already on another edge.");
+            check(m.containerList.SelectedItem is SharedGroupsLink { Name: "Top Dock" } &&
+                m.containerList.Items.OfType<SharedGroupsLink>().Select(link => link.Name).SequenceEqual(["Left Dock", "Top Dock"]),
+                "The second placement has its own location label.");
+            m.RemoveAttached_Click(m, new());
+            m.UpdateLayout();
+            check(m.containerList.Items.OfType<SharedGroupsLink>().Single().Name == "Left Dock" && !m.sharedGroupsSelected &&
+                Named(m.ActionRows, "Add shared controls on the top").Any() && Groups().Single(g => g.Id == group.Id).ButtonIds.Length == 3,
+                "Removing the last top action returns to the dock and leaves the left group untouched.");
+            Link("Add shared controls on the top", "Quick heal");
+            check(m.selectedEdge == SpellDockSide.Top && Groups().Count(g => g.Side == SpellDockSide.Top) == 1,
+                "Refilling an edge reuses its placement without adding a duplicate group.");
+            string gap = $"Add a button to {group.EditorName}, column 2, row 1";
+            Link(gap, "Assist");
+            var filled = Groups().Single(g => g.Id == group.Id);
+            check(filled.PositionedLayout.ToHashSet().SetEquals([.. widened.PositionedLayout, new("assist", 1, 0)]) &&
+                !Named(m.ActionRows, gap).Any() && m.attached?.Group.Id == group.Id,
+                "Filling a gap on another edge preserves every previous button and selects the filled group.");
+            var fields = m.attached!.Fields;
+            fields.LabelField.Text = "Assist now";
+            check(m.FlushAutoSave(), "Save the first edge edit. " + m.AttachedError.Text);
+            m.UpdateLayout(); // The shared controls are inside a newly built button template.
+            check(m.attached?.Fields == fields && m.AttachedInspector.IsVisible &&
+                Named(m.ActionRows, "Edit shared action Assist now").Any() && m.PreviewSelection.Text.Contains("Assist now"),
+                "An edge button autosaves in place and refreshes the preview and breadcrumb. " + m.PreviewSelection.Text);
+            fields.LabelField.Text = "Assist group";
+            var tile = Named(m.ActionRows, "Edit shared action Assist now").Single();
+            tile.Focus();
+            tile.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                W.PresentationSource.FromVisual(m), 0, System.Windows.Input.Key.Down) { RoutedEvent = W.UIElement.PreviewKeyDownEvent });
+            m.UpdateLayout();
+            check(m.attached?.Source.Value.Id == "cure" && Named(m.ActionRows, "Edit shared action Cure").Single().IsKeyboardFocused &&
+                StandaloneButtons.Load(profile).Single(b => b.Value.Id == "assist").Value.Label == "Assist group",
+                "Arrowing to another edge button saves the previous button before the next edit. " + m.AttachedError.Text);
+        }
+        finally { m.exiting = true; m.Close(); }
     }
     private static bool ContainerWindowAbove(W.Window upper,W.Window lower)
     {

@@ -36,7 +36,7 @@ internal sealed partial class FloatingWorkspace
             if (result.Error is not null || now - due >= 400 || client is null ||
                 !current.Any(c => Identity.Same(c, client)) || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData))
             {
-                run.Plan.Stop(pid, now);
+                EndBlockedAction(run, pid, now);
                 sequenceRecipientsSkipped = true;
                 lastSequenceStopStatus = $"{action.Label} · {result.Error ?? "Group reading expired."}";
                 Write("group_target_skipped", new { pid, reason = lastSequenceStopStatus });

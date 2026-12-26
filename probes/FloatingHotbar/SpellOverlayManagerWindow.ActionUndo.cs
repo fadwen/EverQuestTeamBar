@@ -127,7 +127,7 @@ public partial class SpellOverlayManagerWindow
             }
         }
         finally { loading = false; }
-        if (selected == null && SelectedContainer != null) ShowContainerEditor(sharedGroupsSelected);
+        if (selected == null && SelectedContainer != null) ShowContainerEditor(selectedEdge);
         else if (selected != null && selected.Id == undo.Before.Column?.Id) LoadEditor();
         else RefreshActionRows();
         if (review) Dirty();

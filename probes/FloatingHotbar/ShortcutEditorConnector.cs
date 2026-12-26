@@ -13,12 +13,20 @@ internal sealed class ShortcutEditorConnector : IDisposable
     private (Rectangle Source, Rectangle Editor)? displayed;
     private const int GlowWidth = 10; // Physical pixels, shared with the window-bounds calculation.
     // The dark edge separates the gold from pale terrain. The amber halo is visible on dark backgrounds.
-    private static readonly M.Pen[] Strokes =
+    private static readonly M.Pen[] Strokes = LinkStrokes(1);
+    private static readonly M.Pen[] PreviewStrokes = LinkStrokes(.65);
+    private static readonly M.Pen[] ActionStrokes =
     [
-        Pen(ShortcutEditHighlight.Amber, GlowWidth, .32),
-        Pen(M.Color.FromRgb(43, 28, 9), 6, .9),
-        Pen(ShortcutEditHighlight.Gold, 4),
-        Pen(ShortcutEditHighlight.Rim, 2)
+        Pen(ShortcutEditHighlight.Silver, 7, .16),
+        Pen(ShortcutEditHighlight.Silver, 4, .32),
+        Pen(ShortcutEditHighlight.Platinum, 1.5)
+    ];
+    private static M.Pen[] LinkStrokes(double scale) =>
+    [
+        Pen(ShortcutEditHighlight.Amber, GlowWidth * scale, .32),
+        Pen(M.Color.FromRgb(43, 28, 9), 6 * scale, .9),
+        Pen(ShortcutEditHighlight.Gold, 4 * scale),
+        Pen(ShortcutEditHighlight.Rim, 2 * scale)
     ];
     private bool disposed;
 
@@ -127,18 +135,32 @@ internal sealed class ShortcutEditorConnector : IDisposable
         var fromPixels = window.CompositionTarget.TransformFromDevice;
         if (surface.Transform?.Value != fromPixels) surface.Transform = new M.MatrixTransform(fromPixels);
         var origin = new W.Vector(x, y);
+        using (var drawing = surface.RenderOpen()) DrawLinks(drawing, [points], Strokes, origin);
+        displayed = (source, editor);
+    }
+
+    internal static void DrawPreviewLinks(M.DrawingContext drawing, W.Point[][] routes, W.Point[] action)
+    {
+        DrawLinks(drawing, routes, PreviewStrokes);
+        if (action.Length != 0) DrawLinks(drawing, [action], ActionStrokes);
+    }
+
+    private static void DrawLinks(M.DrawingContext drawing, W.Point[][] routes, M.Pen[] strokes, W.Vector origin = default)
+    {
+        if (routes.Length == 0) return;
+        // Stroke all branches together so a shared segment has one continuous gold rim.
         var path = new M.StreamGeometry();
         using (var geometry = path.Open())
         {
-            geometry.BeginFigure(points[0] - origin, isFilled: false, isClosed: false);
-            for (int i = 1; i < points.Length; i++) geometry.LineTo(points[i] - origin, isStroked: true, isSmoothJoin: false);
+            foreach (var points in routes)
+            {
+                if (points.Length < 2) continue;
+                geometry.BeginFigure(points[0] - origin, isFilled: false, isClosed: false);
+                for (int i = 1; i < points.Length; i++) geometry.LineTo(points[i] - origin, isStroked: true, isSmoothJoin: false);
+            }
         }
         path.Freeze();
-        using (var drawing = surface.RenderOpen())
-        {
-            foreach (var stroke in Strokes) drawing.DrawGeometry(null, stroke, path);
-        }
-        displayed = (source, editor);
+        foreach (var stroke in strokes) drawing.DrawGeometry(null, stroke, path);
     }
 
     private static M.Pen Pen(M.Color color, double width, double opacity = 1)

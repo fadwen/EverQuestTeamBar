@@ -22,6 +22,17 @@ public partial class ButtonSequenceEditor : C.UserControl
     {
         InitializeComponent();
         SkipActive.Click += (_, _) => Changed?.Invoke();
+        RestorePages.Click += (_, _) => Changed?.Invoke();
+        rows.CollectionChanged += (_, _) => UpdateRestoreOption();
+    }
+
+    internal bool RestoreHotbarPages => RestorePages.IsChecked == true;
+
+    private void UpdateRestoreOption()
+    {
+        bool hasSwitch = rows.Any(r => HotbarPageStep.Parse(r.Chord) != null);
+        RestorePages.Visibility = hasSwitch ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+        if (!hasSwitch) RestorePages.IsChecked = false;
     }
 
     internal void ClearButton()
@@ -38,7 +49,7 @@ public partial class ButtonSequenceEditor : C.UserControl
         openSequence = null;
     }
 
-    internal void LoadButton(TeamDefinition roster, string id, ButtonRule[] rules)
+    internal void LoadButton(TeamDefinition roster, string id, ButtonRule[] rules, bool restoreHotbarPages = false)
     {
         team = roster;
         buttonId = id;
@@ -66,6 +77,7 @@ public partial class ButtonSequenceEditor : C.UserControl
             if (rule.Key.Length == 0) pendingRecipients.Add(choice.Id);
             else AddRow(choice, rule.Key, rule.PauseAfterMilliseconds);
         }
+        RestorePages.IsChecked = restoreHotbarPages && RestorePages.Visibility == System.Windows.Visibility.Visible;
         ShowButtonKeys();
     }
 
@@ -89,6 +101,7 @@ public partial class ButtonSequenceEditor : C.UserControl
         row.PropertyChanged += (_, change) =>
         {
             if (change.PropertyName is not (nameof(RuleRow.Target) or nameof(RuleRow.Chord) or nameof(RuleRow.PauseSeconds))) return;
+            if (change.PropertyName == nameof(RuleRow.Chord)) UpdateRestoreOption();
             Changed?.Invoke();
             if (change.PropertyName == nameof(RuleRow.Target)) ShowButtonKeys();
         };
@@ -136,7 +149,24 @@ public partial class ButtonSequenceEditor : C.UserControl
             bool hasDefault = assigned.Contains(any);
             var group = new PersonaKeyAccordion(character.Name, personas.Length, count, hasDefault || hasAll)
                 { IsExpanded = same ? expanded.Contains(character.Name) : count > 0 };
-            group.DefaultEditor.Content = Editor(any, "Any class", hasAll && hasDefault ? "Override" : "", hasDefault ? [] : shared);
+            var defaultRow = Editor(any, "Any class", hasAll && hasDefault ? "Override" : "", hasDefault ? [] : shared);
+            group.DefaultEditor.Content = defaultRow;
+            // In the pencil editor a character's name can use half the row.
+            // Let a text step span the full width underneath that header.
+            void SpanHeader(bool full)
+            {
+                if (full && group.Heading.RowDefinitions.Count == 0)
+                {
+                    group.Heading.RowDefinitions.Add(new() { Height = System.Windows.GridLength.Auto });
+                    group.Heading.RowDefinitions.Add(new() { Height = System.Windows.GridLength.Auto });
+                }
+                C.Grid.SetRow(group.DefaultEditor, full ? 1 : 0);
+                C.Grid.SetColumn(group.DefaultEditor, full ? 0 : 1);
+                C.Grid.SetColumnSpan(group.DefaultEditor, full ? 2 : 1);
+                group.DefaultEditor.HorizontalAlignment = full ? System.Windows.HorizontalAlignment.Stretch : System.Windows.HorizontalAlignment.Right;
+            }
+            if (defaultRow.HasTextStep) SpanHeader(true);
+            else defaultRow.TextPicker.IsVisibleChanged += (_, e) => SpanHeader(e.NewValue is true);
             foreach (var persona in personas)
             {
                 var profile = persona.Target.PersonaId is { } id ? profiles[id]
@@ -232,6 +262,29 @@ public partial class ButtonSequenceEditor : C.UserControl
             }
             view.ChooseAction();
         };
+        void CommitStep(string label)
+        {
+            CancelRecording?.Invoke();
+            if (view.Editing is { } existing) existing.Chord = label;
+            else AddRow(target, label);
+            FinishSequenceChange();
+        }
+        view.UseHotbar.Click += (_, _) =>
+        {
+            if (view.HotbarNumber.SelectedItem is int bar && view.HotbarStepNumber.SelectedItem is int number)
+                CommitStep(view.ChoosingPage ? new HotbarPageStep(bar, number).Key : new HotbarButtonStep(bar, number).Key);
+        };
+        void ChooseText(object sender, System.Windows.RoutedEventArgs _)
+        {
+            CancelRecording?.Invoke();
+            view.ChooseText();
+        }
+        view.NewText.Click += ChooseText;
+        view.ChangeText.Click += ChooseText;
+        view.UseText.Click += (_, _) =>
+        {
+            if (view.TextKey is { } key) CommitStep(key);
+        };
         void ChooseMember(RuleRow? edit)
         {
             view.NewStep.Visibility = view.Details.Visibility = System.Windows.Visibility.Collapsed;
@@ -249,9 +302,7 @@ public partial class ButtonSequenceEditor : C.UserControl
             string label = MemberTarget.Prefix + view.Member.Text.Trim();
             try { MemberTarget.Name(label); }
             catch (InvalidDataException error) { ReportError?.Invoke(error.Message); return; }
-            if (view.Editing is { } existing) existing.Chord = label;
-            else AddRow(target, label);
-            FinishSequenceChange();
+            CommitStep(label);
         };
         view.NewKey.Click += (_, _) =>
         {

@@ -61,6 +61,7 @@ public partial class SpellOverlayManagerWindow
         W.MessageBoxButton.YesNo, W.MessageBoxImage.Question) == W.MessageBoxResult.Yes;
     internal bool PrepareSettingsExit()
     {
+        if (!FlushPencilEdits()) return false;
         FlushAutoSave();
         if (!dirty && attached?.Pending != true) return true;
         if (!ConfirmDiscardChanges()) return false;
@@ -78,13 +79,13 @@ public partial class SpellOverlayManagerWindow
         RestoreContainers();
         if (dockVisible && SelectedContainer is not null)
         {
-            loading = false; dirty = false; lookupGeneration++;
-            ShowContainerEditor(sharedGroupsSelected);
+            loading = false; dirty = false;
+            ShowContainerEditor(selectedEdge);
             return;
         }
         selected = definitions.FirstOrDefault(d => d.Id == selectedId) ?? definitions.FirstOrDefault();
         OverlayList.SelectedItem = selected;
-        loading = false; dirty = false; lookupGeneration++;
+        loading = false; dirty = false;
         ShowBarEditor();
         LoadEditor();
         if (selected is not null && selected.Id == selectedId)
@@ -106,7 +107,7 @@ public partial class SpellOverlayManagerWindow
     }
     internal async Task ExitOverlays(bool preserveLoadedState = false)
     {
-        if (exiting) return;
+        if (exiting || !FlushPencilEdits()) return;
         FlushAutoSave();
         if (dirty || attached?.Pending == true)
         {
@@ -126,8 +127,10 @@ public partial class SpellOverlayManagerWindow
         // Keep drafts and the saved restoration preference; disabling access is
         // not an instruction to discard configuration or hide bars permanently.
         pollTimer.Stop(); StopOverlays(); detected = []; runtimeInitialized = false;
-        lookupGeneration++; pickerCapture = null;
-        if (resultsFromTarget) RefreshSearchResults();
+        catalogRequest++;
+        editorAbilities = new([], GameDataAccess.DisabledReason(MemoryFeature.SpellBarData));
+        RefreshSearchResults();
+        RefreshAddSources();
         await CloseOwnedClickHost();
         Status(GameDataAccess.DisabledReason(MemoryFeature.SpellBarData));
     }

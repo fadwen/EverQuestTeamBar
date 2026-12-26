@@ -24,6 +24,14 @@ internal partial class OverlayButtonEditor
     internal static void TestOverlayEditor(Action<bool, string> check, string output)
     {
         var theme = FloatingThemes.Presets.Single(p => p.Id == "dark");
+        var catalog = new AbilitySnapshot([
+            new(76, "Fixture spell", 1, null, "", 0), new(76, "Fixture AA", 0, null, "", 9),
+            new(76, "Fixture item", -1, null, "", 30), new(76, "Fixture item", -1, null, "", 30)]);
+        check(ButtonCooldownFields.Matches("Oak", catalog, "fiXT", null).Length == 3 &&
+            ButtonCooldownFields.Matches("Oak", catalog, "fixture", SpellTargetKind.Item)
+                is [{ Character: "Oak", Target: SpellTargetKind.Item, Name: "Fixture item", Id: 76 }] &&
+            ButtonCooldownFields.Matches("Oak", catalog, "AA", SpellTargetKind.Cooldown).Length == 0,
+            "Timer search keeps spell, item and AA IDs distinct, filters by source and lists duplicate items once.");
         CharacterProfile[] characters = [new("oak", "Oak"), new("birch", "Birch")];
         PersonaProfile[] personas = [new("oak-shaman", "oak", "Shaman")];
         var value = new StandaloneButton(1, "assist", "Assist & Attack", characters, personas,
@@ -68,10 +76,10 @@ internal partial class OverlayButtonEditor
         void Press(C.Button button) => button.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, button));
 
         SavedButton? picked = null;
-        ReusableAction[] Options(bool placing) => saved.Select(b => ReusableAction.ForButton(b.Value,
-            b.Value.Id == "assist" ? ["Oak · Quick actions"] : [], placing && b.Value.Id == "assist", _ => picked = b)).ToArray();
+        ReusableAction[] Options() => saved.Select(b => ReusableAction.ForButton(b.Value,
+            b.Value.Id == "assist" ? ["Oak · Quick actions"] : [], () => picked = b)).ToArray();
         var picker = AddActions(theme);
-        picker.HostPicker(new AddActionPicker("Quick actions", Options(true), _ => { }, null, _ => [], picker.Close));
+        picker.HostPicker(new AddActionPicker("Quick actions", Options(), _ => { }, null, _ => [], picker.Close));
         try
         {
             check(!picker.IsShortcutEditor && picker.HeaderGrip.Visibility == W.Visibility.Collapsed
@@ -79,17 +87,14 @@ internal partial class OverlayButtonEditor
                 "The saved-button picker keeps its anchored header and ordinary border.");
             Click(picker, "Use existing");
             Click(picker, "Assist & Attack");
-            check(!Find<C.Button>(picker, "Add linked action").IsEnabled && Find<C.Button>(picker, "Make independent copy").IsEnabled,
-                "A saved button already placed in the group only permits an independent copy.");
+            check(picked?.Value.Id == "assist", "A saved button opens its configuration immediately.");
             GroupEditorTests.Screenshot(picker.PanelRoot, output + ".button-picker.png");
             Find<C.TextBox>(picker, "Search saved actions").Text = "follow";
             check(Find<C.Button>(picker, "Follow Oak").IsEnabled
                 && !Descendants(picker.PanelRoot).OfType<C.Button>().Any(b => W.Automation.AutomationProperties.GetName(b) == "Assist & Attack"),
                 "Typing in the overlay picker filters saved buttons.");
             Click(picker, "Follow Oak");
-            check(picked == null, "Selecting a saved action inspects it without creating a placement.");
-            Click(picker, "Add linked action");
-            check(picked == saved[1], "Selecting a saved button passes its original definition directly to placement storage.");
+            check(picked == saved[1], "The filtered result passes its original definition to the editor without placing it.");
         }
         finally { picker.Close(); }
 
@@ -97,7 +102,7 @@ internal partial class OverlayButtonEditor
         bool canceled = false;
         GroupCommand? created = null;
         picked = null;
-        library.HostPicker(new AddActionPicker("", Options(false), command => created = command,
+        library.HostPicker(new AddActionPicker("", Options(), command => created = command,
             null, _ => [], () => canceled = true, manageLibrary: true));
         try
         {
@@ -178,16 +183,17 @@ internal partial class OverlayButtonEditor
             CheckPresetDetails(assistEditor, GroupCommand.Assist);
             var assist = Descendants(assistEditor.PanelRoot).OfType<SequenceActionEditor>().Single();
             check(assistSaved is null && assist.Advanced is not null && assist.Repeat is ActionRepeatFields &&
-                assist.Capture().RepeatAssistCharacters is null && assist.Capture().RepeatInterval is null,
+                assist.Capture() is { RepeatAssistLeader: null, RepeatAssistCharacters: null, RepeatInterval: null },
                 "An unchanged Assist shows repeat and shortcut controls while retaining absent defaults.");
             var skip = Find<C.CheckBox>(assistEditor,"Repeat Assist for Birch");
             skip.IsChecked = false;
             skip.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, skip));
+            Find<C.ComboBox>(assistEditor, "Repeat Assist leader").SelectedItem = "Birch";
             Find<C.TextBox>(assistEditor, "Maximum repeat seconds").Text = "5";
             Click(assistEditor, "Done");
-            check(assistSaved is { Rules.Length: 0, RepeatAssistCharacters: ["Oak"], RepeatInterval.MaximumMilliseconds: 5000 }
+            check(assistSaved is { Rules.Length: 0, RepeatAssistLeader: "Birch", RepeatAssistCharacters: ["Oak"], RepeatInterval.MaximumMilliseconds: 5000 }
                 && assistSaved.Preset == GroupCommand.Assist,
-                "The pencil saves repeat recipients and timing while retaining the group action.");
+                "The pencil saves repeat leader, recipients and timing while retaining the group action.");
         }
         finally { assistEditor.Close(); }
         StandaloneButton? targetSaved = null;
@@ -198,11 +204,34 @@ internal partial class OverlayButtonEditor
             Press(recipient.Add); Press(recipient.NewTarget);
             check(recipient.Member.Text == "Birch", "Target list excludes the character running the sequence.");
             Press(recipient.UseMember);
+            var timer = new ButtonCooldown("Oak", SpellTargetKind.AlternateAbility, 99, "Fixture AA");
+            Descendants(groupTargetEditor.PanelRoot).OfType<ButtonCooldownFields>().Single().Choose(timer);
             Click(groupTargetEditor, "Done");
+            check(targetSaved?.Cooldown == timer, "The pencil saves an AA timer without requiring a column or target effect.");
             check(targetSaved?.Rules.Any(r => r.Key == "Target Birch") == true,
                 "The overlay pencil saves a named group member instead of a physical slot.");
         }
         finally { groupTargetEditor.Close(); }
+
+        StandaloneButton? pageSaved = null;
+        var pageEditor = (OverlayButtonEditor)CreateEditor(theme, value with
+        {
+            RestoreHotbarPages = true,
+            Rules = [new(new(CharacterId: "birch"), new HotbarPageStep(2, 3).Key), .. value.Rules]
+        }, false, 1, b => pageSaved = b);
+        try
+        {
+            Layout(pageEditor);
+            var sequence = Descendants(pageEditor.PanelRoot).OfType<ButtonSequenceEditor>().Single();
+            check(sequence.RestorePages.Visibility == W.Visibility.Visible && sequence.RestoreHotbarPages,
+                "The pencil opens with the saved hotbar return option selected.");
+            sequence.RestorePages.IsChecked = false;
+            sequence.RestorePages.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, sequence.RestorePages));
+            Click(pageEditor, "Done");
+            check(pageSaved is { RestoreHotbarPages: false } && pageSaved.Rules[0].Key == new HotbarPageStep(2, 3).Key,
+                "Turning off automatic return in the pencil keeps the actual page switch.");
+        }
+        finally { pageEditor.Close(); }
 
         StandaloneButton? result = null;
         var editor = (OverlayButtonEditor)CreateEditor(theme, value, false, 2, b => result = b);
@@ -296,13 +325,59 @@ internal partial class OverlayButtonEditor
                 && sequences.Capture().SequenceEqual(captured) && Persona(creating).SequenceStatus.Text == "Uses all characters",
                 "All other characters reloads with muted inherited persona steps.");
             shared = (InlineSequenceRow)sequences.AllEditor.Content;
+            Press(shared.Add); Press(shared.NewPage);
+            shared.HotbarNumber.SelectedItem = 11;
+            shared.HotbarStepNumber.SelectedItem = 10;
+            Press(shared.CancelHotbar);
+            check(sequences.Capture().SequenceEqual(captured) && !creating.Recording,
+                "Canceling a page choice leaves the pencil sequence intact.");
+            Press(shared.Add); Press(shared.NewPage);
+            shared.HotbarNumber.SelectedItem = 11;
+            shared.HotbarStepNumber.SelectedItem = 10;
+            Press(shared.UseHotbar);
+            shared = (InlineSequenceRow)sequences.AllEditor.Content;
+            shared.Edit(shared.Actions.Last());
+            check(shared.ChangeHotbar.Visibility == W.Visibility.Visible && shared.Record.Visibility == W.Visibility.Collapsed,
+                "A page switch opens its own editor without a key recorder.");
+            shared.Pause.Text = "2";
+            Press(shared.ChangeHotbar);
+            check(shared.HotbarNumber.SelectedItem is 11 && shared.HotbarStepNumber.SelectedItem is 10,
+                "The pencil reopens on the stored hotbar and page.");
+            shared.HotbarNumber.SelectedItem = 2;
+            shared.HotbarStepNumber.SelectedItem = 3;
+            Press(shared.UseHotbar);
+            shared = (InlineSequenceRow)sequences.AllEditor.Content;
+            Press(shared.Add); Press(shared.NewHotbarButton);
+            shared.HotbarNumber.SelectedItem = 2;
+            shared.HotbarStepNumber.SelectedItem = 12;
+            Press(shared.UseHotbar);
+            var steps = sequences.Capture();
+            check(steps.Length == 3 && steps[1].Key == new HotbarPageStep(2, 3).Key && steps[1].PauseAfterMilliseconds == 2000 &&
+                steps[2].Key == new HotbarButtonStep(2, 12).Key && steps.All(r => r.Target.Audience == TeamAudience.AllOtherCharacters),
+                "The pencil preserves the pause and recipients when editing a page switch and appending a hotbar button.");
+            shared = (InlineSequenceRow)sequences.AllEditor.Content;
+            Press(shared.Add); Press(shared.NewText);
+            shared.TextEntry.Text = TypeTextStepTests.Example;
+            Layout(creating);
+            check(shared.TextPicker.Visibility == W.Visibility.Visible && !creating.Recording &&
+                shared.PressEnter.IsChecked == false && shared.UseText.IsEnabled,
+                "The pencil supports typed keys without capturing a shortcut or adding Enter.");
+            GroupEditorTests.Screenshot(shared.TextPicker, output + ".type-text.png");
+            shared.PressEnter.IsChecked = true;
+            Press(shared.UseText);
+            check(sequences.Capture().Last() is { Target.Audience: TeamAudience.AllOtherCharacters } typed &&
+                TypeTextStep.Parse(typed.Key) == new TypeTextStep(TypeTextStepTests.Example, true),
+                "The pencil retains the exact text, explicit Enter and recipient choice.");
+            sequences.RestorePages.IsChecked = true;
+            shared = (InlineSequenceRow)sequences.AllEditor.Content;
             shared.EnabledKey.IsChecked = false;
             shared.EnabledKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, shared.EnabledKey));
-            check(sequences.Capture().Length == 0 && sequences.SkipActive.IsChecked == false,
-                "Removing the shared sequence also clears its skip option.");
+            check(sequences.Capture().Length == 0 && sequences.SkipActive.IsChecked == false &&
+                !sequences.RestoreHotbarPages && sequences.RestorePages.Visibility == W.Visibility.Collapsed,
+                "Removing the last shared page sequence clears both skip and hotbar return options.");
             Click(creating, "Add to bar"); Find<C.TextBox>(creating, "Button name").Text = "Test";
             Click(creating, "Add to bar");
-            check(saves == 0 && creating.ErrorMessage.Text.Contains("record a key or target a group member"), "Incomplete in-overlay drafts stay open and never reach persistence.");
+            check(saves == 0 && creating.ErrorMessage.Text.Contains("add a key, text, group target or hotbar action"), "Incomplete in-overlay drafts stay open and never reach persistence.");
         }
         finally { creating.Close(); }
 
@@ -384,9 +459,19 @@ internal partial class OverlayButtonEditor
         {
             var minimum = Find<C.TextBox>(repeatEditor, "Minimum repeat seconds");
             var maximum = Find<C.TextBox>(repeatEditor, "Maximum repeat seconds");
-            check(minimum.Text == "1" && maximum.Text == "2" && minimum.IsEnabled && maximum.IsEnabled
-                && !Descendants(repeatEditor.PanelRoot).OfType<C.CheckBox>().Any(c => W.Automation.AutomationProperties.GetName(c) == "Repeat every"),
-                "Every button exposes editable hold-to-repeat bounds without a repeat checkbox or automatic start.");
+            var allow = Find<C.CheckBox>(repeatEditor, "Allow repeat on long press");
+            var fields = Descendants(repeatEditor.PanelRoot).OfType<SequenceActionEditor>().Single();
+            var timing = ((ActionRepeatFields)fields.Repeat!).Timing;
+            check(minimum.Text == "1" && maximum.Text == "2" && allow.IsChecked == true
+                && timing.Visibility == W.Visibility.Visible && fields.Behavior is ButtonSequenceEditor behavior
+                && ReferenceEquals(behavior.Parent, ((ActionRepeatFields)fields.Repeat!).Parent),
+                "The pencil groups existing sequences with the same enabled long-press option and timing.");
+            minimum.Text = "0";
+            allow.IsChecked = false;
+            check(timing.Visibility == W.Visibility.Collapsed && fields.Capture() is { AllowRepeat: false, RepeatInterval: null },
+                "An invalid pencil interval is discarded when long press is switched off.");
+            allow.IsChecked = true;
+            check(timing.Visibility == W.Visibility.Visible && minimum.Text == "1", "Rechecking shows the saved delay.");
             foreach (var invalid in new[] { ("", "2"), ("0", "2"), ("-1", "2"), ("NaN", "2"), ("3", "2"), ("1", "601") })
             {
                 minimum.Text = invalid.Item1; maximum.Text = invalid.Item2; Click(repeatEditor, "Done");
@@ -404,11 +489,49 @@ internal partial class OverlayButtonEditor
         var repeatDefault = (OverlayButtonEditor)CreateEditor(theme, value with { RepeatInterval = null }, false, 1, b => repeatResult = b);
         try
         {
+            repeatResult = null;
+            Click(repeatDefault, "Done");
+            check(repeatResult is null, "Closing an untouched button does not rewrite its saved revision.");
+            Find<C.TextBox>(repeatDefault, "Button name").Text = "Default repeat";
             Click(repeatDefault, "Done");
             check(repeatResult?.RepeatInterval is null && repeatResult?.Rules.SequenceEqual(value.Rules) == true,
                 "Saving a default interval preserves absent legacy configuration and all existing actions.");
         }
         finally { repeatDefault.Close(); }
+
+        var sizes = new List<OverlayButtonView?>();
+        int writes = 0;
+        var resizing = (OverlayButtonEditor)CreateEditor(theme, value, false, 1, _ => writes++,
+            view: OverlayButtonView.Compact, setView: sizes.Add);
+        try
+        {
+            var size = Find<C.ComboBox>(resizing, "Button size in this column");
+            size.SelectedIndex = (int)OverlayButtonView.SpellList;
+            check(resizing.FlushButtonEdit(), "A pencil size change can be flushed before navigation.");
+            size.SelectedIndex = (int)OverlayButtonView.Compact;
+            check(resizing.FlushButtonEdit(), "The original size can be restored without reopening the pencil.");
+            Click(resizing, "Done");
+            check(writes == 2 && sizes is [OverlayButtonView.SpellList, OverlayButtonView.Compact],
+                "Each size edit uses the latest placement and Done never duplicates an autosave.");
+        }
+        finally { resizing.Close(); }
+
+        var single = (OverlayButtonEditor)CreateEditor(theme, value with { AllowRepeat = false }, false, 1, b => repeatResult = b);
+        try
+        {
+            var allow = Find<C.CheckBox>(single, "Allow repeat on long press");
+            var repeat = Descendants(single.PanelRoot).OfType<ActionRepeatFields>().Single();
+            check(allow.IsChecked == false && repeat.Timing.Visibility == W.Visibility.Collapsed,
+                "An opted-out button opens with no timing fields in the pencil.");
+            allow.IsChecked = true;
+            repeat.Maximum.Text = "4";
+            allow.IsChecked = false;
+            repeatResult = null;
+            Click(single, "Done");
+            check(repeatResult is { AllowRepeat: false, RepeatInterval: { MinimumMilliseconds: 1500, MaximumMilliseconds: 4000 } },
+                "The pencil saves a new range even when long press is turned off before Done.");
+        }
+        finally { single.Close(); }
 
         var sequenceExample = value with
         {

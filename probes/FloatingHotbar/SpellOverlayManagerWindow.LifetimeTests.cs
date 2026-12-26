@@ -5,7 +5,7 @@ namespace TeamBar;
 public partial class SpellOverlayManagerWindow
 {
     private static async Task TestManagerLifetime(SpellOverlayDefinition definition, TargetCapture capture, SpellOverlayCatalog catalog,
-        Action<bool, string> check)
+        Action<bool, string> check, string? previewPath)
     {
         string fixturePath = Path.Combine(Path.GetTempPath(), "team-bar-overlay-lifetime-" + Guid.NewGuid().ToString("N"), "spell-overlays.json");
         var library = new SpellOverlayLibrary(1, [definition]);
@@ -70,10 +70,10 @@ public partial class SpellOverlayManagerWindow
         {
             manager.exiting = true; manager.Close(); display.Close();
         }
-        await TestOverlayRestart(definition, capture, fixturePath + ".restart", check);
+        await TestOverlayRestart(definition, capture, fixturePath + ".restart", check, previewPath);
     }
 
-    private static async Task TestOverlayRestart(SpellOverlayDefinition definition, TargetCapture capture, string folder, Action<bool, string> check)
+    private static async Task TestOverlayRestart(SpellOverlayDefinition definition, TargetCapture capture, string folder, Action<bool, string> check, string? previewPath)
     {
         string profile = Path.Combine(folder, "overlays.json"), settings = Path.Combine(folder, "preferences.json");
         definition = definition with { PersonaClass = capture.CharacterClass,
@@ -188,7 +188,7 @@ public partial class SpellOverlayManagerWindow
             check(store.Load().SpellOverlaysLoaded, "showing saved overlays immediately persists their loaded state");
             await first.TestInputStartupRecovery(check);
             await first.TestInputRosterRefresh(check);
-            await first.TestOverlayButtonWorkflow(definition.Id, buttonProfile, check);
+            await first.TestOverlayButtonWorkflow(definition.Id, buttonProfile, check, previewPath);
             await first.ExitOverlays(preserveLoadedState: true);
             check(first.closed && store.Load().SpellOverlaysLoaded, "application shutdown retains loaded overlays for next launch");
             var second = Create();

@@ -78,24 +78,34 @@ internal static class StandaloneTests
     {
         var assist = button with { GroupAction = TeamBar.GroupCommand.Assist.Trigger, Rules = [] };
         var follow = assist with { GroupAction = TeamBar.GroupCommand.Follow.Trigger };
-        Check(assist.ReceivesRepeatedAssist("NewCharacter") && !follow.CanRepeat && assist.CanRepeat &&
+        Check(assist.RepeatAssistLeader == null && assist.ReceivesRepeatedAssist("NewCharacter") && !follow.CanRepeatOnHold && assist.CanRepeatOnHold &&
+            !follow.CanRepeat && assist.CanRepeat &&
             !StandaloneButtons.Display(assist, clients).SingleClick && StandaloneButtons.Display(follow, clients).SingleClick,
             "Legacy Assist includes future members and Follow remains single-use.");
-        var chosen = assist with { RepeatAssistCharacters = ["Fellwort"], RepeatInterval = new(1500,3500) };
+        var chosen = assist with { RepeatAssistLeader = "Runa", RepeatAssistCharacters = ["Fellwort"], RepeatInterval = new(1500,3500) };
         var profile = Path.Combine(directory, "assist", "team.json");
         var path = StandaloneButtons.PathFor(profile, chosen.Id);
         var saved = StandaloneButtons.Save(path, chosen, null);
         var loaded = StandaloneButtons.Load(profile).Single().Value;
         var roster = StandaloneButtons.Resolve(loaded, clients);
+        Check(loaded.RepeatAssistLeader == "Runa" && StandaloneButtons.Display(loaded, clients).Targets is
+            [{ Character: "Click", Key: "Assist the character you’re playing" }, { Character: "Hold", Key: "Assist Runa" }],
+            "The saved repeat leader is distinct from the active character used for manual Assist.");
+        var singleClick = StandaloneButtons.Display(loaded with { AllowRepeat = false }, clients);
+        Check(singleClick.SingleClick && singleClick.Targets.All(t => t.Character != "Hold"),
+            "When long press is disabled, Assist omits the fixed leader hint for the hold gesture.");
         Check(loaded.ReceivesRepeatedAssist("fELLWORT") && !loaded.ReceivesRepeatedAssist("Runa") &&
             !loaded.ReceivesRepeatedAssist("NewCharacter") && roster.Length == clients.Length &&
             roster.All(t => t.RepeatInterval == chosen.RepeatInterval && t.GroupAction == chosen.GroupAction),
             "Assist stores a name-based allow-list for repeats and keeps the full roster for clicks.");
-        StandaloneButtons.Save(path, chosen with { RepeatAssistCharacters = [] }, saved);
+        StandaloneButtons.Save(path, chosen with { RepeatAssistLeader = null, RepeatAssistCharacters = [] }, saved);
         var manual = StandaloneButtons.Load(profile).Single().Value;
-        Check(manual.RepeatAssistCharacters is [] && !manual.ReceivesRepeatedAssist("Fellwort") &&
+        Check(manual.RepeatAssistLeader == null && !File.ReadAllText(path).Contains("RepeatAssistLeader") &&
+            manual.RepeatAssistCharacters is [] && !manual.ReceivesRepeatedAssist("Fellwort") &&
             StandaloneButtons.Resolve(manual, clients).Length == clients.Length, "Manual-only Assist round-trips without becoming all characters.");
         foreach (var invalid in new[] { button with { RepeatAssistCharacters = [] }, follow with { RepeatAssistCharacters = [] },
+            button with { RepeatAssistLeader = "Runa" }, follow with { RepeatAssistLeader = "Runa" },
+            assist with { RepeatAssistLeader = "Missing" }, assist with { RepeatAssistLeader = "" },
             follow with { RepeatInterval = new(1000,2000) }, assist with { RepeatInterval = new(999,1000) },
             assist with { RepeatAssistCharacters = ["Runa", "runa"] }, assist with { RepeatAssistCharacters = ["Missing"] } })
         {

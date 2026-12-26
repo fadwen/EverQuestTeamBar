@@ -31,13 +31,13 @@ internal sealed partial class SpellOverlayWindow
         SpellTile Tile(int index) => window.rows[(index + 1, bar.Spells[index].SpellId, false)];
         C.Border Button(string id) => window.dockRows.Single(r => r.Button.Id == id).Border;
         static string Tip(C.Border border) => border.ToolTip?.ToString() ?? "";
-        void Render(int? seconds, bool stale = false)
+        void Render(int? seconds, bool stale = false, AbilityAction? automaticSource = null)
         {
             window.SetClickContext(capture with { ObservedAtUtc = DateTimeOffset.UtcNow.AddSeconds(stale ? -5 : 0) });
             var state = SpellOverlayRules.Evaluate(bar, capture);
             window.Render(bar, state with { Rows = state.Rows.Select(r => r with
             {
-                Action = r.Rule.AutoKey ? new(r.Rule.SpellId, r.Name, 0, null, "Ambiguous AA binding", null)
+                Action = r.Rule.AutoKey ? automaticSource ?? new AbilityAction(r.Rule.SpellId, r.Name, 0, null, "Ambiguous AA binding", null)
                     : new(r.Rule.SpellId, r.Name, 1, r.EffectiveKey, "Gem", seconds)
             }).ToArray() });
         }
@@ -97,6 +97,24 @@ internal sealed partial class SpellOverlayWindow
             Render(null);
             check(Tip(Button("invis")).Contains("No matching persona") && Tip(Button("assist")).Contains("Saved action missing"),
                 "Wrong persona and missing saved-button references give different explanations.");
+            var command = new AbilityAction(automatic.SpellId, automatic.Name, 0, null, "Unbound AA", 0) { CanUseCommand = true };
+            Render(null, automaticSource: command);
+            var enabled = Tile(1);
+            var effective = window.clickRows.Single(r => r.Border == enabled.Border).Parent;
+            check(command.Command is { } typed && window.CanClickSpell(effective) && effective.ClickKey == command.AutomaticKey && automatic.ClickKey == null &&
+                enabled.Detail.Text.Contains("/alt activate") && Tip(enabled.Border).Contains(typed.Text) &&
+                Tip(enabled.Border).Contains("Enter") && !Tip(enabled.Border).Contains("unavailable") &&
+                Automation.GetName(enabled.Border).Contains(typed.Text),
+                "An unbound automatic AA shows the command with Enter and enables a click without storing a shortcut.");
+            Render(null, automaticSource: command with { Seconds = 8 });
+            check(!window.CanClickSpell(effective) && Tip(Tile(1).Border).Contains("0:08"),
+                "A command fallback cannot bypass a cooldown.");
+            var ring = automatic with { Name = "Ring +1", Target = SpellTargetKind.Item, View = OverlayButtonView.Compact };
+            bar = bar with { Spells = [manual, ring, original.Spells[2]] };
+            var item = command with { Gem = -1, Name = ring.Name };
+            Render(null, automaticSource: item);
+            check(item.Command is { } use && Tip(Tile(1).Border).Contains(use.Text) && Tip(Tile(1).Border).Contains("Enter"),
+                "Compact item hover preserves the exact EQ command, including a literal plus in the name.");
         }
         finally { window.Close(); }
     }

@@ -10,16 +10,37 @@
    <WrapPanel x:Name="Steps" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
     <TextBlock x:Name="SequenceStatus" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
     <Button x:Name="Add" Content="+" MinHeight="30" MinWidth="32" Padding="7,3" Margin="0,2,0,2" Foreground="{DynamicResource Accent}"
-            ToolTip="Record a key or target a group member" AutomationProperties.Name="Add action"/>
+            ToolTip="Add a key, text, group target or hotbar action" AutomationProperties.Name="Add action"/>
    </WrapPanel>
   </Grid>
   <Border x:Name="NewStep" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3" Visibility="Collapsed">
    <StackPanel>
     <WrapPanel>
-     <Button x:Name="NewKey" Style="{DynamicResource StepAction}" Content="Record key" AutomationProperties.Name="Record new key"/>
-     <Button x:Name="NewTarget" Style="{DynamicResource StepAction}" Content="Target group member" Margin="6,0,0,0"/>
+     <Button x:Name="NewKey" Style="{DynamicResource StepAction}" Content="Record key" AutomationProperties.Name="Record new key" Margin="0,0,6,5"/>
+     <Button x:Name="NewText" Style="{DynamicResource StepAction}" Content="Type text" Margin="0,0,6,5"/>
+     <Button x:Name="NewTarget" Style="{DynamicResource StepAction}" Content="Target group member" Margin="0,0,6,5"/>
+     <Button x:Name="NewPage" Style="{DynamicResource StepAction}" Content="Switch hotbar page" Margin="0,0,6,5"/>
+     <Button x:Name="NewHotbarButton" Style="{DynamicResource StepAction}" Content="Press hotbar button" Margin="0,0,6,5"/>
     </WrapPanel>
     <local:KeyChoice x:Name="NewKeyChoice"/>
+   </StackPanel>
+  </Border>
+  <Border x:Name="TextPicker" Visibility="Collapsed" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3">
+   <StackPanel>
+    <DockPanel Margin="0,0,0,6">
+     <TextBlock x:Name="TextCount" Foreground="{DynamicResource Muted}" FontSize="12" VerticalAlignment="Center" DockPanel.Dock="Right"/>
+     <TextBlock Text="Type text" Foreground="{DynamicResource Text}" FontWeight="SemiBold"/>
+    </DockPanel>
+    <TextBox x:Name="TextEntry" MinHeight="32" AcceptsReturn="False" TextWrapping="NoWrap" AutomationProperties.Name="Text to type"
+             ToolTip="For example, /useitem Really Long Item Name"/>
+    <TextBlock x:Name="TextProblem" TextWrapping="Wrap" Foreground="{DynamicResource Error}" FontSize="12" Margin="0,4,0,0"
+               AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+    <TextBlock Text="Sends each key exactly as entered, including a leading /. Team Bar doesn’t open chat for you." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,5,0,8"/>
+    <CheckBox x:Name="PressEnter" Style="{DynamicResource FloatingToggle}" Content="Press Enter after typing" IsChecked="False"/>
+    <WrapPanel Margin="0,9,0,0">
+     <Button x:Name="UseText" Content="Done" AutomationProperties.Name="Save text step" Style="{DynamicResource Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,0"/>
+     <Button x:Name="CancelText" Content="Cancel" AutomationProperties.Name="Cancel text step" Style="{DynamicResource Quiet}" MinHeight="30" Padding="10,4"/>
+    </WrapPanel>
    </StackPanel>
   </Border>
   <Border x:Name="MemberPicker" Visibility="Collapsed" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3">
@@ -32,31 +53,51 @@
     <TextBlock Text="Team Bar verifies the member before continuing. If unavailable, this recipient stops." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,5,0,0"/>
    </StackPanel>
   </Border>
+  <Border x:Name="HotbarPicker" Visibility="Collapsed" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3">
+   <StackPanel>
+    <TextBlock x:Name="HotbarTitle" Foreground="{DynamicResource Text}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+    <WrapPanel>
+     <StackPanel Margin="0,0,8,4">
+      <TextBlock Text="Hotbar" Margin="0,0,0,3"/>
+      <ComboBox x:Name="HotbarNumber" AutomationProperties.Name="Hotbar number" Width="74" MinHeight="30" MaxDropDownHeight="248"/>
+     </StackPanel>
+     <StackPanel Margin="0,0,8,4">
+      <TextBlock x:Name="HotbarStepLabel" Margin="0,0,0,3"/>
+      <ComboBox x:Name="HotbarStepNumber" Width="74" MinHeight="30" MaxDropDownHeight="248"/>
+     </StackPanel>
+     <Button x:Name="UseHotbar" Content="Done" VerticalAlignment="Bottom" Style="{DynamicResource Primary}" MinHeight="30" Padding="12,4" Margin="0,0,6,4"/>
+     <Button x:Name="CancelHotbar" Content="Cancel" VerticalAlignment="Bottom" Style="{DynamicResource Quiet}" MinHeight="30" Padding="10,4" Margin="0,0,0,4"/>
+    </WrapPanel>
+    <TextBlock x:Name="HotbarHint" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12" Margin="0,3,0,0"/>
+   </StackPanel>
+  </Border>
   <Border x:Name="Details" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,5,0,3" Visibility="Collapsed">
    <StackPanel>
     <WrapPanel x:Name="StepTools">
+     <Button x:Name="ChangeHotbar" Style="{DynamicResource StepAction}" Visibility="Collapsed"/>
+     <Button x:Name="ChangeText" Style="{DynamicResource StepAction}" Content="Edit text" Visibility="Collapsed"/>
      <Button x:Name="Retarget" Style="{DynamicResource StepAction}" Content="Change target" Visibility="Collapsed"/>
      <Button x:Name="Record" Style="{DynamicResource StepAction}" Content="Record again" AutomationProperties.Name="Record keypress"/>
      <StackPanel Orientation="Horizontal" Margin="4,2,10,2">
       <TextBlock Text="Pause after" VerticalAlignment="Center"/>
       <TextBox x:Name="Pause" Width="65" MaxLength="12" Margin="7,0,5,0" MinHeight="30" Padding="5,4"
-               AutomationProperties.Name="Pause after in seconds" ToolTip="Wait 0–600 seconds after this keypress. Use 0 for no pause."/>
+               AutomationProperties.Name="Pause after in seconds" ToolTip="Wait 0–600 seconds after this step. Use 0 for no pause."/>
       <TextBlock Text="s" VerticalAlignment="Center"/>
      </StackPanel>
      <Button x:Name="Earlier" Style="{DynamicResource StepAction}" Content="←" ToolTip="Move earlier" AutomationProperties.Name="Move earlier"/>
      <Button x:Name="Later" Style="{DynamicResource StepAction}" Content="→" ToolTip="Move later" AutomationProperties.Name="Move later"/>
-     <Button x:Name="Remove" Style="{DynamicResource StepAction}" Foreground="{DynamicResource Error}" Content="Remove key"/>
+     <Button x:Name="Remove" Style="{DynamicResource StepAction}" Foreground="{DynamicResource Error}" Content="Remove step"/>
     </WrapPanel>
     <local:KeyChoice x:Name="ChooseKey" Margin="0,0,0,4"/>
     <WrapPanel x:Name="StepOptions">
-     <Button x:Name="MoveTo" Style="{DynamicResource Quiet}" FontSize="12" MinHeight="30" Padding="5,3" Content="Move key to…"/>
+     <Button x:Name="MoveTo" Style="{DynamicResource Quiet}" FontSize="12" MinHeight="30" Padding="5,3" Content="Move step to…"/>
      <Button x:Name="Done" Content="Close step" MinHeight="30" Padding="12,4" Margin="6,2,0,2" Style="{DynamicResource Primary}"/>
     </WrapPanel>
     <StackPanel x:Name="Picker" Visibility="Collapsed">
      <TextBlock x:Name="Prompt" TextWrapping="Wrap" Margin="0,0,0,6"/>
-     <ComboBox x:Name="Options" AutomationProperties.Name="Move key to" Margin="0,0,0,6" DisplayMemberPath="Label" IsSynchronizedWithCurrentItem="False" MaxDropDownHeight="245"/>
+     <ComboBox x:Name="Options" AutomationProperties.Name="Move step to" Margin="0,0,0,6" DisplayMemberPath="Label" IsSynchronizedWithCurrentItem="False" MaxDropDownHeight="245"/>
      <WrapPanel>
-      <Button x:Name="Confirm" Content="Move key" MinHeight="30" Padding="12,4" Style="{DynamicResource Primary}"/>
+      <Button x:Name="Confirm" Content="Move step" MinHeight="30" Padding="12,4" Style="{DynamicResource Primary}"/>
       <Button x:Name="Cancel" Content="Cancel" MinHeight="30" Padding="10,4" Style="{DynamicResource Quiet}"/>
      </WrapPanel>
     </StackPanel>

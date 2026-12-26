@@ -60,6 +60,7 @@ public partial class SetupWindow : W.Window
         InitializePreferences(userSettings);
         if (!review && userSettings is null) actionReferencePath = SpellOverlayStore.DefaultPath;
         InitializeConnections();
+        InitializePerformanceMonitor();
         Title = $"{BuildEdition.Label} · {(review ? "Design review" : "Configuration")}";
         EditionTitle.Text = BuildEdition.Label;
         ButtonList.ItemsSource = standaloneDrafts; TeamCards.ItemsSource = clients;
@@ -104,6 +105,7 @@ public partial class SetupWindow : W.Window
     {
         if (loading || selected is null) return;
         selected.Rules = Sequences.Capture();
+        selected.RestoreHotbarPages = Sequences.RestoreHotbarPages;
     }
     private void LoadButton()
     {
@@ -123,8 +125,9 @@ public partial class SetupWindow : W.Window
             ButtonGuard.Visibility = Sequences.Visibility = preset is null ? W.Visibility.Visible : W.Visibility.Collapsed;
             ButtonAdvanced.Visibility = SequenceControls.Visibility =
                 selected.Document?.CanRepeat == false ? W.Visibility.Collapsed : W.Visibility.Visible;
-            SequenceControls.SetAssistRecipients(selected.Document, team.Characters);
-            Sequences.LoadButton(team, selected.Id, selected.Rules);
+            SequenceControls.AllowRepeat.IsChecked = selected.AllowRepeat;
+            SequenceControls.SetAssistSettings(selected.Document, team.Characters);
+            Sequences.LoadButton(team, selected.Id, selected.Rules, selected.RestoreHotbarPages);
             SequenceTargetRequirement.SelectedIndex = (int)selected.TargetRequirement;
             StopSequenceOnTargetChange.IsChecked = selected.StopOnTargetChange;
             RepeatMinimumSeconds.Text = selected.RepeatMinimumSeconds;
@@ -316,7 +319,7 @@ public partial class SetupWindow : W.Window
     private void AddLibraryButton(GroupCommand? command) => Act(() =>
     {
         LibrarySearch.Clear();
-        var draft = new ButtonDraft(new("button-" + Guid.NewGuid().ToString("N")[..8], command?.ButtonLabel ?? "", []));
+        var draft = new ButtonDraft(new("button-" + Guid.NewGuid().ToString("N")[..8], command?.ButtonLabel ?? "", [])) { AllowRepeat = false };
         draft.Document = DocumentFor(draft) with { GroupAction = command?.Trigger, Icon = command?.ButtonIcon };
         draft.Dirty = true;
         ActiveDrafts.Add(draft);

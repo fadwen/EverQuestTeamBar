@@ -5,10 +5,11 @@ namespace TeamBar;
 // Watched spells share the selected artwork and built-in fallback with buttons.
 internal sealed class SpellIcons
 {
-    internal BitmapSource? Get(int? id)
+    internal BitmapSource? Get(int? id) => Get(id, SpellTargetKind.Cooldown);
+    internal BitmapSource? Get(int? id, SpellTargetKind target)
     {
         if (id is null or < 0) return null;
-        return EqIconArtwork.Shared.Get("spell", id.Value);
+        return EqIconArtwork.Shared.Get(target == SpellTargetKind.Item ? "item" : "spell", id.Value);
     }
     internal static BitmapSource DecodeTga(byte[] bytes)
     {

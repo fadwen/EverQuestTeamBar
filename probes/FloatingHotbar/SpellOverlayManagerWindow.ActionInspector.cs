@@ -47,27 +47,27 @@ public partial class SpellOverlayManagerWindow
         var fields = new SequenceActionEditor(draft, places.Length,
             Record, CancelAttachedRecording, SetAttachedError, Icon, () => EqIconArtwork.Shared,
             inline && bar != null ? () => ActionEffectNames(bar) : null, view, settingsOwner,
-            places, () => FinishAttached(remove: false, detach: true));
-        if (draft.CanRepeat) fields.Advanced = ShortcutOptions(profile, source, Record);
+            places, () => ChangeAttachedPlacement(detach: true), review);
         attached = new(profile, ownerId, shared, group, source, view, fields);
+        if (draft.CanRepeat) fields.Advanced = ShortcutOptions(profile, () => attached?.Fields == fields ? attached.Source : source, Record);
         AttachedScroll.Content = fields;
         AttachedScroll.ScrollToHome();
         AttachedRemove.Visibility = inline || sharedGroupsSelected ? W.Visibility.Visible : W.Visibility.Collapsed;
-        AttachedSave.Content = "Done";
         AttachedInspector.Visibility = W.Visibility.Visible;
         I.KeyboardNavigation.SetTabNavigation(Editor, I.KeyboardNavigationMode.None);
         I.KeyboardNavigation.SetTabNavigation(DockInspector, I.KeyboardNavigationMode.None);
         fields.Changed += () =>
         {
             if (attached?.Fields != fields) return;
-            // Saving a shared action replaces all of its uses. Keep an incomplete
-            // edit local until it can be validated and explicitly committed.
             attached.Pending = true;
-            DockNavigation.IsEnabled = DockCommands.IsEnabled = PreviewPane.IsEnabled = false;
-            AttachedRemove.IsEnabled = false;
-            AttachedSave.Content = "Save";
+            SetAttachedBlocked(false);
+            ScheduleAutoSave();
         };
-        RefreshAttachedSelection();
+        // Shared placements are identified by the open edit, including when
+        // the picker opens a newly placed button without a preview click.
+        if (shared) RefreshActionRows();
+        else RefreshAttachedSelection();
+        RevealSelectedAction();
         RefreshActionDiagnosis();
     }
 
@@ -100,11 +100,51 @@ public partial class SpellOverlayManagerWindow
         if (recorder?.Current is { } target && AttachedScroll.IsAncestorOf(target.Button)) recorder.Stop();
     }
 
+    private void SetAttachedBlocked(bool blocked)
+    {
+        DockNavigation.IsEnabled = DockCommands.IsEnabled = PreviewPane.IsEnabled = AttachedRemove.IsEnabled = !blocked;
+        AttachedDiscard.Visibility = blocked ? W.Visibility.Visible : W.Visibility.Collapsed;
+        AttachedDone.Content = blocked ? "Retry" : "Done";
+    }
+
+    private bool FlushAttached()
+    {
+        if (attached is not { Pending: true } edit) return true;
+        try
+        {
+            var draft = edit.Fields.Capture();
+            var size = edit.Fields.ViewChange(edit.View);
+            var source = edit.Source;
+            if (!review)
+            {
+                var result = SaveOverlayButton(null, edit.OwnerId, edit.Profile, new(
+                    OverlayButtonAction.EditSynced, edit.Group.Side, edit.Group.Id, source, draft,
+                    PlacementId: source.Value.Id, View: size, SharedDock: edit.SharedDock));
+                source = result.Updated!;
+                edit.Fields.AcceptSaved(source.Value);
+            }
+            // Keep the same controls, caret and scroll position for the next edit.
+            attached = edit with { Source = source, View = size ?? edit.View, Pending = false };
+            SetAttachedBlocked(false);
+            SetAttachedError("");
+            RefreshAttachedSelection();
+            return true;
+        }
+        catch (Exception error)
+        {
+            SetAttachedError(error.Message);
+            SetAttachedBlocked(true);
+            SaveLabel("Unsaved");
+            return false;
+        }
+    }
+
     private bool LeaveAttached()
     {
-        if (attached?.Pending == true)
+        if (attached?.Pending == true && !FlushAutoSave())
         {
-            SetAttachedError("Save or cancel this edit before switching actions.");
+            // A sidebar click may already have moved the list selection.
+            RefreshNavigation();
             return false;
         }
         CloseAttached();
@@ -120,36 +160,45 @@ public partial class SpellOverlayManagerWindow
         RefreshActionDiagnosis();
         AttachedInspector.Visibility = W.Visibility.Collapsed;
         AttachedScroll.Content = null;
-        DockNavigation.IsEnabled = DockCommands.IsEnabled = PreviewPane.IsEnabled = AttachedRemove.IsEnabled = true;
+        SetAttachedBlocked(false);
         Editor.ClearValue(I.KeyboardNavigation.TabNavigationProperty);
         DockInspector.ClearValue(I.KeyboardNavigation.TabNavigationProperty);
         PreviewSelection.GetBindingExpression(W.UIElement.VisibilityProperty)?.UpdateTarget();
     }
 
-    private void SaveAttached_Click(object sender, W.RoutedEventArgs e) => FinishAttached(remove: false);
-    private void RemoveAttached_Click(object sender, W.RoutedEventArgs e) => FinishAttached(remove: true);
-    private void CancelAttached_Click(object sender, W.RoutedEventArgs e) => ReturnFromAttached();
-
-    private void FinishAttached(bool remove, bool detach = false)
+    private void DoneAttached_Click(object sender, W.RoutedEventArgs e)
     {
-        if (attached is not { } edit) return;
+        if (FlushAutoSave()) ReturnFromAttached();
+    }
+
+    private void DiscardAttached_Click(object sender, W.RoutedEventArgs e)
+    {
+        if (AttachedDiscard.Visibility != W.Visibility.Visible) return;
+        ReturnFromAttached();
+        if (dirty) return;
+        saveFailure = null;
+        SaveLabel("");
+        Status("");
+    }
+
+    private void RemoveAttached_Click(object sender, W.RoutedEventArgs e) => ChangeAttachedPlacement(detach: false);
+
+    private void ChangeAttachedPlacement(bool detach)
+    {
+        if (!FlushAutoSave() || attached is not { } edit) return;
         try
         {
-            if (remove || detach || edit.Pending)
+            if (!review)
             {
-                var draft = remove ? null : edit.Fields.Capture();
-                if (!review)
+                var action = detach ? OverlayButtonAction.Detach : OverlayButtonAction.Remove;
+                var result = SaveOverlayButton(null, edit.OwnerId, edit.Profile, new(
+                    action, edit.Group.Side, edit.Group.Id, edit.Source,
+                    PlacementId: edit.Source.Value.Id, SharedDock: edit.SharedDock));
+                if (detach)
                 {
-                    var action = remove ? OverlayButtonAction.Remove : detach ? OverlayButtonAction.Detach : OverlayButtonAction.EditSynced;
-                    string id = SaveOverlayButton(null, edit.OwnerId, edit.Profile, new(
-                        action, edit.Group.Side, edit.Group.Id, edit.Source, draft, PlacementId: edit.Source.Value.Id,
-                        View: remove ? null : edit.Fields.ViewChange(edit.View), SharedDock: edit.SharedDock));
-                    if (detach)
-                    {
-                        CloseAttached();
-                        Act(() => SelectPlacedButton(edit.OwnerId, edit.SharedDock, edit.Group.Id, id));
-                        return;
-                    }
+                    CloseAttached();
+                    Act(() => SelectPlacedButton(edit.OwnerId, edit.SharedDock, edit.Group.Id, result.ButtonId, edit.Group.Side));
+                    return;
                 }
             }
             ReturnFromAttached();
@@ -161,16 +210,17 @@ public partial class SpellOverlayManagerWindow
     {
         if (attached is not { } edit) return;
         CloseAttached();
-        if (edit.SharedDock) OpenSharedGroups(edit.OwnerId);
+        if (edit.SharedDock) OpenSharedGroups(edit.OwnerId, edit.Group.Side, edit.Group.Id);
         else if (edit.Group.Side == SpellDockSide.Inline) SelectPreviewColumn(edit.OwnerId);
     }
 
-    private C.Expander ShortcutOptions(string profile, SavedButton source, Action<C.Button,Action<string>> record)
+    private C.Expander ShortcutOptions(string profile, Func<SavedButton> currentSource, Action<C.Button,Action<string>> record)
     {
         var rows = new C.StackPanel { Margin = new(0,8,0,0) };
-        var options = new C.Expander { Header = "Advanced · Keyboard shortcuts", Content = rows, Margin = new(0,14,0,0) };
+        var options = new C.Expander { Header = "Advanced · Keyboard shortcuts", Content = rows };
         options.SetResourceReference(C.Control.ForegroundProperty, "Text");
         var prefix = KeyboardShortcuts.ProfilePrefix(profile);
+        var source = currentSource();
         var choices = KeyboardShortcuts.ButtonChoices(prefix, source.Value.Id, source.Value.ManagementName);
         var feedback = new C.TextBlock { TextWrapping = W.TextWrapping.Wrap };
         feedback.SetResourceReference(C.TextBlock.ForegroundProperty, "Muted");
@@ -186,7 +236,7 @@ public partial class SpellOverlayManagerWindow
         {
             try
             {
-                if (!review) StandaloneButtons.CheckUnchanged(StandaloneButtons.PathFor(profile, source.Value.Id), source.Bytes);
+                if (!review) StandaloneButtons.CheckUnchanged(StandaloneButtons.PathFor(profile, source.Value.Id), currentSource().Bytes);
                 var labels = KeyboardShortcuts.PageChoices.Concat(choices).ToArray();
                 preferences.UpdateKeyboardBindings(existing => KeyboardShortcuts.Change(existing, prefix, new(choice.Id, chord), labels));
                 if (!review)

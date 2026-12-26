@@ -8,6 +8,7 @@
   <ResourceDictionary>
    <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="/TeamBar;component/SequenceStyles.xaml"/>
+    <ResourceDictionary Source="/TeamBar;component/ScrollBarStyles.xaml"/>
    </ResourceDictionary.MergedDictionaries>
   <local:ButtonIconPreviewConverter x:Key="LibraryIconPreview" Size="22"/>
   <local:ButtonIconPreviewConverter x:Key="EditorIconPreview" Size="28" EmptyGlyph="＋"/>
@@ -56,13 +57,24 @@
    </StackPanel>
   </DataTemplate>
   <BooleanToVisibilityConverter x:Key="ShowWhenChecked"/>
+  <DataTemplate x:Key="MasterSlotHint">
+   <DockPanel Margin="4,2" VerticalAlignment="Center">
+    <Border Background="{DynamicResource SwapTargetSurface}" CornerRadius="3" Width="17" Height="17" Margin="0,0,6,0" VerticalAlignment="Center">
+     <TextBlock Text="★" FontFamily="Segoe UI Symbol" FontSize="13" Foreground="{DynamicResource SwapTargetStar}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <TextBlock Text="{Binding}" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+   </DockPanel>
+  </DataTemplate>
   <Style x:Key="MasterResolutionClickHint" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
    <Setter Property="Text" Value="{x:Static local:GameViewLayoutWindow.FixedPreviewClickHint}"/>
    <Setter Property="Margin" Value="4,2,0,2"/>
    <Setter Property="AutomationProperties.LiveSetting" Value="Polite"/>
    <Style.Triggers>
+    <Trigger Property="Tag" Value="Overlap">
+     <Setter Property="Text" Value="Overlapping windows use their own sizes for direct clicks. If the master overlaps, this applies to all windows."/>
+    </Trigger>
     <DataTrigger Binding="{Binding IsChecked}" Value="True">
-     <Setter Property="Text" Value="Click a preview to swap that character into the master slot."/>
+     <Setter Property="Visibility" Value="Collapsed"/>
     </DataTrigger>
    </Style.Triggers>
   </Style>
@@ -180,17 +192,6 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
-  <Style TargetType="ScrollBar">
-   <Setter Property="Width" Value="10"/><Setter Property="Background" Value="Transparent"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
-    <Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
-     <Track.DecreaseRepeatButton><RepeatButton x:Name="Before" Command="ScrollBar.PageUpCommand" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
-     <Track.Thumb><Thumb x:Name="Grip" MinHeight="24" Margin="2"><Thumb.Template><ControlTemplate TargetType="Thumb"><Border x:Name="Fill" Background="{DynamicResource Scrollbar}" CornerRadius="4"/><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Fill" Property="Background" Value="{DynamicResource ScrollbarHover}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-     <Track.IncreaseRepeatButton><RepeatButton x:Name="After" Command="ScrollBar.PageDownCommand" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
-    </Track></Grid>
-    <ControlTemplate.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="10"/><Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/><Setter TargetName="Grip" Property="MinHeight" Value="0"/><Setter TargetName="Grip" Property="MinWidth" Value="24"/><Setter TargetName="Before" Property="Command" Value="ScrollBar.PageLeftCommand"/><Setter TargetName="After" Property="Command" Value="ScrollBar.PageRightCommand"/></Trigger></ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
   <Style x:Key="LayoutSwitch" TargetType="CheckBox">
    <Setter Property="Foreground" Value="{DynamicResource Text}"/>
    <Setter Property="Cursor" Value="Hand"/>
@@ -255,18 +256,6 @@
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Choice" Property="BorderThickness" Value="3"/></Trigger>
     </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
-  </Style>
-  <Style TargetType="Expander">
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
-    <StackPanel>
-     <ToggleButton x:Name="HeaderToggle" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" HorizontalContentAlignment="Stretch" Foreground="{TemplateBinding Foreground}">
-      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border x:Name="FocusBorder" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="2"><ContentPresenter/></Border><ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="FocusBorder" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></ToggleButton.Template>
-      <DockPanel><TextBlock x:Name="Chevron" Text="›" FontSize="18" Margin="0,0,8,0" VerticalAlignment="Center" RenderTransformOrigin=".5,.5"/><ContentPresenter ContentSource="Header" VerticalAlignment="Center"/></DockPanel>
-     </ToggleButton>
-     <ContentPresenter x:Name="Body" Visibility="Collapsed" Margin="0,8,0,0"/>
-    </StackPanel>
-    <ControlTemplate.Triggers><Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/><Setter TargetName="Chevron" Property="RenderTransform"><Setter.Value><RotateTransform Angle="90"/></Setter.Value></Setter></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="StepAction" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -431,10 +420,27 @@
              <TextBlock MaxWidth="340" TextWrapping="Wrap" Text="Scale background views from the master resolution. Every assigned EQ window must use Windowed mode, including the master and previews."/>
             </CheckBox.ToolTip>
            </CheckBox>
-           <TextBlock x:Name="ScreenMasterResolutionClickNotice" Style="{StaticResource MasterResolutionClickHint}"
-                      DataContext="{Binding ElementName=ScreenSwappingSwitch}"
-                      MaxWidth="{Binding ActualWidth, ElementName=ScreenMatchMasterResolutionSwitch}"
-                      Visibility="{Binding IsChecked, ElementName=ScreenMatchMasterResolutionSwitch, Converter={StaticResource ShowWhenChecked}}"/>
+           <ContentControl x:Name="ScreenMasterSlotHint" ContentTemplate="{StaticResource MasterSlotHint}" HorizontalAlignment="Left"
+                           Visibility="{Binding IsEnabled, ElementName=ScreenSwappingSwitch, Converter={StaticResource ShowWhenChecked}}">
+            <ContentControl.Style>
+             <Style TargetType="ContentControl">
+              <Setter Property="Content" Value="Edit the layout to place the star on the master slot."/>
+              <Style.Triggers>
+               <DataTrigger Binding="{Binding Visibility, ElementName=InlineTools}" Value="Visible">
+                <Setter Property="Content" Value="Place the star on a slot to make it the master."/>
+               </DataTrigger>
+              </Style.Triggers>
+             </Style>
+            </ContentControl.Style>
+           </ContentControl>
+           <TextBlock x:Name="ScreenMasterResolutionClickNotice" DataContext="{Binding ElementName=ScreenSwappingSwitch}"
+                      MaxWidth="310" HorizontalAlignment="Left">
+            <TextBlock.Style>
+             <Style TargetType="TextBlock" BasedOn="{StaticResource MasterResolutionClickHint}">
+              <Setter Property="Visibility" Value="{Binding IsChecked, ElementName=ScreenMatchMasterResolutionSwitch, Converter={StaticResource ShowWhenChecked}}"/>
+             </Style>
+            </TextBlock.Style>
+           </TextBlock>
           </StackPanel>
          </WrapPanel>
          <TextBlock x:Name="ScreenSwapRedrawHint" Margin="0,2,0,0">
@@ -475,8 +481,12 @@
         <StackPanel x:Name="InlineTools" Visibility="Collapsed" Margin="0,10,0,0">
          <WrapPanel Margin="0,0,0,10">
           <StackPanel Width="180" Margin="0,0,8,0"><TextBlock Text="Screen" Style="{StaticResource Hint}"/><ComboBox x:Name="InlineScreenPicker" DisplayMemberPath="Label" AutomationProperties.Name="Screen to configure" SelectionChanged="InlineScreen_Changed"/></StackPanel>
-          <StackPanel Width="85" Margin="0,0,8,0"><TextBlock Text="Slots" Style="{StaticResource Hint}"/><ComboBox x:Name="InlineCapacity" AutomationProperties.Name="Slots on this screen" SelectionChanged="InlineGeometry_Changed"/></StackPanel>
-          <StackPanel Width="215" Margin="0,0,8,0"><TextBlock Text="Arrangement" Style="{StaticResource Hint}"/><ComboBox x:Name="InlineArrangement" DisplayMemberPath="Label" SelectedValuePath="Kind" AutomationProperties.Name="Arrangement" SelectionChanged="InlineGeometry_Changed"/></StackPanel>
+          <StackPanel Width="108" Margin="0,0,8,0"><TextBlock Text="Slots" Style="{StaticResource Hint}"/><ComboBox x:Name="InlineCapacity" AutomationProperties.Name="Slots on this screen" SelectionChanged="InlineGeometry_Changed"/></StackPanel>
+          <StackPanel x:Name="InlineArrangementOptions" Width="215" Margin="0,0,8,0"><TextBlock Text="Arrangement" Style="{StaticResource Hint}"/><ComboBox x:Name="InlineArrangement" DisplayMemberPath="Label" SelectedValuePath="Kind" AutomationProperties.Name="Arrangement" SelectionChanged="InlineGeometry_Changed"/></StackPanel>
+          <StackPanel x:Name="InlineCustomOptions" VerticalAlignment="Bottom" Orientation="Horizontal" Visibility="Collapsed">
+           <Button x:Name="InlineEditCustom" Click="InlineEditCustom_Click" Content="Edit layout" ToolTip="Arrange and preview the windows on this screen"/>
+           <TextBlock x:Name="InlineCustomCount" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+          </StackPanel>
           <StackPanel x:Name="InlineEdgeOptions" Width="115"><TextBlock Text="Preview edge" Style="{StaticResource Hint}"/><ComboBox x:Name="InlineEdge" AutomationProperties.Name="Preview strip edge" SelectionChanged="InlineGeometry_Changed"/></StackPanel>
          </WrapPanel>
          <WrapPanel x:Name="InlineOfflineRow" Visibility="Collapsed" Margin="0,0,0,8">
@@ -674,6 +684,7 @@
       <MenuItem Header="Floating placement…" Click="Placement_Click"/>
      </ContextMenu>
      <Style x:Key="LibraryRow" TargetType="ListBoxItem">
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="ContextMenu" Value="{StaticResource PlacementMenu}"/>
       <Setter Property="Height" Value="36"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="AutomationProperties.Name" Value="{Binding ManagementName}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><Grid Background="Transparent">
@@ -738,39 +749,44 @@
    </Border>
    <Border x:Name="ButtonEditor" Grid.Row="2" Grid.Column="2" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="24,18">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
-     <local:ActionEditor x:Name="ButtonActionEditor">
-      <local:ActionEditor.Identity>
+     <local:ButtonSettingsEditor x:Name="ButtonActionEditor">
+      <local:ButtonSettingsEditor.Identity>
        <StackPanel>
-        <TextBlock x:Name="ButtonHeading" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"/>
-        <ContentControl x:Name="ButtonUsage" HorizontalContentAlignment="Stretch"/>
+        <DockPanel>
+         <TextBlock x:Name="ButtonHeading" DockPanel.Dock="Right" Style="{StaticResource Hint}" Margin="8,1,0,0"/>
+         <TextBlock Text="Appearance" Style="{StaticResource ActionHeading}"/>
+        </DockPanel>
         <TextBlock Text="Button name (optional)" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
         <DockPanel>
          <Button x:Name="ChooseButtonIcon" Width="38" Height="36" Padding="2" Margin="0,0,6,0" Click="ChooseButtonIcon_Click"
                  Content="{Binding Icon, Converter={StaticResource EditorIconPreview}, Mode=OneWay}" ToolTip="Choose button icon" AutomationProperties.Name="Choose button icon"/>
          <TextBox x:Name="NameField" MaxLength="24" TextChanged="NameField_TextChanged" AutomationProperties.Name="Button name"/>
         </DockPanel>
+        <ContentControl x:Name="ButtonUsage" HorizontalContentAlignment="Stretch"/>
        </StackPanel>
-      </local:ActionEditor.Identity>
-      <local:ActionEditor.Behavior>
+      </local:ButtonSettingsEditor.Identity>
+      <local:ButtonSettingsEditor.Behavior>
        <StackPanel>
         <TextBlock x:Name="ButtonConflictMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
         <local:GroupActionDetails x:Name="GroupButtonHint"/>
-        <local:ButtonSequenceEditor x:Name="Sequences" Margin="0,12,0,0"/>
+        <local:ButtonSequenceEditor x:Name="Sequences"/>
         <TextBlock x:Name="ButtonValidationMessage" Foreground="{DynamicResource Error}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
        </StackPanel>
-      </local:ActionEditor.Behavior>
-      <local:ActionEditor.Repeat>
+      </local:ButtonSettingsEditor.Behavior>
+      <local:ButtonSettingsEditor.Repeat>
        <local:ActionRepeatFields x:Name="SequenceControls"/>
-      </local:ActionEditor.Repeat>
-      <local:ActionEditor.Guard>
+      </local:ButtonSettingsEditor.Repeat>
+      <local:ButtonSettingsEditor.Guard>
        <local:ActionGuardFields x:Name="ButtonGuard"/>
-      </local:ActionEditor.Guard>
-      <local:ActionEditor.Tracking>
+      </local:ButtonSettingsEditor.Guard>
+      <local:ButtonSettingsEditor.Cooldown>
+       <local:ButtonCooldownFields x:Name="ButtonReuse" Visibility="Collapsed"/>
+      </local:ButtonSettingsEditor.Cooldown>
+      <local:ButtonSettingsEditor.Tracking>
        <local:TrackedEffectFields x:Name="ButtonEffect" Visibility="Collapsed"/>
-      </local:ActionEditor.Tracking>
-      <local:ActionEditor.Display>
+      </local:ButtonSettingsEditor.Tracking>
+      <local:ButtonSettingsEditor.Display>
        <StackPanel x:Name="RecipientPanel" Margin="0,14,0,0">
-        <TextBlock Text="Display in this location" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"/>
         <CheckBox x:Name="FloatButton" Content="Show as a floating button" ToolTip="Connect to the selected characters and show this button after its mappings are saved." Style="{StaticResource FloatingToggle}" Checked="FloatButton_Changed" Unchecked="FloatButton_Changed"/>
         <TextBlock Text="Grouped buttons and keyboard shortcuts still work when this is off." Style="{StaticResource Hint}" Margin="0,5,0,0"/>
         <TextBlock Text="Overlay display" Style="{StaticResource Hint}" Margin="0,10,0,5"/>
@@ -785,16 +801,16 @@
          </StackPanel>
         </Expander>
        </StackPanel>
-      </local:ActionEditor.Display>
-      <local:ActionEditor.Advanced>
-       <StackPanel x:Name="ButtonAdvanced" Margin="0,12,0,0">
+      </local:ButtonSettingsEditor.Display>
+      <local:ButtonSettingsEditor.Advanced>
+       <StackPanel x:Name="ButtonAdvanced">
         <Expander Header="Advanced · Keyboard shortcuts" Foreground="{DynamicResource Text}" HorizontalContentAlignment="Stretch">
          <StackPanel x:Name="ButtonShortcutRows" Margin="0,6,0,0"/>
         </Expander>
         <TextBlock x:Name="ButtonShortcutFeedback" Style="{StaticResource FeedbackLine}" Foreground="{DynamicResource Unsaved}"/>
        </StackPanel>
-      </local:ActionEditor.Advanced>
-     </local:ActionEditor>
+      </local:ButtonSettingsEditor.Advanced>
+     </local:ButtonSettingsEditor>
     </ScrollViewer>
    </Border>
    <Border x:Name="GroupEditor" Grid.Row="2" Grid.Column="2" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="24,18">
@@ -947,12 +963,23 @@
    </Border>
    <Border x:Name="DiagnosticPreferencePanel" Grid.Column="2" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}"
            BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="24,20" IsVisibleChanged="DiagnosticVisibility_Changed">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
+    <Grid>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <DockPanel Margin="0,0,0,14">
+      <Button DockPanel.Dock="Right" x:Name="DiagnosticRefresh" Content="Refresh" Padding="12,5" MinHeight="30" Click="DiagnosticRefresh_Click"
+              Visibility="{Binding IsChecked,ElementName=InventoryTab,Converter={StaticResource ShowWhenChecked}}"/>
+      <Button DockPanel.Dock="Right" x:Name="RefreshAllMemory" Content="Refresh memory for all" Padding="12,5" MinHeight="30"
+              Visibility="{Binding IsChecked,ElementName=PerformanceTab,Converter={StaticResource ShowWhenChecked}}"
+              IsEnabled="False" Click="RefreshMemory_Click" ToolTip="Trim resident RAM once for each available EQ client."/>
+      <WrapPanel>
+       <RadioButton x:Name="InventoryTab" Content="Inventory key test" IsChecked="True" GroupName="DiagnosticSection" Style="{StaticResource Mode}" Padding="12,8" Margin="0,0,6,0"/>
+       <RadioButton x:Name="IgnoredShortcutsTab" Content="Ignored shortcuts" GroupName="DiagnosticSection" Style="{StaticResource Mode}" Padding="12,8" Margin="0,0,6,0"/>
+       <RadioButton x:Name="PerformanceTab" Content="Performance" GroupName="DiagnosticSection" Style="{StaticResource Mode}" Padding="12,8"/>
+      </WrapPanel>
+     </DockPanel>
+    <ScrollViewer x:Name="InventoryView" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"
+                  Visibility="{Binding IsChecked,ElementName=InventoryTab,Converter={StaticResource ShowWhenChecked}}">
      <StackPanel>
-      <DockPanel>
-       <Button DockPanel.Dock="Right" x:Name="DiagnosticRefresh" Content="Refresh" Padding="12,5" MinHeight="30" Click="DiagnosticRefresh_Click"/>
-       <TextBlock Text="Inventory key test" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
-      </DockPanel>
       <TextBlock Style="{StaticResource Hint}" Margin="0,5,0,16" Text="Pause pass-throughs and repeats, then select one character to test."/>
       <TextBlock x:Name="DiagnosticNotice" TextWrapping="Wrap" Foreground="{DynamicResource WarningText}" Margin="0,0,0,12" AutomationProperties.LiveSetting="Polite"/>
       <StackPanel x:Name="DiagnosticTable" Visibility="Collapsed">
@@ -1015,12 +1042,110 @@
       </Border>
       <TextBlock x:Name="DiagnosticGroupCheck" Style="{StaticResource Hint}" Margin="0,12,0,0" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
       <WrapPanel Margin="0,16,0,0">
-       <Button x:Name="DiagnosticCopy" Content="Copy results" Click="DiagnosticCopy_Click" ToolTip="Copy a local summary without names, paths or game data." Padding="12,6" MinHeight="32" Margin="0,0,8,0"/>
+       <Button x:Name="DiagnosticCopy" Content="Copy results" Click="DiagnosticCopy_Click" ToolTip="Copy test results and recent ignored shortcuts without character names, file paths or chat." Padding="12,6" MinHeight="32" Margin="0,0,8,0"/>
        <Button x:Name="DiagnosticLogs" Content="Open session logs" Click="OpenConnectionLogs_Click" Padding="12,6" MinHeight="32"/>
       </WrapPanel>
       <TextBlock x:Name="DiagnosticFeedback" Margin="0,6,0,0" Style="{StaticResource Hint}" AutomationProperties.LiveSetting="Polite"/>
      </StackPanel>
     </ScrollViewer>
+    <Grid x:Name="IgnoredShortcutsView" Grid.Row="1" Visibility="{Binding IsChecked,ElementName=IgnoredShortcutsTab,Converter={StaticResource ShowWhenChecked}}">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <DockPanel Margin="0,0,0,10">
+      <StackPanel x:Name="IgnoredShortcutActions" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed">
+       <Button x:Name="IgnoredShortcutCopy" Content="Copy results" Click="DiagnosticCopy_Click" ToolTip="Copy only the ignored shortcuts shown here." Padding="12,6" MinHeight="32" Margin="8,0"/>
+       <Button x:Name="IgnoredShortcutClear" Content="Clear" Click="IgnoredShortcutClear_Click" Padding="12,6" MinHeight="32"
+               AutomationProperties.Name="Clear ignored shortcut history" ToolTip="Clear this history and keep all shortcut assignments."/>
+      </StackPanel>
+      <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Text="This session · Newest first · Local time"/>
+     </DockPanel>
+     <TextBlock x:Name="IgnoredShortcutFeedback" Grid.Row="1" AutomationProperties.LiveSetting="Polite">
+      <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+       <Setter Property="Margin" Value="0,0,0,8"/>
+       <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+      </Style></TextBlock.Style>
+     </TextBlock>
+     <TextBlock x:Name="IgnoredShortcutEmpty" Grid.Row="2" Margin="0,8,0,0" TextWrapping="Wrap"
+                Text="No ignored shortcuts to show. Try a configured shortcut in an EQ window."/>
+     <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"
+                   Visibility="{Binding Visibility,ElementName=IgnoredShortcutActions}">
+      <ItemsControl x:Name="IgnoredShortcutList" AutomationProperties.Name="Recently ignored keyboard shortcuts">
+       <ItemsControl.ItemTemplate>
+        <DataTemplate>
+         <Border Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" CornerRadius="8" Padding="13,10" Margin="0,0,0,6">
+          <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Text}"/>
+         </Border>
+        </DataTemplate>
+       </ItemsControl.ItemTemplate>
+      </ItemsControl>
+     </ScrollViewer>
+    </Grid>
+    <ScrollViewer x:Name="PerformanceView" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0"
+                  Visibility="{Binding IsChecked,ElementName=PerformanceTab,Converter={StaticResource ShowWhenChecked}}">
+     <StackPanel>
+      <TextBlock x:Name="PerformanceStatus" Style="{StaticResource Hint}" Margin="0,5,0,14"/>
+      <StackPanel x:Name="PerformanceTable" Visibility="Collapsed">
+       <Grid Margin="14,0,14,6">
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition Width="*"/><ColumnDefinition Width="66"/><ColumnDefinition Width="102"/><ColumnDefinition Width="102"/><ColumnDefinition Width="140"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="Character" Style="{StaticResource Hint}"/>
+        <TextBlock Grid.Column="1" Text="CPU" Style="{StaticResource Hint}" HorizontalAlignment="Right" ToolTip="Share of total processor capacity"/>
+        <TextBlock Grid.Column="2" Text="Resident RAM" Style="{StaticResource Hint}" HorizontalAlignment="Right" ToolTip="Memory currently in physical RAM"/>
+        <TextBlock Grid.Column="3" Text="Private" Style="{StaticResource Hint}" HorizontalAlignment="Right" ToolTip="Memory committed exclusively to this EQ client"/>
+       </Grid>
+       <ItemsControl x:Name="PerformanceClients" AutomationProperties.Name="EverQuest client performance">
+        <ItemsControl.ItemTemplate>
+         <DataTemplate>
+          <Border Background="{DynamicResource Sidebar}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" CornerRadius="8" Padding="13,10" Margin="0,0,0,6">
+           <StackPanel>
+            <Grid>
+             <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/><ColumnDefinition Width="66"/><ColumnDefinition Width="102"/><ColumnDefinition Width="102"/><ColumnDefinition Width="140"/>
+             </Grid.ColumnDefinitions>
+             <StackPanel VerticalAlignment="Center">
+              <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+              <TextBlock Text="{Binding Performance.Uptime}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+             </StackPanel>
+             <TextBlock Text="{Binding Performance.Cpu}" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+             <StackPanel Grid.Column="2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Performance.Resident}" HorizontalAlignment="Right" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Performance.ResidentChange}" Style="{StaticResource Hint}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
+             </StackPanel>
+             <StackPanel Grid.Column="3" VerticalAlignment="Center">
+              <TextBlock Text="{Binding Performance.Private}" HorizontalAlignment="Right"/>
+              <TextBlock Text="{Binding Performance.PrivateChange}" Style="{StaticResource Hint}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
+             </StackPanel>
+             <Button Grid.Column="4" Content="Refresh memory" HorizontalAlignment="Right" Padding="10,5" MinHeight="30" FontSize="13"
+                     AutomationProperties.Name="{Binding Name, StringFormat='Refresh memory for {0}'}"
+                     IsEnabled="{Binding Performance.Available}" Click="RefreshMemory_Click"/>
+            </Grid>
+            <TextBlock Text="{Binding Performance.Result}" AutomationProperties.LiveSetting="Polite">
+             <TextBlock.Style>
+              <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+               <Setter Property="Margin" Value="0,7,0,0"/>
+               <Setter Property="Foreground" Value="{DynamicResource Success}"/>
+               <Style.Triggers>
+                <DataTrigger Binding="{Binding Performance.Problem}" Value="True"><Setter Property="Foreground" Value="{DynamicResource WarningText}"/></DataTrigger>
+                <DataTrigger Binding="{Binding Performance.Result}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+               </Style.Triggers>
+              </Style>
+             </TextBlock.Style>
+            </TextBlock>
+           </StackPanel>
+          </Border>
+         </DataTemplate>
+        </ItemsControl.ItemTemplate>
+       </ItemsControl>
+       <TextBlock x:Name="MemoryFeedback" Margin="0,5,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+        <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+         <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+        </Style.Triggers></Style></TextBlock.Style>
+       </TextBlock>
+       <TextBlock Style="{StaticResource Hint}" Margin="0,12,0,0" Text="Refreshing trims resident RAM once. EQ may stutter briefly as it reloads data. Private memory stays allocated."/>
+      </StackPanel>
+     </StackPanel>
+    </ScrollViewer>
+    </Grid>
    </Border>
   </Grid>
   <Border x:Name="FloatingPreferencePanel" Margin="268,14,26,14" Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelLine}" BorderThickness="1" Padding="28,24">

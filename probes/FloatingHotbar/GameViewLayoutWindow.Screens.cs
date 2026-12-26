@@ -18,9 +18,11 @@ public partial class GameViewLayoutWindow
         internal int Count = plan.Count;
         internal GameViewKind Kind = plan.Kind;
         internal GameViewEdge Edge = plan.Edge;
-        internal readonly string[] Characters = new string[6];
-        internal readonly GameViewWindow?[] Windows = new GameViewWindow?[6];
-        internal GameViewScreen Plan => new(Device, Kind, Count, Edge, MonitorId);
+        internal GameViewCustom? Custom = plan.Custom;
+        internal object CapacityChoice => Custom is null ? Count : GameViewCustomDraft.Option;
+        internal readonly string[] Characters = Enumerable.Repeat("", GameViewCustomDraft.Limit).ToArray();
+        internal readonly GameViewWindow?[] Windows = new GameViewWindow?[GameViewCustomDraft.Limit];
+        internal GameViewScreen Plan => new(Device, Kind, Count, Edge, MonitorId) { Custom = this.Custom };
         internal bool HasAssignments => Characters.Any(name => !string.IsNullOrEmpty(name)) || Windows.Any(w => w is not null);
 
         internal void Use(Display? display)
@@ -99,7 +101,7 @@ public partial class GameViewLayoutWindow
     private void SetMasterChoices(ScreenDraft? previous, int local)
     {
         var choices = screens.Where(s => s.Count > 0).ToArray();
-        bool removed = previous is not null && (!choices.Contains(previous) || local >= previous.Count);
+        bool removed = previous is not null && (!choices.Contains(previous) || local < 0 || local >= previous.Count);
         if (explicitSwapTarget && removed)
         {
             explicitSwapTarget = false;
@@ -137,7 +139,7 @@ public partial class GameViewLayoutWindow
         ReplacementScreen.ItemsSource = canMove ? available : [];
         ReplacementScreen.SelectedIndex = canMove ? 0 : -1;
         EditingScreenTitle.Text = selected?.Display?.ToString() ?? selected?.Label ?? "No connected screens";
-        Capacity.SelectedItem = selected?.Count;
+        Capacity.SelectedItem = selected?.CapacityChoice;
         SetArrangements(selected?.Kind ?? GameViewKind.EqualSplit);
         Edge.SelectedItem = selected?.Edge ?? GameViewEdge.Bottom;
         for (int i = 0; i < SlotRows.Length; i++)
@@ -171,13 +173,15 @@ public partial class GameViewLayoutWindow
     }
 
     private Rectangle SlotArea(ScreenDraft screen) =>
-        (OverlapTaskbar.IsChecked == true ? screen.Display?.Bounds : screen.Display?.WorkArea) ?? new Rectangle(0, 0, 1920, 1080);
+        (OverlapTaskbar.IsChecked == true ? screen.Display?.Bounds : screen.Display?.WorkArea)
+        ?? new Rectangle(0, 0, screen.Custom?.Width ?? 1920, screen.Custom?.Height ?? 1080);
 
     private GameViewMapSlot[] PreviewSlots(ScreenDraft screen)
     {
         if (screen.Count == 0) return [];
         bool current = screen == editing;
-        var areas = GameViewGeometry.Slots(current ? Kind : screen.Kind, SlotArea(screen), screen.Count, current ? StripEdge : screen.Edge);
+        var plan = current ? screen.Plan with { Kind = Kind, Edge = StripEdge } : screen.Plan;
+        var areas = GameViewGeometry.Slots(plan, SlotArea(screen));
         var slots = new GameViewMapSlot[areas.Length];
         int target = UsesSwapTarget && MasterScreen.SelectedItem == screen ? MasterSeat.SelectedIndex : -1;
         for (int i = 0; i < areas.Length; i++)
@@ -309,7 +313,7 @@ public partial class GameViewLayoutWindow
         var first = plans[0];
         return new(name, first.Kind, first.Monitor, swapping, characters)
         {
-            Screens = plans.Length > 1 || first.MonitorId is not null ? plans : null,
+            Screens = plans.Length > 1 || first.MonitorId is not null || first.Custom is not null ? plans : null,
             MasterSlot = masterIndex,
             AddSwapButton = AddSwapButton.IsChecked == true,
             SwapButtonStyle = ButtonAppearance.ButtonStyle,

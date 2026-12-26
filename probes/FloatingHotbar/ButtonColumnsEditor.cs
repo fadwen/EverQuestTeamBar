@@ -31,7 +31,6 @@ internal sealed class ButtonColumnsEditor : C.UserControl
         Content = scroll;
         this.fitColumnPair = fitColumnPair;
         if (!fitColumnPair) return;
-        scroll.Resources[typeof(C.Primitives.ScrollBar)] = new W.Style(typeof(C.Primitives.ScrollBar));
         scroll.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;

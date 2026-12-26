@@ -1,0 +1,66 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <!-- The system ScrollViewer paints the corner between two visible tracks. -->
+ <Style TargetType="ScrollViewer">
+  <Style.Resources>
+   <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="Transparent"/>
+  </Style.Resources>
+ </Style>
+ <ControlTemplate x:Key="ScrollPage" TargetType="RepeatButton">
+  <Border Background="Transparent"/>
+ </ControlTemplate>
+ <ControlTemplate x:Key="ScrollGrip" TargetType="Thumb">
+  <Border Background="Transparent">
+   <Border x:Name="Fill" Background="{DynamicResource Scrollbar}" CornerRadius="4" Margin="2"/>
+  </Border>
+  <ControlTemplate.Triggers>
+   <Trigger Property="IsMouseOver" Value="True">
+    <Setter TargetName="Fill" Property="Background" Value="{DynamicResource ScrollbarHover}"/>
+   </Trigger>
+   <Trigger Property="IsDragging" Value="True">
+    <Setter TargetName="Fill" Property="Background" Value="{DynamicResource ScrollbarHover}"/>
+   </Trigger>
+  </ControlTemplate.Triggers>
+ </ControlTemplate>
+ <Style TargetType="ScrollBar">
+  <Setter Property="Background" Value="Transparent"/>
+  <Setter Property="MinWidth" Value="0"/>
+  <Setter Property="MinHeight" Value="0"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="ScrollBar">
+     <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
+      <Track.DecreaseRepeatButton>
+       <RepeatButton x:Name="Before" Template="{StaticResource ScrollPage}" Command="ScrollBar.PageUpCommand" Focusable="False"/>
+      </Track.DecreaseRepeatButton>
+      <Track.Thumb>
+       <Thumb x:Name="Grip" Template="{StaticResource ScrollGrip}" MinHeight="24"/>
+      </Track.Thumb>
+      <Track.IncreaseRepeatButton>
+       <RepeatButton x:Name="After" Template="{StaticResource ScrollPage}" Command="ScrollBar.PageDownCommand" Focusable="False"/>
+      </Track.IncreaseRepeatButton>
+     </Track>
+     <ControlTemplate.Triggers>
+      <Trigger Property="Orientation" Value="Horizontal">
+       <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+       <Setter TargetName="Grip" Property="MinHeight" Value="0"/>
+       <Setter TargetName="Grip" Property="MinWidth" Value="24"/>
+       <Setter TargetName="Before" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+       <Setter TargetName="After" Property="Command" Value="ScrollBar.PageRightCommand"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+  <Style.Triggers>
+   <Trigger Property="Orientation" Value="Vertical">
+    <Setter Property="Width" Value="10"/>
+    <Setter Property="Height" Value="Auto"/>
+   </Trigger>
+   <Trigger Property="Orientation" Value="Horizontal">
+    <Setter Property="Width" Value="Auto"/>
+    <Setter Property="Height" Value="10"/>
+   </Trigger>
+  </Style.Triggers>
+ </Style>
+</ResourceDictionary>

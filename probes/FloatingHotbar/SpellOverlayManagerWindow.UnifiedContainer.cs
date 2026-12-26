@@ -10,9 +10,9 @@ public partial class SpellOverlayManagerWindow
         {
             if(group.Container is not { DockGroups: not null } container) continue;
             var visible=group.Visible;
-            if(visible.Length==0) continue;
-            var host=floating[visible[0].Id];hosts[container.Id]=host;
-            foreach(var bar in visible.Skip(1)) owners[floating[bar.Id]]=host;
+            if(group.Host is not { } hostBar) continue;
+            var host=floating[hostBar.Id];hosts[container.Id]=host;
+            foreach(var bar in visible.Where(b => b.Id != hostBar.Id)) owners[floating[bar.Id]]=host;
         }
         // Only detach relationships that changed. Detaching unchanged members lets a
         // resized host cover them before placement runs, even when their bounds are unchanged.
@@ -23,11 +23,13 @@ public partial class SpellOverlayManagerWindow
             if(pair.Value.Owner is SpellOverlayWindow owner && !ReferenceEquals(owner,hosts.GetValueOrDefault(pair.Key.Container))) pair.Value.Owner=null;
     }
 
-    private void PlaceUnifiedContainer(SpellBarContainer container,SpellOverlayDefinition[] visible,GameFrame anchor,bool editing,
+    private void PlaceUnifiedContainer(SpellBarContainer container,SpellOverlayDefinition[] visible,SpellOverlayDefinition hostBar,GameFrame anchor,bool editing,
         HashSet<(string Container,string? Before)> liveSlots)
     {
-        var root=visible[0];var host=floating[root.Id];
-        foreach(var bar in visible) floating[bar.Id].ConfigureUnified(container.Name,bar.Id==root.Id);
+        // The first visible column remains the placement anchor even if another
+        // column supplies the window and target context for the shared controls.
+        var root=visible[0];var host=floating[hostBar.Id];
+        foreach(var bar in visible) floating[bar.Id].ConfigureUnified(container.Name,bar.Id==hostBar.Id);
         var inner=visible.ToDictionary(b=>b.Id,b=>floating[b.Id].MeasureInnerColumn(b));
         var widths=new List<double>();var indices=new Dictionary<string,int>();var slots=new List<(int Index,string? Before,string Label)>();
         bool reordering=editing && activeContainerBarDrag?.ContainerId==container.Id;
@@ -42,8 +44,8 @@ public partial class SpellOverlayManagerWindow
                 slots.Add((widths.Count,after?.Id,after is null?"After "+bar.EditorName:"Before "+after.EditorName));widths.Add(SpellContainerSlotWindow.StripWidth);
             }
         }
-        host.ArrangeInnerColumns(widths.ToArray(),Math.Max(inner.Values.Max(v=>v.Height),editing?220:0),indices[root.Id]);
-        var natural=host.ColumnNaturalSize(root);
+        host.ArrangeInnerColumns(widths.ToArray(),Math.Max(inner.Values.Max(v=>v.Height),editing?220:0),indices[hostBar.Id]);
+        var natural=host.ColumnNaturalSize(hostBar);
         var areas=ReadDesktopAreas();
         var area=root.FollowCharacterWindow?anchor.Area:SpellOverlayLayout.DesktopFrame(root.FreePosition is {} p?new(p.X,p.Y):anchor.Area.Location,areas).Area;
         double fit=Math.Min(1,Math.Min((double)area.Width/natural.Width,(double)area.Height/natural.Height));
@@ -58,9 +60,9 @@ public partial class SpellOverlayManagerWindow
         }
         origin=PreviewColumnOrigin(container.Id,origin);
         origin=WindowLayouts.Clamp(origin,size,[area]);
-        host.PlaceColumn(root,anchor,new(origin,size));
-        columnOffsets[root.Id]=D.Point.Empty;columnSizes[root.Id]=size;
-        foreach(var bar in visible.Skip(1))
+        host.PlaceColumn(hostBar,anchor,new(origin,size));
+        columnOffsets[hostBar.Id]=D.Point.Empty;columnSizes[hostBar.Id]=size;
+        foreach(var bar in visible.Where(b => b.Id != hostBar.Id))
         {
             var bounds=host.InnerSlotBounds(indices[bar.Id]);
             // Keep the same scale as the host; extra row space belongs to its shared background.

@@ -48,6 +48,9 @@ internal static partial class AppInputSessionTests
         {
             workspace.ReadIdentity = expected => expected;
             workspace.ReadFrame = _ => null;
+            // Reconnect fixtures use a held fake tap. A real desktop key must
+            // not prevent the fixture controller from accepting that tap.
+            if (reconnectOnly) workspace.CheckButtonInput = (_, _) => null;
             workspace.ReadSpellLibrary = () => new(1, []);
             workspace.ReadSpellTarget = (_, _) => throw new InvalidOperationException("This fixture must never read a spell target.");
             workspace.SpellPipeName = spellPipe;

@@ -47,7 +47,12 @@ internal static class SpellOverlayTests
         state = SpellOverlayRules.Evaluate(mine with { Spells = [new(104, "Any caster", Caster: SpellCasterKind.Anyone)] }, capture);
         Check(state.Rows.Single().Time == "0:40", "anyone setting accepts an observed spell with unknown caster");
         Check(SpellOverlayRules.Evaluate(definition with { Spells = [new(999, "Absent", ShowMissing: false)] }, capture).Rows.Length == 0,
-            "show-if-missing off hides absent spell");
+            "An active-only display hides an absent spell.");
+        foreach (var action in new[] { new SpellWatch(999, "Manual", ShowMissing: false, ClickKey: "Alt+1"),
+            new SpellWatch(999, "Automatic", ShowMissing: false) { AutoKey = true },
+            new SpellWatch(999, "Pending manual", ShowMissing: false) { ManualKeyPending = true } })
+            Check(SpellOverlayRules.Evaluate(definition with { Spells = [action] }, capture).Rows.Single() is { Missing: true } row
+                && ReferenceEquals(row.Rule, action), $"{action.Name} actions stay visible when their effect is absent.");
         foreach (var unavailable in new[] { capture with { Target = null }, capture with { Buffs = null }, capture with { BuffsError = "Read failed" },
             capture with { CharacterName = "Another" }, capture with { Buffs = capture.Buffs! with { Status = "waiting-for-target-data" } },
             capture with { Buffs = capture.Buffs! with { Target = capture.Target! with { SpawnId = 99 } } } })
@@ -100,9 +105,56 @@ internal static class SpellOverlayTests
              new(1, 72115, "Breath of Pustim", capture.CharacterName, 132000, 41)] } };
         return (definition, capture, new(names ?? InstalledNames()));
     }
+    private static void TestChaoticVenom(Action<bool, string> check, SpellOverlayDefinition definition,
+        TargetCapture capture, SpellOverlayCatalog catalog)
+    {
+        var venom = new SpellWatch(74407, "Chaotic Venom VI Rk. II", ClickKey: "Alt+3")
+            { View = OverlayButtonView.Compact, ActionId = "venom" };
+        var plan = catalog.Resolve(venom.SpellId);
+        check(plan.Error is null && plan.Children.Length == 2
+            && plan.Children[0].Name == "Blood of Torrentclaw" && plan.Children[0].SpellIds.SequenceEqual(new[] { 72142, 72143, 72144 })
+            && plan.Children[1].Name == "Nectar of Pain XIII" && plan.Children[1].SpellIds.SequenceEqual(new[] { 72149, 72150, 72151 }),
+            "Chaotic Venom VI resolves both installed effect families and excludes their chance and fade triggers.");
+
+        WatchedSpellRow Observe(SpellWatch rule, params TargetEffect[] effects) => SpellOverlayRules.Evaluate(
+            definition with { Spells = [rule] }, capture with { Buffs = capture.Buffs! with { Effects = effects } },
+            catalog: catalog).Rows.Single();
+        var blood = new TargetEffect(0, 72143, "Blood of Torrentclaw Rk. II", capture.CharacterName, 34000);
+        var nectar = new TargetEffect(1, 72151, "Nectar of Pain XIII Rk. III", capture.CharacterName, 19000);
+        var fade = new TargetEffect(2, 72154, "Vengeance of Pain XIII Caza", capture.CharacterName, 6000);
+        var bloodOnly = venom with { HiddenEffects = [72149] };
+        var nectarOnly = venom with { HiddenEffects = [72142] };
+        var disabledAll = venom with { HiddenEffects = [72142, 72149] };
+        check(Observe(disabledAll, blood, nectar) is { Applied: true, Children.Length: 2 }
+            && new TriggeredSpellPlan([plan.Children[0]]).SelectedEffects(disabledAll).Single() == plan.Children[0],
+            "Legacy selections that excluded every effect recover automatic tracking, including single-effect spells.");
+        foreach (var (rule, expected) in new[] { (bloodOnly, "0:34"), (nectarOnly, "0:19") })
+        {
+            var row = Observe(rule, blood, nectar, fade);
+            check(row.Applied && row.Time == expected && ReferenceEquals(row.Rule, rule) && row.EffectiveKey == "Alt+3",
+                "Compact Chaotic Venom retains its cast shortcut and shows the selected effect countdown " + expected);
+        }
+        var gems = new AbilitySnapshot([new(74407, venom.Name, 3, "Alt+3", "Gem 3", 0),
+            new(72151, nectar.SpellName!, 4, "Alt+4", "Gem 4", 0)]);
+        var automatic = Observe(nectarOnly with { AutoKey = true, ClickKey = null }, nectar);
+        automatic = automatic with { Action = gems.Find(automatic.Rule, catalog) };
+        check(automatic.Time == "0:19" && automatic.EffectiveKey == "Alt+3",
+            "When Nectar is also memorized, the automatic key still activates Chaotic Venom.");
+        check(Observe(nectarOnly, blood, fade) is { Missing: true, Applied: false }
+            && Observe(bloodOnly, nectar) is { Missing: true, Applied: false },
+            "An unselected effect or Nectar's fade cannot satisfy the selected Chaotic Venom timer.");
+        check(Observe(venom, blood) is { Time: "1 missing", Applied: false }
+            && Observe(venom with { ShowMissing = false }, blood) is { Time: "1 missing", Applied: false }
+            && Observe(venom with { ShowMissing = false, ClickKey = null }, blood) is { Time: "1 of 2 active", Applied: false },
+            "Only passive Chaotic Venom timers can hide a missing part of the two-effect summary.");
+        check(Observe(bloodOnly with { ExpandTriggered = false, ShowMissing = false }, blood, nectar) is { Time: "0:34", EffectiveKey: "Alt+3" }
+            && Observe(bloodOnly with { ExpandTriggered = false, ShowMissing = false }) is { Missing: true, EffectiveKey: "Alt+3" },
+            "Legacy spells automatically track selected effects and retain the cast key even when every effect expires.");
+    }
     private static void TestTriggeredAndPersonas(Action<bool, string> check)
     {
         var (definition, capture, catalog) = GroupFixture();
+        TestChaoticVenom(check, definition, capture, catalog);
         var plan = catalog.Resolve(70420);
         check(plan.Error is null && plan.Children.Select(c => c.Name).SequenceEqual(new[] { "Caustic Blood", "Nectar of Obscurity" }),
             "installed spell data resolves both required Bloodcurse effects without bonus triggers");
@@ -135,8 +187,11 @@ internal static class SpellOverlayTests
         var hidden = definition with { Spells = [definition.Spells[0] with { ShowMissing = false }] };
         check(Evaluate(hidden, capture).Rows.Single().Children is { Length: 1 }, "show-if-missing off hides only absent children");
         check(Evaluate(hidden, capture with { Buffs = capture.Buffs! with { Effects = [] } }).Rows.Length == 0, "empty child group disappears when missing is hidden");
-        var exact = definition with { Spells = [definition.Spells[0] with { ExpandTriggered = false }] };
-        check(Evaluate(exact, capture).Rows.Single() is { Missing: true, Children: null }, "automatic expansion can be disabled per rule");
+        var legacyTrigger = definition with { Spells = [definition.Spells[0] with { ExpandTriggered = false }] };
+        check(Evaluate(legacyTrigger, capture).Rows.Single() is { Time: "1 missing", Children.Length: 2 },
+            "Older spells that disabled expansion now track supported guaranteed effects.");
+        check(SpellOverlayRules.EvaluateTrackedEffects(legacyTrigger, capture, catalog)[70420] is { Missing: true, Children: null },
+            "A key sequence's selected effect is matched directly even if the same ID could cast other spells.");
         var ordered = definition with { Spells = [definition.Spells[1], definition.Spells[0]] };
         var orderedState = Evaluate(ordered, capture);
         check(orderedState.Rows.Select(r => r.Rule.SpellId).SequenceEqual(new[] { 72115, 70420 })
@@ -176,7 +231,7 @@ internal static class SpellOverlayTests
 
 public partial class SpellOverlayManagerWindow
 {
-    private void PressRecordSpellKey() => RecordSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+    private void PressRecordSpellKey() => AbilityPanel.RecordSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
 
     private void TestRecordSpellKey(string key, System.Windows.Input.ModifierKeys modifiers = System.Windows.Input.ModifierKeys.None)
     {
@@ -184,7 +239,7 @@ public partial class SpellOverlayManagerWindow
         int scan = InputKeys.Scan(key);
         long detail = ((long)(scan & 0x7f) << 16) | ((scan & 0x80) != 0 ? 1L << 24 : 0);
         int down = modifiers.HasFlag(System.Windows.Input.ModifierKeys.Alt) ? 0x104 : 0x100;
-        if (SpellRecorder.Current?.Button != RecordSpellKey || !SpellRecorder.ConsumeKey(down, 0, detail, modifiers)
+        if (SpellRecorder.Current?.Button != AbilityPanel.RecordSpellKey || !SpellRecorder.ConsumeKey(down, 0, detail, modifiers)
             || SpellRecorder.Current != null || !SpellRecorder.ConsumeKey(down, 0, detail | (1L << 30), modifiers)
             || !SpellRecorder.ConsumeKey(down + 1, 0, detail, modifiers) || SpellRecorder.IsBusy)
             throw new InvalidOperationException("Spell recording did not consume one complete shortcut for " + key);
@@ -201,13 +256,17 @@ public partial class SpellOverlayManagerWindow
             try
             {
                 window.detected = [new(1, 1, 0, 0, new("Fixture", 10, 130))]; window.AddTestColumn();
+                window.ShowAbilityPicker();
                 var choices = new[] { window.SearchChoice(100, "First", 56), window.SearchChoice(200, "Second", 104) };
                 window.SearchResults.ItemsSource = choices;
+                window.NewDisplayOnly.IsChecked = true;
                 window.SearchResults.SelectedIndex = 0; window.AddSpell_Click(window, new());
+                window.ShowAbilityPicker();
+                window.NewDisplayOnly.IsChecked = true;
                 window.SearchResults.SelectedIndex = 1; window.AddSpell_Click(window, new());
-                window.CasterChoice.SelectedIndex = 1; window.TargetChoice.SelectedIndex = 1; window.ShowMissing.IsChecked = false;
+                window.AbilityPanel.CasterChoice.SelectedIndex = 1; window.AbilityPanel.TargetChoice.SelectedIndex = 1; window.AbilityPanel.ActiveOnly.IsChecked = true;
                 Check(window.selected!.Spells[1] is { Caster: SpellCasterKind.Anyone, Target: SpellTargetKind.Player, ShowMissing: false }, "editor changes are per spell");
-                window.TargetChoice.SelectedIndex = 0;
+                window.AbilityPanel.TargetChoice.SelectedIndex = 0;
                 window.MovePreviewAction(ActionDocks.Items(window.selected).Last().Key, 0);
                 var ordered = ActionDocks.Items(window.selected).Select(a => a.Ability!).ToArray();
                 Check(ordered[0].SpellId == 200 && window.CurrentRuleIndex == 1, "higher priority moves the preview action and retains its rule");
@@ -226,9 +285,10 @@ public partial class SpellOverlayManagerWindow
                     "renaming and enabling preserve saved size, opacity, lock, fallback position and monitor placements");
                 Check(window.selected.PersonaClass == "Shaman", "new bar defaults to its character's detected class");
                 window.SetColumnPersonas(["Berserker"]);
-                window.ExpandTriggered.IsChecked = false;
+                window.AbilityPanel.ShowActionCooldown.IsChecked = false;
+                window.AbilityPanel.ShowActionCooldown_Click(window, new());
                 Check(window.selected.PersonaClass == "Berserker" && window.selected.Name == "Buffs and debuffs"
-                    && window.selected.Spells.All(s => s.PersonaClasses is null) && !window.selected.Spells[0].ExpandTriggered,
+                    && window.selected.Spells.All(s => s.PersonaClasses is null) && !window.selected.Spells[0].ShowCooldown,
                     "class belongs to the whole bar while spell settings and custom names are preserved");
                 window.SetColumnPersonas(["Shaman"]);
                 window.TestRecordSpellKey("5");
@@ -241,14 +301,14 @@ public partial class SpellOverlayManagerWindow
                     && window.SpellRecorder.ConsumeKey(0x105, 0x12, 0x38 << 16, System.Windows.Input.ModifierKeys.None)
                     && window.SpellRecorder.Current != null, "Modifiers alone leave the spell recorder waiting.");
                 window.PressRecordSpellKey();
-                Check(!window.RecordingStandaloneSpellKey && window.RecordSpellKey.Content as string == "Alt+6",
+                Check(!window.RecordingStandaloneSpellKey && window.AbilityPanel.RecordSpellKey.Content as string == "Alt+6",
                     "Clicking the prompt cancels and restores the original key.");
                 window.PressRecordSpellKey();
                 window.SelectRule(1);
-                Check(!window.RecordingStandaloneSpellKey && window.RecordSpellKey.Content as string == "Record"
-                    && !window.ClearSpellKey.IsEnabled, "Changing spells cancels recording and resets the display-only controls.");
+                Check(!window.RecordingStandaloneSpellKey && window.AbilityPanel.RecordSpellKey.Content as string == "Record shortcut"
+                    && window.AbilityPanel.NoSpellKey.IsChecked == true && window.AbilityPanel.ShortcutSettings.Visibility == W.Visibility.Collapsed, "Changing spells cancels recording and resets the display-only controls.");
                 window.SelectRule(0);
-                Check(window.RecordSpellKey.Content as string == "Alt+6" && window.ClearSpellKey.IsEnabled,
+                Check(window.AbilityPanel.RecordSpellKey.Content as string == "Alt+6" && window.AbilityPanel.ManualSpellKey.IsChecked == true,
                     "Returning to a mapped spell restores its full chord.");
                 foreach (string key in InputKeys.Names)
                 {
@@ -256,17 +316,19 @@ public partial class SpellOverlayManagerWindow
                     Check(window.selected.Spells[0].ClickKey == "Alt+" + key && window.selected.Spells[1].ClickKey is null,
                         "Spell recording saves a physical key for only the selected spell: " + key);
                     window.SelectRule(1); window.SelectRule(0);
-                    Check(window.RecordSpellKey.Content as string == "Alt+" + key,
+                    Check(window.AbilityPanel.RecordSpellKey.Content as string == "Alt+" + key,
                         "Spell recorder restores the saved chord after changing selection: " + key);
                 }
-                window.ClearSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
-                Check(window.selected.Spells[0].ClickKey is null && window.SpellRepeatPanel.Visibility == W.Visibility.Collapsed,
+                window.AbilityPanel.NoSpellKey.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+                Check(window.selected.Spells[0].ClickKey is null && window.AbilityPanel.SpellRepeatPanel.Visibility == W.Visibility.Collapsed,
                     "Display-only spells hide the repeat controls.");
                 Check(window.FindName("SpellPauseButton") is null && window.FindName("ConnectClicksButton") is null,
                     "spell mappings need no pause, resume, or manual connection controls");
                 foreach (var theme in new[] { AppearanceTheme.Light, AppearanceTheme.Dark })
                 {
-                    window.ShowAdd_Click(window, new());
+                    window.ShowAbilityPicker();
+                    window.SearchResults.ItemsSource = choices;
+                    window.SearchResults.SelectedIndex = 0;
                     ThemePalette.Apply(window.Resources, theme);
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle); window.UpdateLayout();
                     Check(window.watchChoices.Count == 2 && window.CharacterChoice.SelectedItem as string == "Fixture",
@@ -312,8 +374,18 @@ public partial class SpellOverlayManagerWindow
                     window.SetCatalog(SpellOverlayTests.InstalledNames());
                     window.PreviewNpc.IsChecked = true;
                     window.definitions.Add(grouped); window.OverlayList.SelectedItem = grouped;
-                    Check(window.TriggeredHint.Text.Contains("Caustic Blood") && window.TriggeredHint.Text.Contains("Nectar of Obscurity"),
-                        "editor explains discovered effects");
+                    C.CheckBox[] Effects() => window.AbilityPanel.TrackedParts.Children.OfType<C.CheckBox>().ToArray();
+                    Check(Effects().Select(box => box.Content).SequenceEqual(new[] { "Caustic Blood", "Nectar of Obscurity" })
+                        && Effects().All(box => box.IsChecked == true), "The editor detects both guaranteed effects.");
+                    var part = Effects()[0];
+                    part.IsChecked = false;
+                    part.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+                    Check(!Effects()[1].IsEnabled && Effects()[0].IsChecked == false,
+                        "A single selected timer cannot be unchecked until another is selected.");
+                    part = Effects()[0];
+                    part.IsChecked = true;
+                    part.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent));
+                    Check(Effects().All(box => box.IsEnabled && box.IsChecked == true), "Rechecking restores both timer choices.");
                     overlay.Render(grouped, SpellOverlayRules.Evaluate(grouped, partial, catalog: catalog));
                     texts = OverlayTexts(overlay).ToArray();
                     Check(texts.Contains("1. Chaotic Bloodcurse Rk. III") && texts.Contains("Caustic Blood") && texts.Contains("Nectar of Obscurity")
@@ -333,7 +405,7 @@ public partial class SpellOverlayManagerWindow
                     await SpellOverlayWindow.TestFreePlacement(Check);
                     window.TestAliasAndDockEditor(Check);
                     window.TestLayoutSave(grouped, Check);
-                    await TestManagerLifetime(grouped, partial, catalog, Check);
+                    await TestManagerLifetime(grouped, partial, catalog, Check, buttonPreviewPath == null ? null : Path.ChangeExtension(buttonPreviewPath, "ability.png"));
                     await TestAutoSaveRefreshFailure(Check);
                 }
                 finally { overlay.Close(); }
@@ -558,11 +630,12 @@ public partial class SpellOverlayManagerWindow
         var choices = sampleIds.Select(id => names.Records?.GetValueOrDefault(id)
             ?? throw new InvalidDataException($"Review spell {id} is missing from the installed catalog."))
             .Select(spell => manager.SearchChoice(spell.Id, spell.Name, spell.Icon)).OrderBy(choice => choice.Name).ToArray();
-        manager.SearchResults.ItemsSource = choices; manager.SearchResults.SelectedIndex = 0;
+        manager.editorAbilities = new(choices.Select((choice, index) =>
+            new AbilityAction(choice.Id, choice.Name, index + 1, null, $"Gem {index + 1}", 0)).ToArray());
+        manager.RefreshSearchResults();
         ThemePalette.Apply(manager.Resources, theme);
-        manager.SearchHint.Text = "Sample current target · 15 installed spells · all casters · choose a spell to watch";
         manager.Status("SAMPLE CONFIGURATION · no game input or settings changes");
-        if (interactive) { manager.AcceptPickerCapture(capture); app.Run(manager); return; }
+        if (interactive) { app.Run(manager); return; }
         Exception? failure = null;
         manager.ContentRendered += async (_, _) =>
         {
@@ -575,36 +648,26 @@ public partial class SpellOverlayManagerWindow
                 manager.SpellTabs.SelectedItem = manager.DockTab;
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-docks");
-                manager.SpellTabs.SelectedItem = manager.AddTab;
+                manager.ShowAbilityPicker();
                 manager.SearchResults.SelectedIndex = choices.Length - 1;
                 manager.SearchResults.ScrollIntoView(manager.SearchResults.SelectedItem);
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-picker-bottom");
-                manager.AcceptPickerCapture(capture);
-                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
-                manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-target-mine");
-                manager.FilterOthers.IsChecked = true;
-                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
-                manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-target-others");
-                manager.FilterAll.IsChecked = true;
-                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
-                manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-target-all");
-                manager.SearchResults.SelectedIndex = 0;
-                manager.SearchResults.ScrollIntoView(manager.SearchResults.SelectedItem);
                 manager.ShowConfigure();
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-click-action");
                 manager.SelectRule(2);
-                manager.RuleEditor.BringIntoView();
+                manager.AbilityPanel.RuleEditor.BringIntoView();
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-alternatives");
                 manager.Width = manager.MinWidth; manager.Height = manager.MinHeight;
                 manager.ShowConfigure();
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-minimum");
-                manager.SpellTabs.SelectedItem = manager.AddTab;
+                manager.ShowAbilityPicker();
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-add-minimum");
+                manager.ShowConfigure();
                 manager.SpellTabs.SelectedItem = manager.DockTab;
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 manager.UpdateLayout(); Render(manager.OverlayReviewRoot, "editor-docks-minimum");
@@ -637,7 +700,7 @@ public partial class SpellOverlayManagerWindow
         }
         app.Run(manager); if (failure is not null) throw failure;
     }
-    private static System.Windows.Media.Imaging.RenderTargetBitmap Bitmap(W.FrameworkElement element)
+    internal static System.Windows.Media.Imaging.RenderTargetBitmap Bitmap(W.FrameworkElement element)
     {
         var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth), (int)Math.Ceiling(element.ActualHeight), 96, 96, M.PixelFormats.Pbgra32);
         bitmap.Render(element); return bitmap;

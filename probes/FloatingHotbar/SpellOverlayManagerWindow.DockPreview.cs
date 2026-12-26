@@ -7,6 +7,8 @@ namespace TeamBar;
 public partial class SpellOverlayManagerWindow
 {
     private readonly Dictionary<string, List<C.Border>> columnTiles = [];
+    private readonly M.ScaleTransform previewAddScale = new();
+    private double previewColumnWidth;
     private bool ActualSize => ActionScroll.HorizontalScrollBarVisibility == C.ScrollBarVisibility.Auto;
 
     private void ToggleZoom_Click(object sender, W.RoutedEventArgs e)
@@ -21,6 +23,11 @@ public partial class SpellOverlayManagerWindow
 
     private void UpdateZoomLabel()
     {
+        // Keep the free-standing pluses usable in Fit mode. Base the adjustment on
+        // the columns alone so it never feeds their added width back into layout.
+        double factor = ActualSize || ActionScroll.ActualWidth <= 0 ? 1 :
+            Math.Clamp(previewColumnWidth / ActionScroll.ActualWidth, 1, 2);
+        previewAddScale.ScaleX = previewAddScale.ScaleY = factor;
         var scale = ActionRows.ActualWidth > 0 ? Math.Min(1, DockFit.ActualWidth / ActionRows.ActualWidth) : 1;
         PreviewZoom.Content = ActualSize ? "Fit to width" : "Actual size";
         PreviewZoom.ToolTip = ActualSize ? "Show the entire dock width" : $"Fit to width ({scale:P0}) · Click for actual size";
@@ -31,9 +38,17 @@ public partial class SpellOverlayManagerWindow
     {
         if (SelectedContainer is not { } dock || e.OriginalSource is not M.Visual source) return;
         for (W.DependencyObject? part = source; part != null && part != ActionScroll; part = M.VisualTreeHelper.GetParent(part))
+        {
             if (part is C.Primitives.ButtonBase or C.Primitives.ScrollBar or C.Border { Tag: DockAction } ||
                 part is C.Border { Tag: SpellOverlayDefinition }) return;
-        OpenContainerSettings(dock);
+            if (part is C.DockPanel { Tag: SpellBarContainer header } && header.Id == dock.Id)
+            {
+                OpenContainerSettings(dock);
+                e.Handled = true;
+                return;
+            }
+        }
+        if (selected is not null || sharedGroupsSelected) OpenContainerSettings(dock, expand: false);
     }
 
     // Only use presentation elements. No live overlay handles, focus commands, timers or input registrations.
@@ -44,11 +59,12 @@ public partial class SpellOverlayManagerWindow
         RefreshActionDiagnosis();
         RefreshPickerSample?.Invoke();
         BeginPreviewRefresh();
+        DockLink.Reset();
         ActionRows.Children.Clear();
         columnTiles.Clear();
         previewTiles.Clear();
         previewSelection = null;
-        PreviewTools.Visibility = W.Visibility.Collapsed;
+        AbilityPanel.PreviewTools.Visibility = W.Visibility.Collapsed;
         var dock = SelectedContainer;
         var columns = new C.StackPanel { Orientation = C.Orientation.Horizontal };
         if (dock is not null)
@@ -62,47 +78,50 @@ public partial class SpellOverlayManagerWindow
         ShowDockStart(dock, columns.Children.Count != 0);
         if (columns.Children.Count == 0)
         {
-            if (dock is not null && PreviewCanvas.Visibility == W.Visibility.Visible)
-            {
-                var hint = ColumnHint("Add a character column to show these controls in game.");
-                hint.Width = 190;
-                hint.TextAlignment = W.TextAlignment.Center;
-                var groups = WrapPreviewGroups(dock, hint, () => OpenSharedGroups(dock.Id));
-                groups.LayoutTransform = new M.ScaleTransform(dock.Scale, dock.Scale);
-                ActionRows.Children.Add(groups);
-            }
             RefreshAttachedSelection();
             return;
         }
+        previewColumnWidth = columns.Children.OfType<C.Border>().Sum(c => c.Width + c.Margin.Left);
         var main = new C.StackPanel();
         if (dock is not null)
         {
-            var header = new C.DockPanel { Margin = new(0,0,0,8) };
+            var header = new C.DockPanel { Margin = new(0,0,0,8), Tag = dock, Background = M.Brushes.Transparent,
+                Cursor = I.Cursors.Hand, ToolTip = "Open dock settings" };
             var rail = new C.TextBlock { Text = dock.Locked ? "⚙    ✎    🔒" : "⚙    ✎    🔓", FontSize = 14, Foreground = PreviewBrush(previewTheme.Accent) };
             C.DockPanel.SetDock(rail, C.Dock.Right);
             header.Children.Add(rail);
-            header.Children.Add(new C.TextBlock { Text = dock.Name + (dock.Enabled ? "" : "  ·  Hidden"), FontSize = 11,
+            var title = new C.TextBlock { Text = dock.Name + (dock.Enabled ? "" : "  ·  Hidden"), FontSize = 11,
                 TextTrimming = W.TextTrimming.CharacterEllipsis, TextWrapping = W.TextWrapping.NoWrap,
-                VerticalAlignment = W.VerticalAlignment.Center, Foreground = PreviewBrush(previewTheme.Accent) });
+                HorizontalAlignment = W.HorizontalAlignment.Left, VerticalAlignment = W.VerticalAlignment.Center,
+                Foreground = PreviewBrush(previewTheme.Accent) };
+            header.Children.Add(title);
+            if (selected is not null)
+            {
+                DockLink.Obstacles.Add(title);
+                DockLink.Obstacles.Add(rail);
+            }
             main.Children.Add(header);
-            main.Width = columns.Children.OfType<C.Border>().Sum(c => c.Width + c.Margin.Left);
+            main.Width = previewColumnWidth;
         }
         main.Children.Add(columns);
         var shell = new C.Border { Child = main, Padding = new(14), CornerRadius = new(9), BorderThickness = new(1),
-            Background = PreviewBrush(previewTheme.Bar), BorderBrush = PreviewBrush(selected is null && !sharedGroupsSelected ? previewTheme.Accent : previewTheme.BarBorder),
+            Background = PreviewBrush(previewTheme.Bar), BorderBrush = PreviewBrush(previewTheme.BarBorder),
             HorizontalAlignment = W.HorizontalAlignment.Left, VerticalAlignment = W.VerticalAlignment.Top };
-        var visual = dock is null ? shell : WrapPreviewGroups(dock, shell, () => OpenSharedGroups(dock.Id));
+        if (sharedGroupsSelected) DockLink.Obstacles.Add(shell);
+        else if (selected is null && dock is not null) DockLink.AddTarget(shell);
+        var visual = dock is null ? shell : WrapPreviewGroups(dock, shell);
         var scale = dock?.Scale ?? selected!.Scale;
         visual.LayoutTransform = new M.ScaleTransform(scale, scale);
         ActionRows.Children.Add(visual);
+        UpdateZoomLabel();
 
         RefreshAttachedSelection();
         if (previewSelection is null) return;
-        PreviewTools.Visibility = W.Visibility.Visible;
+        AbilityPanel.PreviewTools.Visibility = W.Visibility.Visible;
         PreviewSelection.Text = "›  " + PreviewName(previewSelection);
         PreviewSelection.ToolTip = PreviewSelection.Text;
         syncingPreview = true;
-        try { PreviewView.SelectedIndex = (int)previewSelection.View(PreviewSaved(previewSelection)); }
+        try { AbilityPanel.PreviewView.SelectedIndex = (int)previewSelection.View(PreviewSaved(previewSelection)); }
         finally { syncingPreview = false; }
     }
 
@@ -137,28 +156,24 @@ public partial class SpellOverlayManagerWindow
             }
             var tile = item.Ability is { } spell ? PreviewSpell(display, spell, ++priority) :
                 PreviewButton(saved, view, display.TightSpacing);
-            if (currentColumn && item == previewSelection) tile.BorderBrush = PreviewBrush(previewTheme.Accent);
+            if (currentColumn && item == previewSelection) DockLink.ActionTarget = tile;
             if (!sample) WirePreviewTile(tile, item, view, bar, tiles);
             tiles.Add(tile);
             packed.Place(tile, view);
         }
-        if (actions.Length == 0 && !sample && allActions.Length == 0)
-            body.Children.Add(AddFirstAction(bar));
-        else if (actions.Length == 0) body.Children.Add(new C.TextBlock
+        if (actions.Length == 0 && (sample || allActions.Length > 0)) body.Children.Add(new C.TextBlock
         {
             Text = sample && allActions.Length == 0 ? "Add actions after placing this column" :
                 PreviewTarget == SpellTargetKind.Cooldown ? "No always-visible actions" : "No actions for this view",
             Foreground = PreviewBrush(previewTheme.Text), Margin = new(6,12,6,12), TextAlignment = W.TextAlignment.Center, TextWrapping = W.TextWrapping.Wrap
         });
-        if (SampleMode is DockSample.Offline or DockSample.PersonaHidden or DockSample.InputUnavailable)
-            body.Children.Add(new C.TextBlock { Text = "Sample · " + SampleLabel(SampleMode), TextWrapping = W.TextWrapping.Wrap,
-                Foreground = PreviewBrush(previewTheme.Accent), Margin = new(2,0,2,6) });
+        if (!sample) body.Children.Add(AddColumnAction(bar));
         body.Children.Add(ColumnAvailabilityNote(bar));
         var frame = new C.Border
         {
             Tag = bar, Child = body, Width = bar.Width - 30, Padding = new(6), BorderThickness = new(1), CornerRadius = new(6),
             VerticalAlignment = W.VerticalAlignment.Top, Background = M.Brushes.Transparent,
-            BorderBrush = PreviewBrush(currentColumn && previewSelection is null ? previewTheme.Accent : previewTheme.ButtonBorder),
+            BorderBrush = PreviewBrush(currentColumn && dock is null && previewSelection is null ? previewTheme.Accent : previewTheme.ButtonBorder),
             Margin = new(index > 0 ? SpellOverlayWindow.ColumnGap : 0,0,0,0)
         };
         if (sample)
@@ -167,7 +182,13 @@ public partial class SpellOverlayManagerWindow
             System.Windows.Input.KeyboardNavigation.SetTabNavigation(frame, I.KeyboardNavigationMode.None);
             return frame;
         }
-        if (dock is not null) WireColumnEdges(frame, nameplate, bar, dock);
+        if (currentColumn) DockLink.ActionFrame = frame;
+        if (dock is not null)
+        {
+            if (currentColumn) DockLink.AddTarget(frame);
+            else if (selected is not null) DockLink.Obstacles.Add(frame);
+            WireColumnEdges(frame, nameplate, bar, dock);
+        }
         frame.MouseLeftButtonDown += (_, e) => { e.Handled = true; SelectPreviewColumn(bar.Id); };
         return frame;
     }
@@ -177,11 +198,9 @@ public partial class SpellOverlayManagerWindow
         var fill = new CharacterNameplateResources(healthOnly: target);
         fill.SetTheme(previewTheme);
 
-        bool offline = SampleMode == DockSample.Offline;
-        bool noTarget = offline || SampleMode == DockSample.NoTarget;
         string label = string.IsNullOrWhiteSpace(bar.Character) ? bar.EditorName : bar.Character;
         var name = new C.TextBlock { Foreground = PreviewBrush(previewTheme.Text), TextWrapping = W.TextWrapping.NoWrap,
-            Text = !target ? label : offline ? "Offline" : noTarget ? "No target" : PreviewTarget switch
+            Text = !target ? label : PreviewTarget switch
             {
                 SpellTargetKind.Npc => "NPC target",
                 SpellTargetKind.Player => "Player target",
@@ -190,12 +209,12 @@ public partial class SpellOverlayManagerWindow
         W.FrameworkElement detail;
         if (target)
         {
-            fill.SetValues(noTarget ? null : 76, null, null, null);
-            detail = new C.TextBlock { Text = noTarget ? "" : "76%", Foreground = name.Foreground, VerticalAlignment = W.VerticalAlignment.Center, Margin = new(6,0,0,0) };
+            fill.SetValues(76, null, null, null);
+            detail = new C.TextBlock { Text = "76%", Foreground = name.Foreground, VerticalAlignment = W.VerticalAlignment.Center, Margin = new(6,0,0,0) };
         }
         else
         {
-            if (!offline && bar.ShowNameplateResources) fill.SetValues(88, 62, 75, PreviewPersona(bar));
+            if (bar.ShowNameplateResources) fill.SetValues(88, 62, 75, PreviewPersona(bar));
             else fill.Visibility = W.Visibility.Collapsed;
             var badge = new C.TextBlock { Text = SpellColumnLayout.ClassBadge(PreviewPersona(bar)), FontSize = 11,
                 FontWeight = W.FontWeights.Bold, TextAlignment = W.TextAlignment.Center, Foreground = PreviewBrush(previewTheme.Accent) };

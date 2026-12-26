@@ -19,6 +19,7 @@ public partial class SpellOverlayManagerWindow
     {
         var container=containers.FirstOrDefault(c=>c.BarIds.Contains(barId));
         if(container is null) { OpenOverlaySettings(barId);return; }
-        ReopenSettings();selectedContainerId=container.Id;ShowContainerEditor();
+        ReopenSettings();
+        OpenContainerSettings(container);
     }
 }

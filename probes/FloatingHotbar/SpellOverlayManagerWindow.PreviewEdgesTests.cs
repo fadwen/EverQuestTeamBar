@@ -38,9 +38,8 @@ public partial class SpellOverlayManagerWindow
             Math.Abs(left.TranslatePoint(new(0, 0), frame).X) <= 1 &&
             Math.Abs(right.TranslatePoint(new(right.ActualWidth, 0), frame).X - frame.ActualWidth) <= 1,
             "Both resize controls sit on the column edges at the fitted preview scale.");
-        check(OverlayTestControls(frame).OfType<C.Button>()
-            .Any(b => W.Automation.AutomationProperties.GetName(b) == "Remove from this dock · " + bar.EditorName),
-            "Each preview header exposes a named, non-destructive removal command.");
+        check(!OverlayTestControls(frame).OfType<C.Button>().Any(b => Equals(b.Content, "×")),
+            "The nameplate in the preview has no one-click removal button.");
         check(PreviewColumnDestination(0, 2, true) == 2 && PreviewColumnDestination(2, 0, false) == 0 &&
             PreviewColumnDestination(0, 1, false) == 0 && PreviewColumnDestination(1, 1, true) == 1,
             "Header drop slots resolve in both directions, including no-op drops next to the source.");

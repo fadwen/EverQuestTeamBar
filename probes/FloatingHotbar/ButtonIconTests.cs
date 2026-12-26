@@ -19,7 +19,34 @@ internal static class ButtonIconTests
         EqIconCatalogTests.Run(Check, output);
         OverlayButtonEditorTests.Run(Check, output);
         bool localRenderingChecked = SpellOverlayWindow.TestButtonArtwork(Check);
+        FloatingReuseTimers(Check, output);
         CollectorFormat.WriteNew(output, new { passed = true, checks, localRenderingChecked, gameInputSent = false });
+    }
+
+    private static void FloatingReuseTimers(Action<bool, string> check, string output)
+    {
+        var look = FloatingThemes.ForApplication(new() { Theme = AppearanceTheme.Dark });
+        ButtonMapping[] sample = [
+            new("item", "Epic", []) { Icon = EqIconArtwork.Shared.Get("eq:item:584") != null ? "eq:item:584" : "swords" },
+            new("aa", "Visage", []) { Icon = "star" }, new("spell", "Roar", [])
+        ];
+        var times = new Dictionary<string, int?> { ["item"] = 77, ["aa"] = 0, ["spell"] = null };
+        var size = FloatingPainter.LogicalSize(sample.Length, FloatingHandle.None);
+        using var bitmap = new D.Bitmap(size.Width, size.Height);
+        using (var g = D.Graphics.FromImage(bitmap)) FloatingPainter.Draw(g, "", sample, look, reuse: times);
+        bitmap.Save(output + ".floating-cooldowns.png", D.Imaging.ImageFormat.Png);
+        bool Has(int column, int x, int y, int w, int h, Func<D.Color, bool> match)
+        {
+            var cell = FloatingPainter.ActionBounds(column, FloatingHandle.None);
+            return Enumerable.Range((int)cell.X + x, w).Any(px => Enumerable.Range((int)cell.Y + y, h)
+                .Any(py => match(bitmap.GetPixel(px, py))));
+        }
+        check(Has(0, 42, 7, 45, 13, c => c.R > 130 && c.R > c.G && c.G > c.B)
+            && Has(0, 42, 20, 45, 15, c => c.R > 120 && c.B > 120),
+            "A floating countdown sits in amber above the label beside the item icon.");
+        check(Has(1, 23, 7, 14, 14, c => c.G > 150 && c.G > c.R + 60)
+            && Has(2, 9, 7, 60, 13, c => c.G > 120 && c.G > c.R + 30),
+            "A ready badge overlaps the top right of the icon and an unknown reading uses the accent above a text-only label.");
     }
 }
 

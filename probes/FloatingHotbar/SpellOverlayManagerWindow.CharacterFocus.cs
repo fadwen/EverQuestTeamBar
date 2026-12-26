@@ -58,8 +58,10 @@ public partial class SpellOverlayManagerWindow
                 return "Character switching was cancelled because another window became active.";
             if (!Identity.Same(expected, currentClient) || expected.UserAssigned != currentClient.UserAssigned)
                 return "The character's game session or persona changed. Wait for its next reading.";
-            return ActivateCharacterFocusWindow((nint)currentClient.Window, currentClient.ProcessId) ? null
-                : "Windows could not activate this character. Restore its game window and close any open dialog, then try again.";
+            if (!ActivateCharacterFocusWindow((nint)currentClient.Window, currentClient.ProcessId))
+                return "Windows could not activate this character. Restore its game window and close any open dialog, then try again.";
+            AppInputSession.Current?.NoteCharacterSelection((nint)currentClient.Window, currentClient.ProcessId);
+            return null;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or System.ComponentModel.Win32Exception)

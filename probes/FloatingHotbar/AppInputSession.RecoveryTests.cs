@@ -66,6 +66,50 @@ internal static partial class AppInputSessionTests
                 "The logical input owner can close its automatic recovery successor and cancel monitoring.");
             AppInputSession.Stop();
 
+            // The fixture controller holds the real scheduler's completion. A
+            // missing reply leaves delivery unknown, so only a new press can act.
+            foreach (var kind in new[] { FloatingWorkspace.SenderFailure.TapTimeout,
+                FloatingWorkspace.SenderFailure.TapIncomplete, FloatingWorkspace.SenderFailure.CancellationTimeout,
+                FloatingWorkspace.SenderFailure.ControllerStopped, FloatingWorkspace.SenderFailure.DeviceChanged })
+            {
+                var interrupted = await AppInputSession.Start(live, buttons, path, Path.Combine(directory, kind + ".jsonl"),
+                    preferences, ConfigureRecovery);
+                int verified = 0;
+                interrupted.VerifyRecoveryClient = c => { Interlocked.Increment(ref verified); return c; };
+                interrupted.AcquireRecoveryTransition = () => new MemoryStream();
+                var failed = active!;
+                using (var held = failed.BeginRecoveryActionFixture())
+                {
+                    await Until(() => held.AcceptedCount == 1);
+                    failed.InterruptRecoveryFixture(kind);
+                    check(interrupted.IsClosed && failed.FailureKind == kind && held.AcceptedCount == 1,
+                        $"{kind} closes the old sender without resending the pending key.");
+                }
+                await Until(() => AppInputSession.Current is { Ready: true } && !AppInputSession.IsRecovering);
+                check(verified >= 2 && active != failed && active!.RecoverySequenceCount == 0 &&
+                    AppInputSession.Current!.ShortcutClients.Single().ProcessId == primary.ProcessId,
+                    $"{kind} re-verifies the selected client and restores shortcuts with no replay.");
+                using (var fresh = active!.BeginRecoveryActionFixture())
+                {
+                    await Until(() => fresh.AcceptedCount == 1);
+                    fresh.Release();
+                    await Until(() => fresh.CompletedByScheduler);
+                    check(active!.RecoverySequenceCount == 1 && fresh.CompletedCount == 1,
+                        $"The next explicit action completes once after {kind}.");
+                }
+                interrupted.CloseIfOwned();
+            }
+
+            foreach (string error in new[] { "A different TeamBridge build is loaded; restart this client",
+                "Input API already redirected by another component", "Unexpected controller error" })
+            {
+                var blocked = await AppInputSession.Start(live, buttons, path,
+                    Path.Combine(directory, "blocked-" + Guid.NewGuid().ToString("N") + ".jsonl"), preferences, ConfigureRecovery);
+                active!.DisconnectRecoveryFixture(error);
+                check(blocked.IsClosed && AppInputSession.ActiveProfile == null && !AppInputSession.IsRecovering,
+                    $"A permanent or unknown sender failure does not trigger another connection attempt. {error}");
+            }
+
             // Closing all controls before a later failure must not revive them.
             var cleared = await AppInputSession.Start(live, buttons, path, Path.Combine(directory, "cleared-recovery.jsonl"), preferences, ConfigureRecovery);
             cleared.VerifyRecoveryClient = c => c;
@@ -102,6 +146,34 @@ internal static partial class AppInputSessionTests
 internal sealed partial class FloatingWorkspace
 {
     internal long RecoverySequenceCount => sequence;
+    internal void InterruptRecoveryFixture(SenderFailure kind)
+    {
+        if (!tapInFlight || Path.GetFileName(live.Controller) != "BarUiTestController.exe")
+            throw new InvalidOperationException("Expected a held fixture action.");
+        switch (kind)
+        {
+            case SenderFailure.TapTimeout:
+                TapClock = () => pendingSince + 3000;
+                CheckDelivery();
+                break;
+            case SenderFailure.TapIncomplete:
+                Receive(JsonSerializer.SerializeToElement(new { type = "complete", id = sequence, ok = false,
+                    targets = new[] { new { pid = current[0].ProcessId, result = 4 } } }));
+                break;
+            case SenderFailure.CancellationTimeout:
+                CancelPendingInput("Fixture cancellation");
+                ControlClock = () => controlPendingSince + 3000;
+                CheckDelivery();
+                break;
+            case SenderFailure.ControllerStopped:
+            case SenderFailure.DeviceChanged:
+                string message = kind == SenderFailure.ControllerStopped
+                    ? "The native input controller stopped unexpectedly" : "Input device was replaced; reconnect the controls";
+                Receive(JsonSerializer.SerializeToElement(new { type = "error", message }));
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(kind));
+        }
+    }
     internal void DisconnectRecoveryFixture(string message = "A client disconnected; reconnect input from Setup")
     {
         busy = true; sequence = 20;

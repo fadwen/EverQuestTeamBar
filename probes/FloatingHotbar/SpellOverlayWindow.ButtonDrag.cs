@@ -56,7 +56,7 @@ internal sealed partial class SpellOverlayWindow
             draggingDockButton = true;
             if (!CaptureMouse() || dockPress != press) { EndDockButtonDrag(); return false; }
             var pointerOnScreen = PointToScreen(point);
-            CloseDockEditorsForDrag();
+            if (!CloseDockEditorsForDrag()) { EndDockButtonDrag(); return true; }
             if (dockPress != press) return false;
             ShowDockDragPreview(press.Source, press.Origin, point);
             press.Source.Opacity = .55;
@@ -71,12 +71,13 @@ internal sealed partial class SpellOverlayWindow
         return true;
     }
 
-    private void CloseDockEditorsForDrag()
+    private bool CloseDockEditorsForDrag()
     {
-        buttonEditor?.Close();
-        if (W.Application.Current is not { } app) return;
-        foreach (var other in app.Windows.OfType<SpellOverlayWindow>().Where(w => w != this && w.buttonEditor is not null).ToArray())
-            other.buttonEditor?.Close();
+        var windows = W.Application.Current?.Windows.OfType<SpellOverlayWindow>()
+            .Where(w => w.buttonEditor != null).ToArray() ?? [this];
+        if (!windows.All(w => w.FlushButtonEditor())) return false;
+        foreach (var window in windows) window.buttonEditor?.Close();
+        return true;
     }
 
     private bool EndDockButtonDrag(W.Point? dropAt = null)

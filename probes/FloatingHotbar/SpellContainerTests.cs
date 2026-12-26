@@ -8,6 +8,8 @@ public partial class SpellOverlayManagerWindow
     {
         DockColumnCopyTests.Run(check, output);
         TestWholeDockPreview(check, output);
+        TestDockSettingsGear(check, output);
+        TestDockNavigation(check, output);
         TestActionUndo(check, output);
         TestPreviewFocus(check, output);
         TestFirstDock(check, output);
@@ -101,12 +103,19 @@ public partial class SpellOverlayManagerWindow
             manager.OpenOverlaySettings("saved2");
             check(manager.Editor.Visibility==W.Visibility.Visible && manager.selected?.Id=="saved2","Opening a placed bar's settings returns to the original spell editor.");
             manager.RemoveBarReferences("saved2");check(manager.containers.All(c=>!c.BarIds.Contains("saved2")),"Deleting a saved bar removes stale container references.");
-            manager.selectedContainerId="team";manager.ShowContainerEditor();manager.Show();manager.UpdateLayout();
-            check(manager.containerBody.Children[0] is C.Label { Content:"Dock name", Target:C.TextBox },
-                "The selected dock starts with its name field without a second page heading.");
-            var options=OverlayTestControls(manager.containerBody).OfType<C.CheckBox>().ToArray();
-            check(options.Length>=4 && options.All(option=>ReferenceEquals(option.Template, manager.columnTargetNameplateInput.Template)),
-                "Generated dock settings use the same checkboxes as Bar Appearance.");
+            manager.OpenContainerSettings(manager.containers.Single(c => c.Id == "team"));
+            manager.Show(); manager.UpdateLayout();
+            var settings = OverlayTestControls(manager.containerBody).ToArray();
+            check(manager.containerBody.Children[0] is C.TextBlock { Text: "Dock Settings" }
+                && settings.OfType<C.Label>().Any(label => label is { Content: "Dock name", Target: C.TextBox })
+                && settings.OfType<C.ComboBox>().Single().Items.Contains("Free placement")
+                && !settings.OfType<C.Button>().Any(b => b.Content is "+ Group" or "Manage saved buttons" or "Remove dock…")
+                && manager.dockContainerId == null,
+                "Dock Settings presents the name and placement without shared editing or removal commands.");
+            var options=settings.OfType<C.CheckBox>().ToArray();
+            check(options.Length == 4 && options.All(option=>ReferenceEquals(option.Template, manager.columnTargetNameplateInput.Template))
+                && options.Any(option => W.Automation.AutomationProperties.GetName(option) == "Show this dock when matching characters or personas are found"),
+                "Dock Settings includes the matching-persona visibility toggle and three appearance options with the standard checkboxes.");
             var mixed=options.Single(option=>option.Content as string=="Show target nameplate");
             mixed.IsChecked=null;
             check(mixed.Template.FindName("Tick",mixed) is C.TextBlock { Text:"−", Visibility:W.Visibility.Visible },
@@ -115,6 +124,210 @@ public partial class SpellOverlayManagerWindow
             GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content,output+".containers.png");
         }
         finally{manager.StopOverlays();manager.Close();}
+    }
+
+    private static void TestDockSettingsGear(Action<bool,string> check, string output)
+    {
+        var path = output + ".dock-settings.json";
+        var saved = SpellOverlayStore.Save(path, new SpellOverlayLibrary(3,
+            [new("one", "Support", "Fellwort", [], PersonaClass: "Shaman"),
+             new("two", "Tank", "Runa", [], PersonaClass: "Shadowknight")])
+            { ActionButtons = [], Containers = [new("party", "Party", ["one"]), new("tank", "Tank dock", ["two"])] }, null);
+        var manager = ColumnTestManager(path);
+        try
+        {
+            manager.Show();
+            manager.UpdateLayout();
+            var list = manager.containerList;
+            C.Button Gear(string id) => OverlayTestControls(list).OfType<C.Button>()
+                .Single(b => b is { Name: "DockSettingsGear", IsVisible: true, DataContext: SpellBarContainer dock } && dock.Id == id);
+            void Hit(C.Button button)
+            {
+                button.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, button));
+                manager.UpdateLayout();
+            }
+            bool Expanded(string name) => manager.DockSettingsToggle.IsVisible && manager.DockInspectorBody.IsVisible &&
+                manager.containerBody.Children.OfType<C.TextBox>().Single().Text == name &&
+                list.SelectedItem is SpellBarContainer dock && dock.Name == name;
+            Hit(Gear("tank"));
+            check(Expanded("Tank dock") && manager.columnTiles.Keys.SequenceEqual(["two"]),
+                "The sidebar gear selects and expands a different dock in one click.");
+            Hit(manager.DockSettingsToggle);
+            void ActivateGear(C.Button gear)
+            {
+                var key = new W.Input.KeyEventArgs(W.Input.Keyboard.PrimaryDevice, W.PresentationSource.FromVisual(gear),
+                    0, W.Input.Key.Space) { RoutedEvent = W.UIElement.PreviewKeyDownEvent };
+                gear.RaiseEvent(key);
+                check(!key.Handled, $"The selected row leaves Space available to {gear.Name}.");
+                Hit(gear);
+            }
+            ActivateGear(Gear("tank"));
+            check(Expanded("Tank dock"), "The current dock’s gear reopens its folded settings.");
+            list.SelectedItem = manager.containers[0];
+            manager.UpdateLayout();
+            check(!manager.DockInspectorBody.IsVisible && manager.DockSettingsToggle.IsVisible &&
+                manager.SelectedContainer?.Id == "party", "Selecting a dock name opens the wider preview.");
+            list.SelectedItem = list.Items.OfType<DockColumnLink>().Single();
+            manager.UpdateLayout();
+            check(manager.Editor.IsVisible && !manager.DockSettingsToggle.IsVisible && manager.BarSettingsToggle.IsVisible &&
+                manager.Editor.ActualWidth == 36 && !manager.BarSettingsPanel.IsVisible && !manager.SpellWorkspace.IsVisible,
+                "Selecting a character with no actions replaces the dock strip with the column strip.");
+            ActivateGear(ColumnGear(list, "one"));
+            check(manager.selected?.Id == "one" && manager.BarSettingsPanel.IsVisible && manager.Editor.ActualWidth >= 360 &&
+                !manager.SpellWorkspace.IsVisible, "The selected character’s gear opens its full settings.");
+            Hit(Gear("party"));
+            check(Expanded("Party") && manager.selected == null && !manager.dirty && File.ReadAllBytes(path).SequenceEqual(saved),
+                "A gear opens settings from a character without changing either saved dock.");
+        }
+        finally { manager.Close(); }
+    }
+
+    private static C.Button ColumnGear(C.ListBox list, string id) => OverlayTestControls(list).OfType<C.Button>()
+        .Single(b => b is { Name: "ColumnSettingsGear", IsVisible: true, DataContext: DockColumnLink column } && column.Id == id);
+
+    private static void TestDockNavigation(Action<bool,string> check, string output)
+    {
+        var middleGroup = DockLinkRoute.Find(new(0, 60, 100, 36), new(500, 88, 112, 48), 110, new(120, 30, 500, 300),
+            [new(170, 32, 322, 275), new(500, 32, 112, 48), new(500, 144, 112, 48)]);
+        check(middleGroup.Length >= 4 && middleGroup[^1].X == 500 && middleGroup[^1].Y is > 88 and < 136,
+            "A connector can reach the middle of a stack on the right without crossing the other groups.");
+        W.Point[] ActionLine(W.Rect button) => DockLinkRoute.FindAction(button, new(100, 50, 200, 240),
+            new(680, 10, 370, 500), new(90, 40, 510, 400), new(90, 40, 510, 400), new(610, 40, 30, 400),
+            .75, new(0, 0, 5, 6), [new(304, 50, 210, 205)]);
+        var compact = ActionLine(new(110, 105, 58, 36));
+        check(compact.Length >= 5 && compact[0].Y == 141 && compact[1].Y is > 141 and < 146 &&
+            compact[^1].X == 680 && compact[^1].Y is < 40 or > 440 &&
+            compact.Zip(compact.Skip(1)).All(pair => pair.First.X == pair.Second.X || pair.First.Y == pair.Second.Y),
+            "The platinum line uses the row gap past compact neighbors and bends around other columns and the Add column rail.");
+        check(ActionLine(new(110, 500, 58, 36)).Length == 0,
+            "Scrolling the selected action out of view clears the connector.");
+        var crossing = DockLinkRoute.FindAction(new(110, 260, 180, 36), new(100, 50, 200, 400),
+            new(680, 10, 370, 500), new(90, 40, 493, 400), new(90, 40, 510, 400), new(610, 40, 30, 202),
+            1, new(0, 0, 5, 6), []);
+        check(crossing.Length == 2 && crossing[0] == new W.Point(290, 278) && crossing[1] == new W.Point(680, 278),
+            "The platinum link crosses a visible vertical scrollbar in a straight line.");
+        string path = output + ".navigation.json";
+        var bar = SpellOverlayTests.Fixture().Definition with
+            { Id = "first", Character = "Stonebriar", PersonaClass = "Shaman", Name = "Shaman Bar" };
+        var dock = new SpellBarContainer("primary", "Primary Setup", [bar.Id])
+        {
+            DockGroups = [new("top", "", SpellDockSide.Top, ["cure"]),
+                new("left", "", SpellDockSide.Left, ["invis", "assist"]),
+                new("extra", "Second group", SpellDockSide.Left, ["heal"]),
+                new("vacant", "", SpellDockSide.Bottom, [])]
+        };
+        SpellOverlayStore.Save(path, new SpellOverlayLibrary(3, [bar])
+            { Containers = [dock, new("other", "Dock 2", [])] }, null);
+        var manager = ColumnTestManager(path);
+        try
+        {
+            manager.SetSettingsTheme(AppearanceTheme.Dark);
+            manager.OpenContainerSettings(manager.containers[0]);
+            manager.savedDockButtons = SpellDockTests.Buttons();
+            manager.RefreshDockButtonViews();
+            manager.Width = 1450;
+            manager.Height = 760;
+            manager.Show();
+            var list = manager.containerList;
+            C.Border[] Panels()
+            {
+                manager.UpdateLayout();
+                return OverlayTestControls(list).OfType<C.Border>()
+                    .Where(b => b.Name == "DockParts" && b.BorderThickness.Left > 0).ToArray();
+            }
+            var panel = Panels().Single();
+            C.ListBoxItem Row(int index) => (C.ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.Items[index]);
+            check(OverlayTestControls(panel).OfType<C.ListBoxItem>().Select(row => row.Content).ToArray()
+                    is [DockColumnLink { Id: "first" }, SharedGroupsLink { Name: "Left Dock" }, SharedGroupsLink { Name: "Top Dock" }] &&
+                    list.Items.Cast<object>().ToArray() is [SpellBarContainer, DockColumnLink, SharedGroupsLink, SharedGroupsLink, SpellBarContainer],
+                "Only occupied edges have rows, in location order with one row for both left groups.");
+            void Down(int index)
+            {
+                Row(index).Focus();
+                Row(index).RaiseEvent(new W.Input.KeyEventArgs(W.Input.Keyboard.PrimaryDevice,
+                    W.PresentationSource.FromVisual(list), 0, W.Input.Key.Down) { RoutedEvent = W.Input.Keyboard.KeyDownEvent });
+                manager.UpdateLayout();
+            }
+            void Preview(string name, int count = 1)
+            {
+                manager.UpdateLayout();
+                GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".navigation-" + name + ".png", true);
+                var layer = manager.DockLink;
+                check(!layer.IsHitTestVisible && layer.Targets.Count == count && layer.Routes.Length == count &&
+                    layer.Routes.All(route => route.Length >= 4 && route[0] == layer.Routes[0][0]) &&
+                    layer.Children.OfType<C.Border>().Count(r => r.IsVisible && OverlayButtonEditorTests.ShowsFavoriteGold(r)) == count + 1,
+                    $"One gold sidebar outline connects to all {count} targets for {name} without intercepting input.");
+                W.Rect Bounds(W.FrameworkElement element) => element.TransformToVisual(layer).TransformBounds(new W.Rect(element.RenderSize));
+                for (int i = 0; i < count; i++)
+                {
+                    var route = layer.Routes[i];
+                    var target = layer.Targets[i];
+                    check(Bounds(target).Contains(route[^1]), $"The {name} branch {i + 1} reaches its own preview outline.");
+                    foreach (var obstacle in layer.Obstacles.Concat(layer.Targets.Where(other => other != target)))
+                    {
+                        var area = Bounds(obstacle);
+                        area.Inflate(2, 2);
+                        check(route.Zip(route.Skip(1), (a,b) => new W.Rect(a,b)).All(s => !s.IntersectsWith(area)),
+                            $"The {name} branch {i + 1} clears the preview’s {obstacle.GetType().Name}.");
+                    }
+                }
+            }
+            Preview("dock");
+            Down(0);
+            check(list.SelectedIndex == 1 && manager.selected?.Id == bar.Id && Panels().Single() == panel &&
+                manager.BarSettingsToggle.IsVisible && !manager.BarSettingsPanel.IsVisible,
+                $"Down selects a column and preserves its dock group (index {list.SelectedIndex}, column {manager.selected?.Id}).");
+            manager.SetSettingsTheme(AppearanceTheme.Light);
+            Preview("column");
+            Down(1);
+            check(manager.selectedEdge == SpellDockSide.Left && manager.ColumnCrumb.Text == "›  Left Dock" &&
+                Panels().Single() == panel && manager.DockLink.Targets.Contains(manager.previewControls["shared:primary:extra"]),
+                "Left Dock keeps the parent frame and selects every group on the left.");
+            Preview("shared", 2);
+            manager.SetSettingsTheme(AppearanceTheme.Dark);
+            void CheckSharedLink(string key)
+            {
+                manager.UpdateLayout(); // The button is inside a freshly rebuilt group template.
+                manager.previewControls[key].RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent));
+                manager.UpdateLayout();
+                GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + "." + key.Replace(':', '-') + ".png");
+                check(manager.AttachedInspector.IsVisible && manager.DockLink.ActionRoute.Length >= 2 &&
+                    manager.DockLink.ActionTarget == ((C.Button)manager.previewControls[key]).Content,
+                    $"The platinum link follows the selected shared placement {key} " +
+                    $"(editor {manager.AttachedInspector.IsVisible}, route {manager.DockLink.ActionRoute.Length}, {manager.StatusLabel.Text}).");
+                manager.DoneAttached_Click(manager, new());
+                manager.UpdateLayout();
+                check(manager.DockLink.ActionRoute.Length == 0, "Done clears the shared action link.");
+            }
+            CheckSharedLink("shared:primary:left:invis");
+            CheckSharedLink("shared:primary:extra:heal");
+            CheckSharedLink("shared:primary:top:cure");
+            manager.previewControls["shared:primary:top"].RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent));
+            manager.UpdateLayout();
+            check(manager.SelectedDock?.Id == "top" && list.SelectedItem is SharedGroupsLink { Name: "Top Dock" } &&
+                manager.DockLink.Target == manager.previewControls["shared:primary:top"] &&
+                !manager.DockLink.Targets.Contains(manager.previewControls["shared:primary:left"]),
+                "Clicking the top group selects Top Dock alone.");
+            Preview("shared-top");
+            Down(3);
+            check(manager.SelectedContainer?.Id == "other" && Panels().Length == 0 && list.Items.Count == 2 && Row(1).IsKeyboardFocused,
+                $"Switching to an empty dock keeps keyboard focus and removes the previous group (dock {manager.SelectedContainer?.Id}, index {list.SelectedIndex}, panels {Panels().Length}, focus {W.Input.Keyboard.FocusedElement}).");
+            check(manager.FirstDockInspector.IsVisible && manager.FirstDockInspector.ActualWidth >= 360 &&
+                !manager.DockSettingsToggle.IsVisible &&
+                !OverlayTestControls(Row(1)).OfType<C.Button>().Any(b => b is { Name: "DockSettingsGear", IsVisible: true }),
+                "An empty dock keeps the full character picker and offers no settings gear yet.");
+            check(manager.DockLink.Targets.Count == 0 && manager.DockLink.Routes.Length == 0 &&
+                manager.DockLink.Children.OfType<C.Border>().All(b => !b.IsVisible),
+                "An empty dock clears all shared outlines and connections.");
+            Row(1).RaiseEvent(new W.Input.KeyEventArgs(W.Input.Keyboard.PrimaryDevice,
+                W.PresentationSource.FromVisual(list), 0, W.Input.Key.Up) { RoutedEvent = W.Input.Keyboard.KeyDownEvent });
+            check(manager.SelectedContainer?.Id == "primary" && Panels().Length == 1 && Row(0).IsKeyboardFocused,
+                "Up returns to the original dock and restores the nested group.");
+            check(manager.DockLink.Routes is [{ Length: >= 4 }] &&
+                manager.DockLink.Children.OfType<C.Border>().Count(r => r.IsVisible) == 2,
+                "Returning to dock settings restores one connector and hides all extra shared outlines.");
+        }
+        finally { manager.Close(); }
     }
 
     private static void TestWholeDockPreview(Action<bool,string> check, string output)
@@ -158,21 +371,100 @@ public partial class SpellOverlayManagerWindow
                 && frames.Select(b=>b.Width).SequenceEqual(new double[]{330,250,290})
                 && manager.columnTiles.Keys.SequenceEqual(dock.BarIds) && manager.previewTiles.Count==0,
                 "A saved dock opens in placement order with its three independent widths and no selected action.");
-            check(Button("Edit shared group Support").IsVisible && Button("Edit shared group Quick actions").IsVisible,
+            check(Button("Select Bottom Dock · Support").IsVisible && Button("Select Right Dock · Quick actions").IsVisible,
                 "Shared groups appear once around the whole dock.");
-            var groupLabels = OverlayTestControls(manager.DockInspector).OfType<C.TextBlock>().Select(t => t.Text).ToList();
-            check(groupLabels.Contains("All invis") && groupLabels.Contains("Assist") && !groupLabels.Contains("Missing button"),
-                "Saved button names refresh in the shared inspector and the preview together.");
+            double wide = manager.PreviewPane.ActualWidth;
+            check(manager.DockSettingsToggle.IsVisible && manager.DockInspectorBody.Visibility == W.Visibility.Collapsed &&
+                manager.DockInspector.ActualWidth < 50 && manager.DockLink.Routes is [{ Length: >= 4 }],
+                "A saved dock initially shows only the settings strip and keeps the preview connected.");
+            GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".whole-collapsed.png");
+            Hit(manager.AddPreviewColumn);
+            manager.UpdateLayout();
+            check(manager.ColumnTools.IsVisible && manager.ColumnTools.ActualWidth >= 360 && manager.PreviewPane.ActualWidth < wide - 300,
+                "Adding a column from a folded dock opens a full-width picker.");
+            Hit(manager.CloseColumnToolsButton);
+            manager.UpdateLayout();
+            check(manager.DockSettingsToggle.IsVisible && !manager.DockInspectorBody.IsVisible &&
+                Math.Abs(manager.PreviewPane.ActualWidth - wide) < 1, "Closing the picker restores the wider preview.");
+            Hit(manager.DockSettingsToggle);
+            manager.UpdateLayout();
+            check(manager.DockInspectorBody.IsVisible && manager.PreviewPane.ActualWidth < wide - 300 &&
+                manager.DockLink.Routes is [{ Length: >= 4 }], "Expanding the arrow makes room for settings and reroutes the gold connector.");
             GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".whole-dock.png");
-            manager.TestDisplayStates(check,output);
+            Hit(manager.DockSettingsToggle);
+            manager.UpdateLayout();
+            check(!manager.DockInspectorBody.IsVisible && Math.Abs(manager.PreviewPane.ActualWidth - wide) < 1 &&
+                !manager.dirty && File.ReadAllBytes(path).SequenceEqual(before),
+                "Folding the panel reclaims the settings width without saving a layout change.");
+            var edges = manager.containerList.Items.OfType<SharedGroupsLink>().ToArray();
+            check(edges is [{ Name: "Right Dock" }, { Name: "Bottom Dock" }], "Edge names follow position regardless of group titles.");
+            manager.containerList.SelectedItem = edges[1];
+            manager.UpdateLayout();
+            bool FullPreview() => !manager.DockInspector.IsVisible && !manager.Editor.IsVisible &&
+                manager.containerBody.Children.Count == 0 && manager.PreviewPane.ActualWidth >= wide + 47;
+            check(FullPreview() && manager.selectedEdge == SpellDockSide.Bottom && manager.dockContainerId == dock.Id &&
+                manager.SelectedDock?.Id == "support" && manager.DockLink.Targets.Count == 1,
+                "Selecting Bottom Dock uses the entire preview without leaving a settings panel or a strip.");
+            check(Button("Edit shared action All invis").IsVisible && Button("Edit shared action Assist").IsVisible,
+                "The preview still exposes the saved buttons for editing.");
+            GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".whole-shared.png");
+            Hit(Button("Edit shared action Assist"));
+            manager.UpdateLayout();
+            check(manager.DockLink.ActionTarget == Button("Edit shared action Assist").Content &&
+                manager.DockLink.ActionRoute.Length >= 2, "A hotkey in a multi-column Bottom Dock links to its settings.");
+            manager.DoneAttached_Click(manager, new());
+            manager.UpdateLayout();
+            Hit(manager.AddPreviewColumn);
+            manager.UpdateLayout();
+            check(manager.ColumnTools.IsVisible && manager.PreviewPane.ActualWidth < wide - 300,
+                "The column picker can still borrow space from the edge preview.");
+            Hit(manager.CloseColumnToolsButton);
+            manager.UpdateLayout();
+            check(FullPreview(), "Closing the column picker restores the full preview.");
+            Hit(manager.DockCrumb);
+            manager.UpdateLayout();
+            check(manager.DockInspectorBody.IsVisible && !manager.sharedGroupsSelected && manager.dockContainerId == null &&
+                manager.containerBody.Children[0] is C.TextBlock { Text: "Dock Settings" },
+                "Returning to Dock Settings clears the shared editor context.");
+            manager.TestDisplayStates(check);
             DeleteRequest? removal = null;
             manager.ConfirmGroupDeletion = (_, request) => { removal = request; return false; };
+            check(manager.containerList.ContextMenu?.Items.OfType<C.MenuItem>().Single() is
+                { Header: "Remove dock…", InputGestureText: "Delete" },
+                "The dock sidebar exposes the removal command and its keyboard shortcut.");
             manager.RemoveSelectedDock();
             check(removal?.Name == dock.Name && manager.SelectedContainer?.Id == dock.Id && !manager.dirty,
                 "Cancelling dock removal leaves the preview and draft intact.");
+            bool FoldedColumn()
+            {
+                manager.UpdateLayout();
+                return manager.selected?.Id == "bar2" && manager.Editor.IsVisible && manager.Editor.ActualWidth == 36 &&
+                    Math.Abs(manager.PreviewPane.ActualWidth - wide) < 1 && manager.BarSettingsToggle.IsVisible &&
+                    W.Automation.AutomationProperties.GetName(manager.BarSettingsToggle) == "Expand Column Settings" &&
+                    !manager.BarSettingsPanel.IsVisible && !manager.SpellWorkspace.IsVisible &&
+                    manager.CurrentRuleIndex == -1 && manager.previewSelection is null;
+            }
             manager.containerList.SelectedItem = manager.containerList.Items.OfType<DockColumnLink>().Single(r => r.Id == "bar2");
-            check(manager.selected?.Id == "bar2" && manager.BarSettingsPanel.IsVisible && manager.previewSelection is null,
-                "Choosing the first nested row opens that character with no unintended action selected.");
+            check(FoldedColumn() && manager.DockLink.Target is C.Border { Tag: SpellOverlayDefinition { Id: "bar2" } },
+                "Choosing a nested row highlights the column in the wide preview without selecting an action.");
+            GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".column-collapsed.png");
+            Hit(manager.BarSettingsToggle);
+            manager.UpdateLayout();
+            check(manager.BarSettingsPanel.IsVisible && manager.Editor.ActualWidth >= 360 && manager.PreviewPane.ActualWidth < wide - 300 &&
+                W.Automation.AutomationProperties.GetName(manager.BarSettingsToggle) == "Collapse Column Settings" &&
+                !manager.SpellWorkspace.IsVisible && manager.previewSelection is null,
+                "The column arrow expands the character settings without selecting a spell.");
+            Hit(manager.BarSettingsToggle);
+            check(FoldedColumn(), "Folding a populated column reclaims the settings width without opening its first action.");
+            manager.PreviewPlayer.IsChecked = true;
+            check(FoldedColumn() && manager.PreviewPlayer.IsChecked == true,
+                "Changing preview filters keeps the selected column folded.");
+            Hit(ColumnGear(manager.containerList, "bar1"));
+            manager.UpdateLayout();
+            check(manager.selected?.Id == "bar1" && manager.containerList.SelectedItem is DockColumnLink { Id: "bar1" } &&
+                manager.BarSettingsPanel.IsVisible && manager.Editor.ActualWidth >= 360 && !manager.SpellWorkspace.IsVisible &&
+                manager.previewSelection is null && !manager.dirty && File.ReadAllBytes(path).SequenceEqual(before),
+                "A different column’s gear selects it and opens its settings in one click without changing the saved dock.");
             Hit(manager.DockCrumb);
             check(manager.selected is null && manager.OverlayList.SelectedItem is null && manager.SelectedContainer?.Id == "party",
                 "The dock breadcrumb clears the library selection and returns to the original dock.");
@@ -181,7 +473,13 @@ public partial class SpellOverlayManagerWindow
                 && manager.columnTiles.Values.Sum(tiles=>tiles.Count)==7 && manager.selected is null,
                 "Always visible keeps cooldown spells, AAs and inline buttons across every column without entering the editor.");
             Hit(Button("Edit column Alder"));
-            check(manager.BarSettingsPanel.IsVisible && manager.selected?.Id=="bar0" && manager.previewSelection is null
+            manager.UpdateLayout();
+            check(manager.DockLink.Target is C.Border { Tag: SpellOverlayDefinition { Id: "bar0" } } &&
+                manager.DockLink.Routes is [{ Length: >= 4 }], "The middle column links to its sidebar entry across a multi-column dock.");
+            GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".middle-column.png");
+            check(manager.DockLink.ActionRoute.Length == 0, "Column settings have no action connector.");
+            check(manager.BarSettingsPanel.IsVisible && manager.BarSettingsToggle.IsVisible && manager.Editor.ActualWidth >= 360 &&
+                manager.selected?.Id=="bar0" && manager.previewSelection is null
                 && manager.columnTiles.Count==3 && manager.PreviewAlways.IsChecked==true, "Nameplates select columns without changing preview filters.");
             manager.PreviewPlayer.IsChecked=true;
             check(manager.previewSelection is null && manager.selected?.Id=="bar0",
@@ -191,22 +489,29 @@ public partial class SpellOverlayManagerWindow
                 W.PresentationSource.FromVisual(manager),0,System.Windows.Input.Key.Enter) { RoutedEvent=W.UIElement.KeyDownEvent });
             manager.UpdateLayout();
             check(manager.selected?.Id=="bar1" && manager.CurrentRuleIndex==5 && manager.PreviewPlayer.IsChecked==true
-                && manager.columnTiles.Count==3 && manager.RecordSpellKey.IsVisible && !manager.BarSettingsPanel.IsVisible,
+                && manager.columnTiles.Count==3 && manager.AbilityPanel.SendSpellKey.IsVisible && manager.SpellWorkspace.IsVisible
+                && manager.Editor.ActualWidth >= 360 && !manager.BarSettingsPanel.IsVisible && !manager.BarSettingsToggle.IsVisible,
                 "Activating an action in a different column edits its owner and keeps the whole dock visible.");
+            check(manager.DockLink.ActionTarget?.Tag is DockAction { Ability.SpellId: 115 }
+                && manager.DockLink.ActionRoute.Length >= 2 && manager.DockLink.Routes.Length == 1,
+                "Keyboard selection links the button to its settings and keeps the column linked to the sidebar.");
             GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".whole-action.png");
             // An empty connected-client roster is a real offline result. Render
             // that status even though this review fixture never starts a sender.
             manager.PresentActionDiagnosis();
-            string diagnosis = manager.SpellDiagnosis.Text;
-            manager.SampleCondition.SelectedIndex = (int)DockSample.Cooldown;
+            string diagnosis = manager.AbilityPanel.SpellDiagnosis.Text;
+            manager.RefreshActionRows();
             manager.UpdateLayout();
-            check(manager.SpellDiagnosis.IsVisible && diagnosis.Contains("offline") &&
-                manager.SpellDiagnosis.Text == diagnosis && manager.CurrentRuleIndex == 5 && !manager.dirty,
-                "A sample cooldown leaves the selected spell's actual offline diagnosis visible and unchanged.");
+            check(manager.AbilityPanel.SpellDiagnosis.IsVisible && diagnosis.Contains("offline") &&
+                manager.AbilityPanel.SpellDiagnosis.Text == diagnosis && manager.CurrentRuleIndex == 5 && !manager.dirty,
+                "Refreshing the preview leaves the selected spell's actual offline diagnosis visible and unchanged.");
             GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content,output + ".diagnosis.png");
-            manager.SampleCondition.SelectedIndex = (int)DockSample.Normal;
             Hit(manager.PreviewZoom); manager.UpdateLayout();
             check(manager.ActionScroll.ScrollableWidth>0 && manager.CurrentRuleIndex==5, "Actual size allows scrolling without switching actions.");
+            manager.ActionScroll.ScrollToRightEnd();
+            manager.UpdateLayout();
+            check(manager.DockLink.Routes is [{ Length: >= 4 }] && manager.DockLink.Target is C.Border { Tag: SpellOverlayDefinition { Id: "bar1" } },
+                "The selection stays attached to the last column after zoom and horizontal scrolling.");
             Hit(manager.PreviewZoom); manager.UpdateLayout();
             check(manager.ActionScroll.ScrollableWidth==0, "Fit to width restores the whole dock.");
             var sequenceTile = manager.columnTiles["bar1"].Single(t => t.Tag is DockAction { Placement.ButtonId: "heal" });
@@ -223,10 +528,16 @@ public partial class SpellOverlayManagerWindow
                     Tracking: TrackedEffectFields, SizeChoice: not null, Advanced: C.Expander } &&
                 manager.previewSelection?.Placement?.ButtonId == "heal" && manager.PreviewPlayer.IsChecked == true,
                 "A sequence opens beside the full dock with the character, target view, local size and shared action sections intact.");
+            check(manager.DockLink.ActionTarget == manager.columnTiles["bar1"].Single(t => t.Tag is DockAction { Placement.ButtonId: "heal" }) &&
+                manager.DockLink.ActionRoute.Length >= 2 && manager.ActionInspector == manager.AttachedInspector &&
+                C.Panel.GetZIndex(manager.DockLink) >= C.Panel.GetZIndex(manager.AttachedInspector),
+                "The selected hotkey and its editor are linked above the panel even when the same button also appears on a dock edge.");
             GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".sequence.png");
             manager.SetCatalog(new(new Dictionary<int,string> { [117] = "Fixture shield" }, "inspector-fixture", null));
             check(manager.attached?.Fields == fields && manager.previewSelection?.Placement?.ButtonId == "heal",
                 "Finishing the selected character’s catalog read preserves the attached action inspector.");
+            manager.UpdateLayout();
+            check(manager.DockLink.ActionRoute.Length >= 2, "The inline hotkey link survives a preview rebuild.");
             var effect = (TrackedEffectFields)fields.Tracking!;
             ((C.Expander)effect.Children[0]).IsExpanded = true;
             manager.UpdateLayout();
@@ -238,9 +549,41 @@ public partial class SpellOverlayManagerWindow
             Hit(OverlayTestControls(effect).OfType<C.Button>().Single(b => Equals(b.Content, "Clear effect")));
             check(fields.Capture().TrackedEffect == null, "Clear effect removes tracking without clearing the keys.");
             var repeat = (ActionRepeatFields)fields.Repeat!;
+            repeat.AllowRepeat.IsChecked = false;
+            check(repeat.Timing.Visibility == W.Visibility.Collapsed && !fields.Capture().AllowRepeat,
+                "The dock inspector can disable long press without changing the sequence.");
+            repeat.AllowRepeat.IsChecked = true;
+            check(repeat.Timing.Visibility == W.Visibility.Visible && fields.Capture().AllowRepeat,
+                "The dock inspector reveals timing when long press is enabled.");
             fields.LabelField.Text = "Rescue";
+            check(manager.PreviewPane.IsEnabled && manager.DockNavigation.IsEnabled && !manager.AttachedDiscard.IsVisible,
+                "Normal edits keep navigation available without showing a discard command.");
+            void CheckPendingSidebar(string sample)
+            {
+                manager.UpdateLayout();
+                var sidebar = manager.DockNavigation;
+                var list = manager.containerList;
+                check(!list.IsEnabled && manager.attached is { Pending: true } && manager.AttachedDiscard.IsVisible,
+                    "An invalid edit locks dock navigation and offers to discard only unsaved changes.");
+                // Sample the empty portion of the list itself. The Windows
+                // template can paint it white even when Background is transparent.
+                var file = output + ".pending-" + sample + ".png";
+                GroupEditorTests.Screenshot(sidebar, file, clipToBounds: true);
+                var point = list.TranslatePoint(new W.Point(list.ActualWidth / 2, list.ActualHeight - 6), sidebar);
+                using var image = new System.Drawing.Bitmap(file);
+                var color = image.GetPixel((int)point.X, (int)point.Y);
+                var expected = ((W.Media.SolidColorBrush)sidebar.Background).Color;
+                check(color.R == expected.R && color.G == expected.G && color.B == expected.B,
+                    $"The {sample} dock list keeps the sidebar background during an edit (rendered {color.Name}, expected {expected}).");
+            }
             repeat.Minimum.Text = "0";
-            Hit(manager.AttachedSave);
+            check(!manager.FlushAutoSave(), "Incomplete timing prevents autosave.");
+            manager.SetSettingsTheme(AppearanceTheme.Dark);
+            CheckPendingSidebar("column-dark");
+            manager.SetSettingsTheme(AppearanceTheme.Light);
+            CheckPendingSidebar("column-light");
+            manager.SetSettingsTheme(AppearanceTheme.Dark);
+            Hit(manager.AttachedDone);
             check(manager.AttachedError.Visibility == W.Visibility.Visible && manager.attached?.Fields == fields &&
                 !manager.PreviewPane.IsEnabled && !manager.AttachedRemove.IsEnabled,
                 "An invalid repeat stays in the inspector and cannot partially save or remove a placement.");
@@ -253,23 +596,36 @@ public partial class SpellOverlayManagerWindow
             check(edited.Label == "Rescue" && edited.StopOnTargetChange && edited.Rules.Length == 2 &&
                 fields.ViewChange(OverlayButtonView.Compact) == OverlayButtonView.SpellList && edited.View == OverlayButtonView.Compact,
                 "The same sequence draft preserves recipients and separates placement size from the shared default.");
-            manager.CancelAttached_Click(manager, new());
-            check(manager.attached == null && manager.PreviewPane.IsEnabled && manager.BarSettingsPanel.IsVisible &&
+            Hit(manager.AttachedDone);
+            check(manager.attached == null && manager.DockNavigation.IsEnabled && manager.PreviewPane.IsEnabled && manager.BarSettingsPanel.IsVisible &&
                 manager.savedDockButtons.Single(b => b.Value.Id == "heal").Value.Label == "Quick heal",
-                "Cancel closes the draft and returns to its character without changing the saved button.");
+                "Done returns to its character without writing the review fixture.");
             manager.UpdateLayout();
             Hit(Button("Edit shared action Quick heal"));
             manager.UpdateLayout();
             check(manager.attached?.Fields is { Behavior: ButtonSequenceEditor, SizeChoice: null, Tracking: null } &&
                 manager.sharedGroupsSelected && manager.SelectedDock?.Id == "emergency",
                 "An outer shared action opens the same editor without a column size or target tracker.");
-            Hit(manager.AttachedSave);
-            check(manager.attached == null && manager.sharedGroupsSelected && manager.SelectedDock?.Id == "emergency",
-                "Done returns a shared action to the selected group.");
-            Hit(Button("Edit shared group Quick actions"));
+            check(manager.DockLink.Targets.Count == 1 && manager.DockLink.Target == manager.previewControls["shared:party:emergency"] &&
+                manager.AttachedInspector.IsVisible && manager.PreviewPane.ActualWidth < wide - 300 &&
+                manager.containerList.SelectedItem is SharedGroupsLink { Name: "Right Dock" },
+                "Editing a right-side button highlights only Right Dock and makes room for the action editor.");
+            check(manager.DockLink.ActionTarget == Button("Edit shared action Quick heal").Content &&
+                manager.DockLink.ActionRoute.Length >= 2, "Selecting the same hotkey in Right Dock moves the platinum link.");
+            GroupEditorTests.Screenshot((W.FrameworkElement)manager.Content, output + ".shared-hotkey.png");
+            manager.attached!.Fields.LabelField.Text = "Shared heal";
+            ((ActionRepeatFields)manager.attached.Fields.Repeat!).Minimum.Text = "0";
+            check(!manager.FlushAutoSave(), "Invalid shared timing prevents autosave.");
+            CheckPendingSidebar("shared-dark");
+            Hit(manager.AttachedDiscard);
+            manager.UpdateLayout();
+            check(manager.attached == null && manager.DockNavigation.IsEnabled && FullPreview() &&
+                manager.SelectedDock?.Id == "emergency" && manager.DockLink.ActionRoute.Length == 0,
+                "Discarding incomplete changes restores navigation and returns to the full preview for Right Dock.");
+            Hit(Button("Select Right Dock · Quick actions"));
             check(manager.SelectedDock?.Id=="emergency" && manager.selected is null && manager.Editor.Visibility==W.Visibility.Collapsed
-                && manager.containerList.SelectedItem is SharedGroupsLink,
-                "Clicking a shared group returns to its dock inspector.");
+                && manager.containerList.SelectedItem is SharedGroupsLink { Name: "Right Dock" } && !manager.DockInspector.IsVisible,
+                "Clicking a group selects its edge without opening settings.");
             Hit(manager.DockCrumb);
             check(Equals(manager.containerList.SelectedItem, manager.SelectedContainer) && manager.OverlayList.SelectedItem is null,
                 "A shared group and the parent dock never compete for the selection.");

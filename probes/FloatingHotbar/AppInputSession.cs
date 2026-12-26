@@ -56,11 +56,14 @@ internal sealed partial class AppInputSession : IDisposable
                 if (disposed) return;
                 if (reportedReady && workspace.Failed)
                 {
-                    if (workspace.LastError == "A client disconnected; reconnect input from Setup")
-                    {
-                        if (TryRecoverDisconnectedClients(preferences, configure)) return;
-                        TeamBarApplication.Current?.UpdateInputStatus(workspace.LastError, Profile);
-                    }
+                    bool lostClient = workspace.FailureKind == FloatingWorkspace.SenderFailure.ClientDisconnected;
+                    // Reconnect the sender only. Disposal drops the interrupted
+                    // command, and the watch re-verifies identities and waits for
+                    // the old native worker to stop before opening another one.
+                    bool watched = recovery is { } watch && ReferenceEquals(watch.Owner, this);
+                    if (workspace.FailureKind != FloatingWorkspace.SenderFailure.Other && (lostClient || watched)
+                        && TryRecoverDisconnectedClients(preferences, configure)) return;
+                    if (lostClient) TeamBarApplication.Current?.UpdateInputStatus(workspace.LastError!, Profile);
                     else TeamBarApplication.Current?.NotifyInputFailure(workspace.LastError ?? "The input connection closed. Reopen Team Bar to reconnect.");
                     var failure = new IOException(workspace.LastError ?? "The input connection closed.");
                     senderFailure = (workspace.RecoverySnapshot().Setup.Identities ?? [], InputConnectionProblems.Describe(failure), failure.Message);
@@ -108,6 +111,9 @@ internal sealed partial class AppInputSession : IDisposable
     {
         var problem = InputConnectionProblems.Describe(error);
         senderFailure = (live.Identities ?? [], problem, error.ToString());
+        // A startup error delivered by the controller already closed and
+        // journaled the workspace. Preserve its cause for the retry policy.
+        if (disposed) return;
         journal.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { at = DateTimeOffset.UtcNow,
             kind = "input_startup_failed", code = problem.Code, message = problem.Message,
             detail = error.ToString(), retryable = problem.RetryAutomatically,
@@ -151,7 +157,11 @@ internal sealed partial class AppInputSession : IDisposable
         if (disposed) return;
         if (!preserveRecovery) CancelRecovery(this);
         disposed = true;
-        if (ReferenceEquals(Current, this)) Current = null;
+        if (ReferenceEquals(Current, this))
+        {
+            Current = null;
+            if (reportedReady) TeamBarApplication.Current?.SenderClosed();
+        }
         session.Dispose();
         workspace.Close(); workspace.Dispose(); journal.Dispose();
         TeamBarApplication.Current?.CheckIdle();

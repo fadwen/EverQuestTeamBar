@@ -53,7 +53,8 @@ internal sealed partial class SpellOverlayWindow
             Task<SpellClickReply?> Send(SpellClickRequest request)
             {
                 requests.Add(request);
-                return Task.FromResult<SpellClickReply?>(new(true, "Fixture", false, RepeatingActionKey: replyKey, RepeatingAssistKey: replyAssist));
+                return Task.FromResult<SpellClickReply?>(new(true, "Fixture", false, RepeatingActionKey: replyKey, RepeatingAssistKey: replyAssist,
+                    RepeatingAssistLeader: replyAssist == null ? null : "Runa"));
             }
             System.Drawing.Point Point(C.Border border)
             {
@@ -170,23 +171,71 @@ internal sealed partial class SpellOverlayWindow
                 "Dragging outside a held button cancels activation and cannot replay on release.");
             string assistKey = RepeatActionKeys.Saved("assist");
             display.SetClickConnection(true, false, "Repeating", Send, saved);
+            await Settle();
+            var idleFace = other.Child;
+            var idleBounds = display.RowBounds(other);
             replyKey = saved; replyAssist = assistKey;
             await Click(other, RepeatHoldMilliseconds);
             check(requests.Count == 11 && requests[^1].Repeat && requests[^1].ButtonId == "assist" &&
                 active.BorderThickness.Left == 2 && other.BorderThickness.Left == 2,
                 "A held Assist action displays its own repeat alongside a regular dock button.");
+            check(other.Child is AssistLeaderFace { Label.Text: "Assist Runa" } && display.RowBounds(other) == idleBounds &&
+                Equals(other.ToolTip, "Assisting Runa · click to stop") && Equals(active.ToolTip, StopRepeatHint),
+                "The Assist button shows its actual leader without moving the click target or relabeling the other repeat.");
+            display.SetClickConnection(true, false, "Repeating", Send, saved, assistKey, "Fellwort");
+            await Settle();
+            check(other.Child is AssistLeaderFace { Label.Text: "Assist Fellwort" } && display.RowBounds(other) == idleBounds &&
+                W.Automation.AutomationProperties.GetItemStatus(other) == "Assisting Fellwort · click to stop" && requests.Count == 11,
+                "A status refresh can change just the Assist leader without sending another request.");
             replyAssist = null;
             await Click(other, 0);
             check(requests.Count == 12 && requests[^1].Kind == "stop-repeat" && requests[^1].ButtonId == "assist" &&
-                active.BorderThickness.Left == 2 && other.BorderThickness.Left == 1, "Stopping Assist keeps the original repeat visible.");
-            display.SetClickConnection(true, false, "Repeating", Send, saved, assistKey);
+                active.BorderThickness.Left == 2 && other.BorderThickness.Left == 1 && other.Child == idleFace && idleFace.IsVisible,
+                "Stopping Assist restores the original face and keeps the other repeat visible.");
+            display.SetClickConnection(true, false, "Repeating", Send, saved, assistKey, "Runa");
             display.SetClickConnection(false, true, "Disconnected", Send); await Settle();
             check(requests.Count == 14 && requests.TakeLast(2).All(r => r.Kind == "stop-repeat") &&
                 requests.TakeLast(2).Select(r => r.ButtonId).Order().SequenceEqual(["assist", "invis"]) &&
-                active.BorderThickness.Left == 1 && other.BorderThickness.Left == 1, "Closing a dock stops both owned repeats independently.");
+                active.BorderThickness.Left == 1 && other.BorderThickness.Left == 1 && other.Child == idleFace && display.repeatingAssistLeader == null,
+                "Closing a dock stops both owned repeats independently and clears the leader.");
             check(FloatingPainter.ActionHint(FloatingPainter.Samples[0], repeating: true).Contains("Repeating · click to stop")
                 && !FloatingPainter.ActionHint(FloatingPainter.Samples[0]).Contains("Repeating"),
                 "Floating button tooltips describe the active toggle only when the host marks it repeating.");
+
+            // A settings-only change must refresh the existing hit targets, including child effects.
+            replyKey = null;
+            var single = definition with { Spells = definition.Spells.Select(s => s with { AllowRepeat = false }).ToArray() };
+            display.Render(single, SpellOverlayRules.Evaluate(single, capture, catalog: catalog));
+            display.SetClickConnection(true, false, BuildEdition.ReadyHint, Send);
+            display.UpdateLayout();
+            var once = display.clickRows.Last(r => r.Parent.SpellId == spellRow.Parent.SpellId);
+            var point = Point(once.Border);
+            display.RoutedSpellMouse(0x201, point); now += RepeatHoldMilliseconds;
+            display.StartHeldSpellRepeat(); await Settle();
+            check(requests.Count == 14 && display.repeatHoldTimer?.IsEnabled != true && !once.Parent.AllowRepeat,
+                "A hold with repeat disabled never starts the timer or sends an early gesture.");
+            display.RoutedSpellMouse(0x202, point); await Settle();
+            check(requests.Count == 15 && requests[^1] is { Kind: "tap", Repeat: false } &&
+                requests[^1].SpellId == spellRow.Parent.SpellId,
+                "Releasing a held single-click spell sends exactly one tap for the parent spell.");
+
+            display.SetDockButtons(display.dockButtons.Select(b => b with { Value = b.Value with { AllowRepeat = false } }).ToArray(),
+                SpellDockTests.Clients());
+            display.Render(single, SpellOverlayRules.Evaluate(single, capture, catalog: catalog));
+            display.UpdateLayout();
+            foreach (var id in new[] { "invis", "assist" })
+            {
+                var button = display.dockRows.Single(r => r.Button.Id == id);
+                int before = requests.Count;
+                point = Point(button.Border);
+                display.RoutedSpellMouse(0x201, point); now += RepeatHoldMilliseconds;
+                display.StartHeldSpellRepeat(); await Settle();
+                check(button.Button.SingleClick && requests.Count == before && display.repeatHoldTimer?.IsEnabled != true,
+                    $"A disabled long press on {id} cannot start a repeat before release.");
+                display.RoutedSpellMouse(0x202, point); await Settle();
+                check(requests.Count == before + 1 && requests[^1] is { Kind: "dock-tap", Repeat: false } && requests[^1].ButtonId == id,
+                    $"Holding {id} with long-press repeat disabled sends one action on release.");
+            }
         }
         finally { display.Close(); }
     }

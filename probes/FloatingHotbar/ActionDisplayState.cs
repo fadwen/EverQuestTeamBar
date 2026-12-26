@@ -15,6 +15,10 @@ internal sealed record ActionDisplayState(ActionReading Reading = ActionReading.
     ActionSender Sender = ActionSender.Connected, ActionEligibility Eligibility = ActionEligibility.Eligible,
     int? CooldownSeconds = null, string? Detail = null, bool Sample = false)
 {
+    // Only a live, verified unbound action has a command. Do not format its text as a key chord.
+    internal static string? CommandLabel(AbilityAction? source) => source?.Command is { } command
+        ? command.Text + (command.PressEnter ? " + Enter" : "") : null;
+    private bool UsesAutomaticCommand { get; init; }
     internal bool CooldownReady => Reading == ActionReading.Live && CooldownSeconds == 0;
     internal bool Blocked => Reading != ActionReading.Live || Sender != ActionSender.Connected ||
         Eligibility != ActionEligibility.Eligible || CooldownSeconds > 0;
@@ -75,6 +79,8 @@ internal sealed record ActionDisplayState(ActionReading Reading = ActionReading.
             ActionSender.Failed => ("Sender unavailable.", Help("Open Connections to check the sender.")),
             _ => ("Sender not connected.", Help("Open Connections to check the sender."))
         };
+        if (UsesAutomaticCommand)
+            return (CooldownReady ? "Cooldown ready." : "Cooldown unknown.", "Team Bar types an EQ command and presses Enter when chat is clear.");
         return CooldownReady
             ? ("Cooldown ready.", "EQ still checks the target, range and resources.")
             : ("Cooldown unknown.", "Check the timer in EQ.");
@@ -86,10 +92,16 @@ internal sealed record ActionDisplayState(ActionReading Reading = ActionReading.
         state = state with { CooldownSeconds = state.Reading == ActionReading.Live ? action?.Seconds ?? state.CooldownSeconds : null };
         if (state.Eligibility != ActionEligibility.Eligible) return state;
         if (!rule.HasAction) return state with { Eligibility = ActionEligibility.DisplayOnly };
-        if (rule.AutoKey && action?.Key == null && state.Reading == ActionReading.Live)
+        if (!rule.AutoKey || state.Reading != ActionReading.Live) return state;
+        if (action?.AutomaticKey == null)
             return state with { Eligibility = ActionEligibility.BindingUnavailable, Detail = action?.Binding ??
-                (rule.Target == SpellTargetKind.AlternateAbility ? "Check the AA on your active hotbar" : "Check the memorized spell and gem") };
-        return state;
+                (rule.Target switch
+                {
+                    SpellTargetKind.AlternateAbility => "Check the AA on your active hotbar",
+                    SpellTargetKind.Item => "Check the item and its active hotbar button",
+                    _ => "Check the memorized spell and gem"
+                }) };
+        return action.Key is null ? state with { UsesAutomaticCommand = true } : state;
     }
 
     internal static ActionDisplayState Button(SpellDockButton entry, StandaloneButton? saved, DetectedClient[] clients,

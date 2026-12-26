@@ -81,7 +81,7 @@ public partial class SetupWindow
         var entries = new List<InlineChip>
         {
             new(GameViewMapToken.Star, "Swap destination", draft.TotalSlots >= 2
-                ? "Place the star on the slot to swap into." : "Configure at least two slots to place the swap star.", draft.TotalSlots >= 2)
+                ? "Place the star on the master slot for swaps and resolution matching." : "Configure at least two slots to place the swap star.", draft.TotalSlots >= 2)
         };
         entries.AddRange(inlineNames.Order(StringComparer.OrdinalIgnoreCase).Select(n => new InlineChip(new(n), n, $"Assign {n} to a slot.")));
         foreach (var session in inlineWindows)

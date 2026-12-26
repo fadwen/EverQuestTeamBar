@@ -11,7 +11,7 @@ public partial class SpellOverlayManagerWindow
         string? persona = client?.Character.Class ?? selected?.PersonaClass;
         var definition = new SpellOverlayDefinition(Guid.NewGuid().ToString("N"), persona is null ? "Target spells" : persona + " Bar",
             client?.Character.Name ?? selected?.Character ?? "", [], PersonaClass: persona);
-        expandedBarSettings.Add(definition.Id);
+        columnView = ColumnView.Settings;
         definitions.Add(definition); OverlayList.SelectedItem = definition; Dirty();
     }
     private void TestColumnWorkflow(Action<bool, string> check, string output)
@@ -83,11 +83,9 @@ public partial class SpellOverlayManagerWindow
         Hit(MoveColumnRight);
         check(SelectedContainer!.BarIds[1] == shaman.Id && selected?.Width == 422, "Column move and width commands retain their selection.");
         var ids = SelectedContainer.BarIds;
-        var remove = OverlayTestControls(ActionRows).OfType<C.Button>().Single(b => W.Automation.AutomationProperties.GetName(b) ==
-            "Remove from this dock · " + shaman.EditorName);
-        Hit(remove);
+        Hit(OverlayTestControls(PlacedTools).OfType<C.Button>().Single(b => Equals(b.Content, "Remove from this dock")));
         check(UndoPanel.IsVisible && !SelectedContainer!.BarIds.Contains(shaman.Id) && definitions.Any(b => b.Id == shaman.Id),
-            "Inline removal offers Undo and keeps the saved column.");
+            "Removal from column settings offers Undo and keeps the saved column.");
         GroupEditorTests.Screenshot((W.FrameworkElement)Content, output + ".removed.png");
         Hit(UndoColumn);
         check(!UndoPanel.IsVisible && SelectedContainer!.BarIds.SequenceEqual(ids)
@@ -115,13 +113,15 @@ public partial class SpellOverlayManagerWindow
             && containers.Single(c => c.Id == second).BarIds.Single() == shaman.Id,
             "The duplicate picker retains links and never steals the source placement.");
         Hit(DockCrumb);
-        dockSideChoice!.SelectedItem = SpellDockSide.Left;
+        containerList.SelectedItem = containerList.Items.OfType<SharedGroupsLink>().Single(row => row.Side == SpellDockSide.Bottom);
+        check(SelectedDock?.Id == "support" && dockSideChoice == null && !DockInspector.IsVisible,
+            "The bottom edge is selected without a control to relocate its group.");
         var snapshot = DraftLibrary();
         string file = output + ".columns-reopened.json";
         SpellOverlayStore.Save(file, snapshot, null);
         var restored = SpellOverlayStore.Load(file).Library;
         var restoredDock = restored.Containers!.Single(c => c.Id == original.Id);
-        check(restoredDock.BarIds.SequenceEqual(SelectedContainer!.BarIds) && restoredDock.DockGroups![0].Side == SpellDockSide.Left
+        check(restoredDock.BarIds.SequenceEqual(SelectedContainer!.BarIds) && restoredDock.DockGroups![0].Side == SpellDockSide.Bottom
             && restored.Overlays.Single(b => b.Id == copy.Id) is { Width: 422, VisibleClasses.Length: 2 } loaded
             && loaded.MatchesPersona("Bard") && loaded.MatchesPersona("Shaman") && !loaded.MatchesPersona("Warrior"),
             "A fresh read preserves column order, widths, persona choices, and the side of shared controls.");

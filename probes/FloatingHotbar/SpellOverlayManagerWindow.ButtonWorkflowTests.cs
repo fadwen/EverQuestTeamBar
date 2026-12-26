@@ -21,7 +21,7 @@ public partial class SpellOverlayManagerWindow
         }
     }
 
-    private async Task TestOverlayButtonWorkflow(string overlayId, string profile, Action<bool, string> check)
+    private async Task TestOverlayButtonWorkflow(string overlayId, string profile, Action<bool, string> check, string? previewPath)
     {
         var bar = floating[overlayId];
         static T Control<T>(W.Window window, string name) where T : W.UIElement
@@ -77,14 +77,51 @@ public partial class SpellOverlayManagerWindow
         await bar.TestShortcutEditorSource("assist", linked.Id, Draw, check);
         Click(bar, "Edit Assist fixture");
         var editor = Editor();
-        Control<C.TextBox>(editor, "Button name").Text = "My assist";
-        Click(editor, "Done");
+        var label = Control<C.TextBox>(editor, "Button name");
+        label.Focus();
+        label.Text = "Saving assist";
+        label.CaretIndex = 3;
+        check(StandaloneButtons.Load(profile).Single().Value.Label == "Assist fixture",
+            "Typing in the pencil editor waits for the same autosave delay as the dock inspector.");
+        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6)))
+            while (StandaloneButtons.Load(profile).Single().Value.Label == "Assist fixture")
+                await Task.Delay(25, timeout.Token);
+        await Draw();
+        check(Editor() == editor && label.IsKeyboardFocused && label.CaretIndex == 3 &&
+            StandaloneButtons.Load(profile).Single().Value.Label == "Saving assist" &&
+            OverlayTestControls(bar).OfType<C.Button>().Count(b => W.Automation.AutomationProperties.GetName(b) == "Edit Saving assist") == 2,
+            "The open pencil autosaves to both placements and keeps the same editor and caret after redraw.");
+        var minimum = Control<C.TextBox>(editor, "Minimum repeat seconds");
+        minimum.Text = "0";
+        Click(bar, "Edit Saving assist");
+        check(Editor() == editor && editor.ErrorMessage.IsVisible && Control<C.Button>(editor, "Discard unsaved").IsVisible &&
+            !Control<C.Button>(editor, "Remove from this bar").IsEnabled,
+            "A failed pencil autosave keeps the original editor open on a switch and prevents removal.");
+        bar.ToggleButtonEditing();
+        check(bar.ContainerEditing && editor.IsVisible && !PrepareSettingsExit(),
+            "An invalid pencil draft blocks leaving edit mode or exiting settings.");
+        minimum.Text = "1";
+        label.Text = "Renamed assist";
+        Click(bar, "Edit Saving assist");
+        check(!editor.IsVisible && Control<C.TextBox>(Editor(), "Button name").Text == "Renamed assist" &&
+            StandaloneButtons.Load(profile).Single().Value.Label == "Renamed assist",
+            "Switching placements before the timer fires opens the fresh revision of the linked action.");
+        Control<C.TextBox>(Editor(), "Button name").Text = "My assist";
+        Click(Editor(), "Close editor");
         await Draw();
         SpellDockGroup[] Groups() => SpellContainers.Editable(SpellOverlayStore.Load(path).Library,overlayId).DockGroups!;
         check(Groups().Count(g => g.ButtonIds.SequenceEqual(["assist"])) == 2
             && StandaloneButtons.Load(profile).Single().Value.Label == "My assist"
             && OverlayTestControls(bar).OfType<C.Button>().Count(b => W.Automation.AutomationProperties.GetName(b) == "Edit My assist") == 2,
             "Editing a shared button updates both visible placements and preserves its single saved definition.");
+        Click(bar, "Edit My assist");
+        Control<C.TextBox>(Editor(), "Minimum repeat seconds").Text = "0";
+        Click(Editor(), "Close editor");
+        check(Editor().ErrorMessage.IsVisible, "The pencil close button cannot silently drop an invalid draft.");
+        Click(Editor(), "Discard unsaved");
+        check(StandaloneButtons.Load(profile).Single().Value.Label == "My assist" &&
+            !bar.OwnedWindows.OfType<OverlayButtonEditor>().Any(w => w.IsVisible),
+            "Discard unsaved closes the pencil without reverting earlier autosaves.");
         Click(bar, "Edit My assist");
         Click(Editor(), "Remove from this bar");
         await Draw();
@@ -102,7 +139,15 @@ public partial class SpellOverlayManagerWindow
             "Create button saves a new definition with its recorded shortcut and adds it to the chosen edge.");
         string addColumn = "Add a column to " + empty.Name;
         var beforeCancel = File.ReadAllBytes(path);
+        Click(bar, "Edit My assist");
+        var edgeBounds = bar.PencilBounds;
+        Click(bar, "Edit Utility fixture");
+        var editPopup = Editor();
+        check(bar.PencilBounds == edgeBounds && Control<C.TextBox>(editPopup, "Button name").Text == "Utility fixture",
+            "Clicking the opposite dock edge opens its settings in the same frame without a prior arrow move.");
         Click(bar, addColumn);
+        check(!editPopup.IsVisible && Editor().SizeToContent == W.SizeToContent.Height && !Editor().IsShortcutEditor,
+            "The add picker uses its own size after editing a button.");
         Click(Editor(), "Close editor");
         check(File.ReadAllBytes(path).SequenceEqual(beforeCancel) && SavedGroup().Columns == 1 && StandaloneButtons.Load(profile).Length == 2,
             "Closing the new-column picker keeps the saved layout and button library intact.");
@@ -118,12 +163,53 @@ public partial class SpellOverlayManagerWindow
         Click(Editor(), "My assist");
         check(!Control<C.Button>(Editor(), "Add linked action").IsEnabled && Control<C.Button>(Editor(), "Make independent copy").IsEnabled,
             "An action already in the group can be copied but cannot be linked twice.");
+        Click(Editor(), "Cancel");
+        Click(bar, $"Add a row to {empty.Name}, column 2");
         CreateButton("Target fixture", "F3");
         await Draw();
         var withRow = SavedGroup();
         var extra = StandaloneButtons.Load(profile).Single(b => b.Value.Id != "assist" && b.Value.Id != firstId);
         check(withRow.Columns == 2 && withRow.PositionedLayout.ToHashSet().SetEquals([.. twoColumns.PositionedLayout, new ButtonPlacement(extra.Value.Id, 1, 1)]),
             "Adding a row to the second column preserves the first column and places the new button beneath its chosen column.");
+
+        // Route WPF events only through the fixture's own popup. A real
+        // direction change must immediately flush the old placement.
+        Click(bar, "Edit Utility fixture");
+        editor = Editor();
+        label = Control<C.TextBox>(editor, "Button name");
+        check(editor.EditorDragHandle.IsKeyboardFocused && editor.EditorDragHandle.FocusVisualStyle == null,
+            "The pencil opens ready for arrows without putting a dotted focus cue on another action.");
+        label.Focus();
+        label.Text = "Utility edited";
+        check(!SpellOverlayWindow.PencilArrow(label, I.Key.Right) && Editor() == editor,
+            "The label field retains caret navigation.");
+        var done = Control<C.Button>(editor, "Done");
+        done.Focus();
+        var settingsBounds = bar.PencilBounds;
+        check(SpellOverlayWindow.PencilArrow(done, I.Key.Right) && !editor.IsVisible &&
+            Control<C.TextBox>(Editor(), "Button name").Text == "My assist" &&
+            StandaloneButtons.Load(profile).Single(b => b.Value.Id == firstId).Value.Label == "Utility edited",
+            "Right from a settings button flushes the rename before switching to the adjacent linked hotkey.");
+        editor = Editor();
+        minimum = Control<C.TextBox>(editor, "Minimum repeat seconds");
+        minimum.Text = "0";
+        check(SpellOverlayWindow.PencilArrow(editor.EditorDragHandle, I.Key.Down) && Editor() == editor &&
+            editor.ErrorMessage.IsVisible, "An invalid pencil draft blocks arrow navigation without losing the edit.");
+        minimum.Text = "1";
+        SpellOverlayWindow.PencilArrow(editor.EditorDragHandle, I.Key.Down);
+        await Draw();
+        editor = Editor();
+        check(Control<C.TextBox>(editor, "Button name").Text == "Target fixture" &&
+            SpellOverlayWindow.PencilArrow(editor.EditorDragHandle, I.Key.Down) && Editor() == editor,
+            "Down selects the next row and stays there at the edge without opening a plus button.");
+        SpellOverlayWindow.PencilArrow(editor.EditorDragHandle, I.Key.Up);
+        SpellOverlayWindow.PencilArrow(Editor().EditorDragHandle, I.Key.Left);
+        label = Control<C.TextBox>(Editor(), "Button name");
+        check(label.Text == "Utility edited", "Up and Left after a poll return to the same saved placement.");
+        check(bar.PencilBounds == settingsBounds, "The edge editor stays fixed through arrow moves, validation and a poll.");
+        label.Text = "Utility fixture";
+        Click(Editor(), "Done");
+        await Draw();
 
         // Exercise the actual floating header, manager save callback, and reload from disk.
         var groupsBeforeRename = Groups();
@@ -242,11 +328,20 @@ public partial class SpellOverlayManagerWindow
             "The overlay still detects pending Settings edits to a button row, its group title, or its scale.");
         bar.ToggleButtonEditing();
         await Draw();
+        await TestPencilAbilitySettings(overlayId, Draw, check, previewPath);
     }
 }
 
 internal sealed partial class SpellOverlayWindow
 {
+    internal static bool PencilArrow(W.UIElement focus, I.Key key)
+    {
+        var e = new I.KeyEventArgs(I.Keyboard.PrimaryDevice, W.PresentationSource.FromVisual(focus), 0, key)
+            { RoutedEvent = I.Keyboard.PreviewKeyDownEvent };
+        focus.RaiseEvent(e);
+        return e.Handled;
+    }
+
     internal async Task TestShortcutEditorSource(string sharedButtonId, string otherGroup, Func<Task> draw, Action<bool, string> check)
     {
         var sourceGroup = dockRows.Single(r => r.Button.Id == sharedButtonId && r.Group != otherGroup).Group;

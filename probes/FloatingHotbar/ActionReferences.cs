@@ -38,7 +38,7 @@ internal static class ActionReferences
         foreach (var dock in docks)
             foreach (var group in dock.DockGroups ?? [])
                 if (group.ButtonIds.Contains(id))
-                    names.Add($"{dock.Name} › Shared controls › {group.EditorName}");
+                    names.Add($"{dock.Name} › {SpellDockGroup.EdgeLabel(group.Side, group.Name)}");
         return NumberDuplicates(names);
     }
 

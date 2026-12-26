@@ -45,13 +45,12 @@ public partial class SpellOverlayManagerWindow
     {
         bool manage = OverlayList.Visibility == W.Visibility.Visible;
         CloseColumnTools();
-        (manage ? SavedColumnsToggle : DockStarter.IsVisible ? StartColumn : AddPreviewColumn).Focus();
+        (manage ? SavedColumnsToggle : DockStarter.IsVisible ? UseSavedColumn : AddPreviewColumn).Focus();
     }
     private void CloseColumnTools()
     {
         if (ColumnTools.Visibility != W.Visibility.Visible) return;
         RefreshPickerSample = null;
-        ShowStarterSample(null);
         ColumnTools.Visibility = W.Visibility.Collapsed;
         PickerBody.Children.Clear();
         if (OverlayList.Visibility == W.Visibility.Visible && !Equals(OverlayList.SelectedItem, selected))
@@ -65,14 +64,14 @@ public partial class SpellOverlayManagerWindow
         DockInspector.IsEnabled = true;
     }
 
-    private void OpenColumnTools(bool manage)
+    private void OpenColumnTools(bool manage, bool preferExisting = false)
     {
         if (!LeaveAttached()) return;
         CloseAddPicker();
         CloseColumnTools();
         if (!manage && SelectedContainer is null) return;
         CancelSpellRecording();
-        ChooseSpellKey.IsOpen = false;
+        AbilityPanel.ChooseSpellKey.IsOpen = false;
         Editor.IsEnabled = DockInspector.IsEnabled = false;
         ToolsHeading.Text = manage ? "Manage saved columns" : "Add column";
         OverlayList.Visibility = LibraryHint.Visibility = manage ? W.Visibility.Visible : W.Visibility.Collapsed;
@@ -97,7 +96,6 @@ public partial class SpellOverlayManagerWindow
             {
                 forms.Children.Clear();
                 RefreshPickerSample = null;
-                ShowStarterSample(null);
                 if (existing) OfferExistingColumn(forms);
                 else OfferNewColumn(forms);
                 ColumnPicker.ScrollToTop();
@@ -109,7 +107,7 @@ public partial class SpellOverlayManagerWindow
         var saved = Tab("Existing column", true);
         PickerBody.Children.Add(row);
         PickerBody.Children.Add(forms);
-        var initial = definitions.Any(b => !containers.Any(c => c.BarIds.Contains(b.Id))) ? saved : create;
+        var initial = preferExisting || definitions.Any(b => !containers.Any(c => c.BarIds.Contains(b.Id))) ? saved : create;
         initial.IsChecked = true;
         initial.Focus();
         ColumnPicker.ScrollToTop();
@@ -124,7 +122,6 @@ public partial class SpellOverlayManagerWindow
 
     private C.Border PickerPreview(C.StackPanel form)
     {
-        if (DockStarter.IsVisible) return new C.Border();
         form.Children.Add(new C.TextBlock { Text = "Column preview", Margin = new(0,14,0,6), FontWeight = W.FontWeights.SemiBold });
         var host = new C.Border { Padding = new(6), CornerRadius = new(7), Margin = new(0,0,0,10), MaxHeight = 238 };
         host.SetResourceReference(C.Border.BackgroundProperty, "Field");
@@ -137,8 +134,7 @@ public partial class SpellOverlayManagerWindow
 
     private void DrawPickerPreview(C.Border host, SpellOverlayDefinition? bar)
     {
-        if (DockStarter.IsVisible) ShowStarterSample(bar);
-        else host.Child = bar is null || SelectedContainer is not { } dock ? ColumnHint("Choose a character to preview the column.") :
+        host.Child = bar is null || SelectedContainer is not { } dock ? ColumnHint("Choose a character to preview the column.") :
             PickerSample(bar, dock);
     }
 
@@ -185,6 +181,18 @@ public partial class SpellOverlayManagerWindow
         list.SelectedIndex = 0;
     }
 
+    private SpellOverlayDefinition NewCharacterColumn(string name)
+    {
+        string? active = previewRoster?.GetValueOrDefault(name) ??
+            detected.FirstOrDefault(c => c.Character.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Character.Class;
+        var saved = definitions.FirstOrDefault(b => b.Character.Equals(name, StringComparison.OrdinalIgnoreCase));
+        string? previous = saved?.VisibleClasses is [] ? null : saved?.PersonaClass;
+        return new(Guid.NewGuid().ToString("N"), "", name, [], PersonaClass: active ?? previous ?? Identity.Classes[0])
+        {
+            UseDockNameplates = true, DockGroups = [], VisibleClasses = active is null && previous is null ? [] : null
+        };
+    }
+
     private void OfferNewColumn(C.StackPanel form)
     {
         if (SelectedContainer is not { } dock) return;
@@ -205,8 +213,7 @@ public partial class SpellOverlayManagerWindow
         Label("Column name (optional)");
         form.Children.Add(columnName);
         var preview = PickerPreview(form);
-        var draft = new SpellOverlayDefinition(Guid.NewGuid().ToString("N"), "", "", [], PersonaClass: Identity.Classes[0])
-        { UseDockNameplates = true, DockGroups = [], VisibleClasses = [] };
+        var draft = NewCharacterColumn("");
         var add = ContainerButton("Add to this dock", () => PlaceColumn(dock, draft, null, create: true));
         form.Children.Add(add);
         void Update()
@@ -222,10 +229,7 @@ public partial class SpellOverlayManagerWindow
         character.SelectionChanged += (_, _) =>
         {
             custom.Visibility = character.SelectedIndex == names.Length ? W.Visibility.Visible : W.Visibility.Collapsed;
-            draft = draft with { Character = custom.Visibility == W.Visibility.Visible ? custom.Text.Trim() : character.SelectedItem as string ?? "" };
-            string? active = detected.FirstOrDefault(c => c.Character.Name.Equals(draft.Character, StringComparison.OrdinalIgnoreCase))?.Character.Class;
-            string? previous = definitions.FirstOrDefault(b => b.Character.Equals(draft.Character, StringComparison.OrdinalIgnoreCase))?.PersonaClass;
-            draft = draft with { PersonaClass = active ?? previous ?? Identity.Classes[0], VisibleClasses = active is null && previous is null ? [] : null };
+            draft = NewCharacterColumn(custom.Visibility == W.Visibility.Visible ? custom.Text.Trim() : character.SelectedItem as string ?? "");
             RenderPersonas(personas, draft, classes => { draft = WithPersonas(draft, classes); Update(); });
             Update();
         };

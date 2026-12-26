@@ -30,7 +30,7 @@ public partial class SpellOverlayManagerWindow
         void Update()
         {
             var label = ColumnAvailabilityLabel(bar);
-            note.Text = label == null ? "" : SampleMode == DockSample.Normal ? label : "In game · " + label;
+            note.Text = label ?? "";
             note.ToolTip = label == null ? null : !bar.Enabled ? "Enable this column in Column settings." :
                 string.IsNullOrWhiteSpace(bar.Character) ? "Select a character in Column settings." :
                 previewRoster != null && previewRoster.TryGetValue(bar.Character, out var active) ?

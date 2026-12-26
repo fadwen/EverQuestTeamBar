@@ -15,7 +15,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
     private readonly C.Border shell;
     private FloatingTheme theme;
     private readonly Dictionary<(int, int, bool), SpellTile> rows = [];
-    private readonly Dictionary<int, int> seenIcons = [];
+    private readonly Dictionary<(SpellTargetKind, int), int> seenIcons = [];
     private readonly Dictionary<C.Border, (M.Brush Brush, W.Thickness Thickness, string? StatusColor)> normalSpellRepeatBorders = [];
     private readonly Dictionary<C.Border, (string Text, AbilityAction? Source, bool HasCountdown)> spellHints = [];
     private string layoutKey = "";
@@ -29,6 +29,7 @@ internal sealed partial class SpellOverlayWindow : W.Window
         if (saveLayout is not null) layoutLock = new(this, theme, () =>
         {
             CancelSpellClick(); if (editingButtons) ToggleButtonEditing();
+            if (editingButtons) return;
             if (currentDefinition is { } d) openSettings?.Invoke(d.Id);
         }, openSettings is not null, addBar is null ? null : () => { if(currentDefinition is {} d) addBar(d.Id); });
         IsVisibleChanged += (_, _) => { if (!IsVisible) { CancelCharacterFocus(); characterFocusWindow?.Hide(); EndButtonEditing(); CancelLayoutEdit(); CancelSpellClick(); layoutLock?.Hide(); } else UpdateInputMode(); };
@@ -107,9 +108,9 @@ internal sealed partial class SpellOverlayWindow : W.Window
             return rule.AutoKey ? rule with { ClickKey = parents[priority].EffectiveKey } : rule;
         }
         foreach (var (row, _) in allRows)
-            if (row.Rule.Alternatives is not { Length: > 0 } && row.IconId is { } id) seenIcons[row.Rule.SpellId] = id;
+            if (row.Rule.Alternatives is not { Length: > 0 } && row.IconId is { } id) seenIcons[(row.Rule.Target, row.Rule.SpellId)] = id;
         int? IconFor(WatchedSpellRow row) => row.IconId ?? (row.Rule.Alternatives is { Length: > 0 } ? row.Rule.IconId
-            : seenIcons.TryGetValue(row.Rule.SpellId, out int id) ? id : null);
+            : seenIcons.TryGetValue((row.Rule.Target, row.Rule.SpellId), out int id) ? id : null);
         void SetLabel(C.TextBlock label, string value)
         { if (label.Text != value) { label.Text = value; measureNeeded = true; } }
         UpdateNameplate(definition, state);
@@ -130,33 +131,42 @@ internal sealed partial class SpellOverlayWindow : W.Window
         // Icon status changes only repaint the frame. Keep the same hit target under a held mouse.
         static string LayoutStatus(WatchedSpellRow row) =>
             row.Rule.View == OverlayButtonView.IconOnly ? "" : $"{row.State}:{row.Missing}";
-        string key = definition.TightSpacing + ":" + string.Join(",",definition.ActionOrder ?? []) + ":" + definition.Width + ":" + editingButtons + ":" + string.Join("|", allRows.Select(r => $"{r.Row.Priority}:{r.Row.DisplayPriority}:{r.Row.Rule.SpellId}:{LayoutStatus(r.Row)}:{r.Row.Name}:{r.Child}:{r.Row.EffectiveKey}:{r.Row.SourceToken}:{r.Row.Rule.Target}:{r.Row.Rule.View}:{r.Row.Rule.ShowCompactName}"));
+        string key = definition.TightSpacing + ":" + string.Join(",",definition.ActionOrder ?? []) + ":" + definition.Width + ":" + editingButtons + ":" + string.Join("|", allRows.Select(r => $"{r.Row.Priority}:{r.Row.DisplayPriority}:{r.Row.Rule.SpellId}:{r.Row.Rule.ActionId}:{LayoutStatus(r.Row)}:{r.Row.Name}:{r.Child}:{r.Row.EffectiveKey}:{r.Row.SourceToken}:{r.Row.Rule.Target}:{r.Row.Rule.View}:{r.Row.Rule.ShowCompactName}:{r.Row.Rule.AllowRepeat}"));
         if (key != layoutKey || rows.Count != allRows.Length)
         {
             CancelSpellClick(); layoutKey = key; body.Children.Clear(); rows.Clear(); clickRows.Clear(); abilityTokens.Clear(); normalSpellRepeatBorders.Clear(); spellHints.Clear(); measureNeeded = true;
-            var packed = new DockActionGrid();
-            if (allRows.Length > 0) body.Children.Add(packed.Grid);
+            var packed = definition.ActionOrder is null ? new DockActionGrid() : null;
+            if (packed != null && allRows.Length > 0) body.Children.Add(packed.Grid);
             foreach (var (row, child) in allRows)
             {
                 var parent = EffectiveParent(row.Priority);
-                var tile = BuildSpellTile(theme, definition, row, parent, child, icons.Get(IconFor(row)));
+                var tile = BuildSpellTile(theme, definition, row, parent, child, icons.Get(IconFor(row),row.Rule.Target));
                 var rowBorder = tile.Border;
                 normalSpellRepeatBorders[rowBorder] = (rowBorder.BorderBrush, rowBorder.BorderThickness, null);
                 rowBorder.MouseEnter += (_, _) => { if (ClickSurface && CanClickSpell(parent)) rowBorder.BorderBrush = Brush(theme.Accent); };
                 rowBorder.MouseLeave += (_, _) => rowBorder.BorderBrush = IsRepeatingSpell(parent) ? Brush(theme.Accent)
                     : normalSpellRepeatBorders.TryGetValue(rowBorder, out var normal) ? normal.Brush : rowBorder.BorderBrush;
-                packed.Place(rowBorder, child ? OverlayButtonView.SpellList : parent.View);
+                packed?.Place(rowBorder, child ? OverlayButtonView.SpellList : parent.View, editingButtons);
                 if (editingButtons && !child)
                 {
+                    var watch = definition.Spells[row.Priority - 1];
+                    rowBorder.Tag = watch;
                     rowBorder.Cursor = System.Windows.Input.Cursors.Hand;
                     if(parent.ActionId is {} actionId) EnableReorder(rowBorder,definition,"a:"+actionId);
-                    rowBorder.MouseLeftButtonUp += (_, e) => { OpenSpellSettings?.Invoke(definition.Id, parent.SpellId, parent.Target); e.Handled = true; };
+                    rowBorder.MouseLeftButtonUp += (_, e) => { e.Handled = true; RequestAbilityEditor(watch); };
                 }
                 clickRows.Add((rowBorder, parent));
                 abilityTokens[rowBorder] = parents[row.Priority].SourceToken;
                 rows[(row.Priority, row.Rule.SpellId, child)] = tile;
             }
             if(definition.ActionOrder is not null) PackActions(definition,allRows);
+            RefreshEditorSource();
+        }
+        foreach (var (timer, tile) in reuseTiles.Values)
+        {
+            var seconds = reuseSeconds?.GetValueOrDefault(timer);
+            if (tile.SetTimer(seconds)) measureNeeded = true;
+            W.Automation.AutomationProperties.SetName(tile.Time, $"{timer.Character} · {timer.Name} · {AbilityAction.FormatCountdown(seconds)}");
         }
         foreach(var (id,label) in trackedLabels)
         {
@@ -177,20 +187,13 @@ internal sealed partial class SpellOverlayWindow : W.Window
             string countdown = source.Rule.ShowCooldown ? action?.Countdown ?? "Unknown" : "";
             // Three Compact tiles share a row. Keep the label clear of the icon at minimum width.
             bool narrow = row.Rule.View == OverlayButtonView.Compact && (definition.Width - (unifiedContainer ? 44 : 28)) / 3 < 110;
-            string timer = waiting ? (narrow ? "CD\n" : "On cooldown\n") + countdown : row.Rule.TimerOnly ? countdown : row.Time;
-            bool secondaryCooldown = cooling && !waiting && !row.Rule.TimerOnly;
+            bool reuseOnly = row.Rule.TimerOnly && (row.Rule.TrackSlow == null || row.State == "Cooldown");
+            string timer = waiting ? (narrow ? "CD\n" : "On cooldown\n") + countdown : reuseOnly ? countdown : row.Time;
+            bool secondaryCooldown = cooling && !waiting && !reuseOnly;
             bool ready = !child && row.Rule.ShowCooldown && action?.Seconds == 0;
-            if (controls.SetReady(ready)) measureNeeded = true;
             if (!child && row.Rule.View == OverlayButtonView.Compact && secondaryCooldown)
                 timer += "\nCD " + countdown;
-            if (child || row.Rule.View != OverlayButtonView.IconOnly)
-                SetDetail(controls.Time, ready && row.Rule.TimerOnly ? "" : timer);
-            if (controls.Icon.Opacity != (cooling ? .45 : 1))
-            {
-                controls.Icon.Opacity = cooling ? .45 : 1;
-                controls.Time.Foreground = Brush(waiting && row.Rule.View != OverlayButtonView.IconOnly ? CooldownText : cooling ? "#FFBD82" : row.Missing ? "#FFB7BA" : theme.Accent);
-                if (child || row.Rule.View == OverlayButtonView.SpellList) controls.Time.FontSize = waiting ? 11 : 13;
-            }
+            if (controls.SetTimer(action?.Seconds, source.Rule.ShowCooldown, reuseOnly ? null : timer, waiting)) measureNeeded = true;
             void SetDetail(C.TextBlock label, string text)
             {
                 SetLabel(label, text);
@@ -203,28 +206,20 @@ internal sealed partial class SpellOverlayWindow : W.Window
             string caster = row.State == "Active" && row.Rule.Caster == SpellCasterKind.Anyone
                 ? string.IsNullOrWhiteSpace(row.CasterName) ? "Caster unknown" : "Cast by " + row.CasterName : "";
             var parent = EffectiveParent(row.Priority);
-            string? shortcut = child ? null : parent.ClickKey ?? (parent.AutoKey ? "Key unavailable" : null);
+            string? command = parent.AutoKey ? ActionDisplayState.CommandLabel(source.Action) : null;
+            string? shortcut = child ? null : command ?? parent.ClickKey ?? (parent.AutoKey ? "Key unavailable" : null);
             string detail = string.Join(" · ", new[] { shortcut, caster, secondaryCooldown ? "CD " + countdown : null }
                 .Where(s => !string.IsNullOrEmpty(s)));
             bool iconOnly = !child && parent.View == OverlayButtonView.IconOnly;
             bool compact = !child && parent.View is OverlayButtonView.Compact or OverlayButtonView.IconOnly;
             SetDetail(controls.Present, compact ? "" : present); SetDetail(controls.Detail, compact ? "" : detail);
-            string description = SpellHoverText(parent, row.Name);
+            string description = SpellHoverText(parent, row.Name, command);
             string hover = iconOnly && waiting ? description + "\nOn cooldown · " + countdown
                 : iconOnly ? description + "\n" + timer + (secondaryCooldown ? " · CD " + countdown : "") : description;
-            if (iconOnly)
-            {
-                controls.Time.Visibility = cooling || parent.ShowCooldown && parent.TimerOnly && action?.Seconds is null ? W.Visibility.Visible : W.Visibility.Collapsed;
-                controls.Time.VerticalAlignment = W.VerticalAlignment.Bottom;
-                controls.Time.HorizontalAlignment = W.HorizontalAlignment.Center;
-                controls.Time.Background = Brush(waiting ? CooldownBackground : theme.Button);
-                controls.Time.FontSize = 10;
-                controls.Time.Text = ready ? "" : action?.Seconds is int sec ? sec >= 3600 ? $"{sec / 3600}h" : sec >= 60 ? $"{sec / 60}m" : $"{sec}s" : "?";
-            }
             if (iconOnly || row.Missing) ShowSpellStatus(controls, row, iconOnly, waiting);
             spellHints[controls.Border] = (hover, cast, iconOnly && cooling);
             W.Automation.AutomationProperties.SetName(controls.Border, description + (ready || cooling || row.Rule.ShowCooldown && row.Rule.TimerOnly ? " · Cooldown " + countdown : ""));
-            var icon = icons.Get(IconFor(row));
+            var icon = icons.Get(IconFor(row),row.Rule.Target);
             if (!ReferenceEquals(controls.Icon.Source, icon)) controls.Icon.Source = icon;
         }
         RefreshRepeatAppearance();
@@ -247,15 +242,40 @@ internal sealed partial class SpellOverlayWindow : W.Window
     private const string CooldownBackground = "#303942", CooldownBorder = "#98A6B3", CooldownText = "#E2E8ED";
     private const string AppliedBackground = "#1E4A2E", AppliedBorder = "#4FB36D", MissingBackground = "#531F29", MissingBorder = "#BB5862";
     // Live tiles and the input-free column preview use the same face and spacing.
-    internal sealed record SpellTile(C.Border Border, C.Image Icon, C.TextBlock Time, C.TextBlock Present,
-        C.TextBlock Detail, C.Border ReadyMark, C.TextBlock Name)
+    internal sealed record SpellTile(C.Border Border, C.Grid Face, C.Image Icon, C.TextBlock Symbol, C.TextBlock Time,
+        C.TextBlock Present, C.TextBlock Detail, C.Border ReadyMark, C.TextBlock Name, OverlayButtonView View,
+        bool Child)
     {
-        internal bool SetReady(bool ready)
+        private readonly M.Brush normalTime = Time.Foreground;
+        private readonly M.Brush? normalBackground = Time.Background;
+        private bool wasWaiting;
+
+        // Only the presentation is shared. A reuse timer never controls sequence delivery.
+        // Target effects can have their own duration even while the cast is ready.
+        internal bool SetTimer(int? seconds, bool enabled = true, string? effect = null, bool waiting = false)
         {
-            var visibility = ready ? W.Visibility.Visible : W.Visibility.Collapsed;
-            if (ReadyMark.Visibility == visibility) return false;
-            ReadyMark.Visibility = visibility;
-            return true;
+            bool ready = enabled && seconds == 0;
+            bool cooling = enabled && seconds > 0;
+            bool iconOnly = View == OverlayButtonView.IconOnly;
+            string text = effect ?? (enabled && !ready ? AbilityAction.FormatCountdown(seconds) : "");
+            if (iconOnly) text = cooling || enabled && effect is null ? ButtonCooldown.IconText(seconds) : "";
+            var mark = !Child && ready ? W.Visibility.Visible : W.Visibility.Collapsed;
+            var visibility = text.Length == 0 ? W.Visibility.Collapsed : W.Visibility.Visible;
+            bool changed = ReadyMark.Visibility != mark || Time.Visibility != visibility || Time.Text != text;
+            if (ReadyMark.Visibility != mark) ReadyMark.Visibility = mark;
+            if (Time.Visibility != visibility) Time.Visibility = visibility;
+            if (Time.Text != text) Time.Text = text;
+            double opacity = cooling ? .45 : 1;
+            if (Icon.Opacity != opacity || wasWaiting != waiting)
+            {
+                Icon.Opacity = Symbol.Opacity = opacity;
+                wasWaiting = waiting;
+                Time.Foreground = !cooling ? normalTime : Brush(waiting && !iconOnly ? CooldownText : ButtonCooldown.CountdownColor);
+                if (View == OverlayButtonView.SpellList) Time.FontSize = waiting ? 11 : 13;
+                if (iconOnly) Time.Background = waiting ? Brush(CooldownBackground) : normalBackground;
+                changed = true;
+            }
+            return changed;
         }
     }
 
@@ -268,33 +288,50 @@ internal sealed partial class SpellOverlayWindow : W.Window
         FloatingTheme theme, SpellOverlayDefinition definition, WatchedSpellRow row, SpellWatch parent, bool child, M.ImageSource? artwork)
         where TBorder : C.Border, new()
     {
-        bool compact = !child && parent.View == OverlayButtonView.Compact;
-        bool iconOnly = !child && parent.View == OverlayButtonView.IconOnly;
+        var border = new TBorder { Background = Brush(row.Missing ? MissingBackground : theme.Button),
+            BorderBrush = Brush(row.Missing ? MissingBorder : theme.ButtonBorder), BorderThickness = new(1),
+            CornerRadius = new(5), ToolTip = SpellHoverText(parent, row.Name) };
+        W.Automation.AutomationProperties.SetName(border, border.ToolTip.ToString());
+        var view = child ? OverlayButtonView.SpellList : parent.View;
+        string text = child || view == OverlayButtonView.Compact || definition.ActionOrder is not null
+            ? row.Name : $"{row.DisplayPriority ?? row.Priority}. {row.Name}";
+        var tile = BuildActionTile(border, theme, view, text, artwork, definition.TightSpacing,
+            child, row.Missing, row.Children is not null);
+        if (view == OverlayButtonView.Compact && !parent.ShowCompactName) tile.Name.Visibility = W.Visibility.Collapsed;
+        border.Child = tile.Face;
+        return tile;
+    }
+
+    private static SpellTile BuildActionTile(C.Border rowBorder, FloatingTheme theme, OverlayButtonView view,
+        string text, M.ImageSource? artwork, bool tight, bool child = false, bool missing = false,
+        bool hasChildren = false, string glyph = "✦")
+    {
+        bool compact = view == OverlayButtonView.Compact;
+        bool iconOnly = view == OverlayButtonView.IconOnly;
         var grid = new C.Grid { Margin = new(0, 3, 0, 3) };
         grid.ColumnDefinitions.Add(new() { Width = new(34) }); grid.ColumnDefinitions.Add(new() { Width = new(1, W.GridUnitType.Star) });
         // Keep the name lane stable across 10:00 -> 9:59 and hour-format changes.
         grid.ColumnDefinitions.Add(new() { Width = new(72) });
         var image = new C.Image { Width = 28, Height = 28, Source = artwork, VerticalAlignment = W.VerticalAlignment.Center };
-        var iconFrame = new C.Grid(); iconFrame.Children.Add(new C.TextBlock { Text = "✦", FontSize = 22, Foreground = Brush(theme.Accent), HorizontalAlignment = W.HorizontalAlignment.Center });
+        var symbol = new C.TextBlock { Text = glyph, FontSize = 22, Foreground = Brush(theme.Accent),
+            HorizontalAlignment = W.HorizontalAlignment.Center, VerticalAlignment = W.VerticalAlignment.Center };
+        var iconFrame = new C.Grid(); iconFrame.Children.Add(symbol);
         iconFrame.Children.Add(image); grid.Children.Add(iconFrame);
-        var name = new C.TextBlock { Text = child || definition.ActionOrder is not null ? row.Name : $"{row.DisplayPriority ?? row.Priority}. {row.Name}", FontSize = child ? 12 : 13, FontWeight = W.FontWeights.SemiBold,
-            Foreground = Brush(row.Missing ? "#FFB7BA" : theme.Text), TextTrimming = W.TextTrimming.CharacterEllipsis,
+        var name = new C.TextBlock { Text = text, FontSize = child ? 12 : 13, FontWeight = W.FontWeights.SemiBold,
+            Foreground = Brush(missing ? "#FFB7BA" : theme.Text), TextTrimming = W.TextTrimming.CharacterEllipsis,
             VerticalAlignment = W.VerticalAlignment.Center, Margin = new(5, 0, 10, 0) };
         var labels = new C.StackPanel { VerticalAlignment = W.VerticalAlignment.Center }; labels.Children.Add(name);
-        C.TextBlock DetailLabel() => new() { FontSize = 10, Foreground = Brush(row.Missing ? "#FFB7BA" : theme.Accent),
+        C.TextBlock DetailLabel() => new() { FontSize = 10, Foreground = Brush(missing ? "#FFB7BA" : theme.Accent),
             Margin = new(5, 2, 10, 0), TextTrimming = W.TextTrimming.CharacterEllipsis, Visibility = W.Visibility.Collapsed };
         var present = DetailLabel(); labels.Children.Add(present);
         var detail = DetailLabel(); labels.Children.Add(detail);
         C.Grid.SetColumn(labels, 1); grid.Children.Add(labels);
         var time = new C.TextBlock { FontFamily = new("Consolas"), FontSize = 13, VerticalAlignment = W.VerticalAlignment.Center,
             TextAlignment = W.TextAlignment.Right, TextWrapping = W.TextWrapping.Wrap,
-            Foreground = Brush(row.Missing ? "#FFB7BA" : theme.Accent) };
+            Foreground = Brush(missing ? "#FFB7BA" : theme.Accent) };
         C.Grid.SetColumn(time, 2); grid.Children.Add(time);
-        var rowBorder = new TBorder { Background = row.Missing ? Brush(MissingBackground) : Brush(theme.Button),
-            BorderBrush = row.Missing ? Brush(MissingBorder) : Brush(theme.ButtonBorder), BorderThickness = new(1),
-            CornerRadius = new(5), Padding = new(7, 4, 7, 4), Margin = new(child ? 18 : 0, 0, 0, row.Children is null ? 5 : 3), Child = grid,
-            ToolTip = SpellHoverText(parent, row.Name) };
-        W.Automation.AutomationProperties.SetName(rowBorder, rowBorder.ToolTip.ToString());
+        rowBorder.Padding = new(7, 4, 7, 4);
+        rowBorder.Margin = new(child ? 18 : 0, 0, 0, hasChildren ? 3 : 5);
         if (compact)
         {
             grid.ColumnDefinitions.Clear(); grid.ColumnDefinitions.Add(new() { Width = new(30) }); grid.ColumnDefinitions.Add(new());
@@ -308,11 +345,9 @@ internal sealed partial class SpellOverlayWindow : W.Window
             labels.Margin = new(3, 0, 0, 0);
             time.FontSize = 10;
             time.TextAlignment = W.TextAlignment.Left;
-            name.Text = row.Name;
             name.FontSize = 11;
             name.TextWrapping = W.TextWrapping.NoWrap;
             name.Margin = new(0);
-            if (!parent.ShowCompactName) name.Visibility = W.Visibility.Collapsed;
             grid.Margin = new(0);
             rowBorder.Padding = new(4, 3, 4, 3);
             rowBorder.Margin = new(0, 0, 4, 5);
@@ -321,21 +356,25 @@ internal sealed partial class SpellOverlayWindow : W.Window
         {
             grid.ColumnDefinitions.Clear(); grid.Margin = new(0);
             labels.Visibility = W.Visibility.Collapsed; time.Visibility = W.Visibility.Collapsed;
+            time.VerticalAlignment = W.VerticalAlignment.Bottom;
+            time.HorizontalAlignment = W.HorizontalAlignment.Center;
+            time.Background = Brush(theme.Button);
+            time.FontSize = 10;
             rowBorder.BorderThickness = new(IconOnlyFrame); rowBorder.Padding = new(IconOnlyPadding); rowBorder.Margin = new(0, 0, 4, 5);
         }
-        if(definition.TightSpacing)
+        if(tight)
         {
             rowBorder.Margin=new(rowBorder.Margin.Left,0,2,2);
             if(!iconOnly) rowBorder.Padding=new(4,1,4,1);
         }
         var mark = new C.Border
         {
-            Background = Brush("#103926"), CornerRadius = new(7), Width = 14, Height = 14,
+            Background = Brush(ButtonCooldown.ReadyBackground), CornerRadius = new(7), Width = 14, Height = 14,
             HorizontalAlignment = W.HorizontalAlignment.Right, VerticalAlignment = W.VerticalAlignment.Top,
             Visibility = W.Visibility.Collapsed, IsHitTestVisible = false,
             Child = new System.Windows.Shapes.Path
             {
-                Data = M.Geometry.Parse("M 3,7 L 6,10 L 11,4"), Stroke = Brush("#71F5A4"),
+                Data = M.Geometry.Parse("M 3,7 L 6,10 L 11,4"), Stroke = Brush(ButtonCooldown.ReadyStroke),
                 StrokeThickness = 2, StrokeLineJoin = M.PenLineJoin.Round
             }
         };
@@ -356,7 +395,17 @@ internal sealed partial class SpellOverlayWindow : W.Window
             C.Panel.SetZIndex(mark, 1);
             (compact ? iconFrame : grid).Children.Add(mark);
         }
-        return new(rowBorder, image, time, present, detail, mark, name);
+        if (artwork == null && glyph.Length == 0 && !iconOnly)
+        {
+            // Text-only saved actions need the full label width. The ready mark
+            // can still occupy the leading edge when there is no icon.
+            grid.ColumnDefinitions[0].Width = W.GridLength.Auto;
+            iconFrame.Width = double.NaN;
+            iconFrame.Height = image.Height;
+            image.Visibility = symbol.Visibility = W.Visibility.Collapsed;
+            mark.VerticalAlignment = W.VerticalAlignment.Center;
+        }
+        return new(rowBorder, grid, image, symbol, time, present, detail, mark, name, view, child);
     }
     private const double IconOnlyFrame = 2, IconOnlyPadding = 3;
     // Red means missing. Unknown casters, unavailable data and unconfirmed parts keep the plain frame.
@@ -376,8 +425,11 @@ internal sealed partial class SpellOverlayWindow : W.Window
         // Preserve the repeat outline and the original hit target across timer changes.
         normalSpellRepeatBorders[border] = (Brush(frame), normalSpellRepeatBorders[border].Thickness, frame);
     }
-    private static string SpellHoverText(SpellWatch spell, string? name = null) => (name ?? spell.DisplayName)
-        + (spell.ClickKey is { } key ? "  [" + key.Replace("+", " + ", StringComparison.Ordinal) + "]" : "");
+    private static string SpellHoverText(SpellWatch spell, string? name = null, string? command = null)
+    {
+        string? shortcut = command ?? spell.ClickKey?.Replace("+", " + ", StringComparison.Ordinal);
+        return (name ?? spell.DisplayName) + (shortcut is null ? "" : $"  [{shortcut}]");
+    }
     internal void Place(SpellOverlayDefinition definition, GameFrame? frame)
     {
         if (frame is null) { CancelLayoutEdit(); currentFrame = null; if (IsVisible) Hide(); return; }

@@ -5,7 +5,7 @@ namespace TeamBar;
 internal sealed partial class SpellOverlayWindow
 {
     private void RenderInlineButtons(SpellOverlayDefinition definition, SpellDockGroup group,
-        Dictionary<string, SpellDockButton> entries, EqIconArtwork artwork)
+        Dictionary<string, SpellDockButton> entries)
     {
         var grid = new C.Grid { Width = definition.Width - (unifiedContainer ? 44 : 28), Margin = new(0, 6, 0, 0) };
         for (int i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new());
@@ -15,7 +15,7 @@ internal sealed partial class SpellOverlayWindow
             var entry = entries[placement.ButtonId];
             if (!entry.Visible && !editingButtons) continue;
             var saved = dockButtons.FirstOrDefault(b => b.Value.Id == entry.Id)?.Value;
-            var view=placement.View ?? saved?.View;
+            var view = DockAction.SavedView(placement.View, saved);
             bool compact = view != OverlayButtonView.SpellList;
             if (!compact && column > 0) { column = 0; row++; }
             while (grid.RowDefinitions.Count <= row) grid.RowDefinitions.Add(new() { Height = W.GridLength.Auto });
@@ -30,8 +30,7 @@ internal sealed partial class SpellOverlayWindow
                 border.BorderThickness = new(2); border.Opacity = 1;
             }
             W.Automation.AutomationProperties.SetName(border, saved?.ManagementName ?? entry.Label);
-            bool iconOnly = view==OverlayButtonView.IconOnly && (artwork.Get(saved?.Icon)!=null || OverlayButtonIcons.Glyph(saved?.Icon).Length>0);
-            var face = DockButtonFace(iconOnly ? "" : entry.Label, saved?.Icon, artwork, Brush(theme.Text), theme);
+            var face = SavedFace(border, theme, entry.Label, saved?.Icon, saved?.Cooldown, view, Brush(theme.Text), TrackReuse, definition.TightSpacing);
             if(saved?.TrackedEffect is { } effect)
             {
                 var panel=new C.DockPanel();
@@ -47,6 +46,7 @@ internal sealed partial class SpellOverlayWindow
                     Foreground = Brush(theme.Text), BorderThickness = new(0), Padding = new(4) };
                 W.Automation.AutomationProperties.SetName(editButton, "Edit " + (saved?.ManagementName ?? entry.Label));
                 editButton.Click += (_, _) => RequestButtonEditor(border, SpellDockSide.Inline, group.Id, entry.Id, placement.Column);
+                border.Tag = new DockDropTarget(group, placement.Column, entry.Id);
                 border.Child = editButton;
                 EnableReorder(border,definition,ActionDocks.ButtonKey(group.Id,entry.Id));
             }

@@ -9,22 +9,53 @@
    <Setter Property="VerticalAlignment" Value="Center"/>
    <Setter Property="FontSize" Value="13"/>
   </Style>
-  <Style x:Key="CasterSegment" TargetType="RadioButton"><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton"><Border x:Name="Segment" Background="Transparent" CornerRadius="5" BorderBrush="Transparent" BorderThickness="1" Padding="8,6"><ContentPresenter HorizontalAlignment="Center"/></Border><ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="Segment" Property="Background" Value="{DynamicResource SelectedSurface}"/><Setter Property="FontWeight" Value="Bold"/><Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Segment" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
-  <Style x:Key="DockChoiceItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-   <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-    <Border x:Name="Card" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="4,8,6,8" Margin="0,1">
-     <DockPanel>
-      <TextBlock x:Name="Marker" Text="›" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource Accent}" Width="12" Visibility="Hidden" VerticalAlignment="Center"/>
-      <ContentPresenter VerticalAlignment="Center"/>
-     </DockPanel>
-    </Border>
-    <ControlTemplate.Triggers>
-     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Card" Property="Background" Value="{DynamicResource SelectedSurface}"/><Setter TargetName="Marker" Property="Visibility" Value="Visible"/></Trigger>
-     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Line}"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-    </ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
+  <Style x:Key="SidebarGear" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Width" Value="28"/>
+   <Setter Property="Height" Value="28"/>
+   <Setter Property="Margin" Value="4,-3,-2,-3"/>
+   <Setter Property="Padding" Value="2"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="ToolTip" Value="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+    <Path Data="{x:Static local:SpellOverlayManagerWindow.DockGearGeometry}" Width="18" Height="18"
+          Stroke="{DynamicResource Accent}" StrokeThickness="1.55" StrokeLineJoin="Round"/>
+   </DataTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="SettingsRail" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="HorizontalAlignment" Value="Right"/>
+   <Setter Property="VerticalAlignment" Value="Top"/>
+   <Setter Property="Margin" Value="10"/>
+   <Setter Property="Width" Value="30"/>
+   <Setter Property="Height" Value="30"/>
+   <Setter Property="ToolTip" Value="{Binding Path=(AutomationProperties.Name), RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}, StringFormat='Collapse {0}'}"/>
+   <Setter Property="ContentTemplate"><Setter.Value><DataTemplate>
+    <StackPanel>
+     <Path x:Name="Chevron" Data="M 5,2 L 11,8 5,14" Stroke="{DynamicResource Accent}" StrokeThickness="2"
+           StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="16" Height="16" HorizontalAlignment="Center"/>
+     <TextBlock x:Name="Label" Text="{Binding}" Visibility="Collapsed" Foreground="{DynamicResource Text}" FontWeight="SemiBold" Margin="0,10,0,0">
+      <TextBlock.LayoutTransform><RotateTransform Angle="-90"/></TextBlock.LayoutTransform>
+     </TextBlock>
+    </StackPanel>
+    <DataTemplate.Triggers>
+     <DataTrigger Binding="{Binding Tag.Visibility, RelativeSource={RelativeSource AncestorType=Button}}" Value="Collapsed">
+      <Setter TargetName="Chevron" Property="Data" Value="M 11,2 L 5,8 11,14"/>
+      <Setter TargetName="Label" Property="Visibility" Value="Visible"/>
+     </DataTrigger>
+    </DataTemplate.Triggers>
+   </DataTemplate></Setter.Value></Setter>
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Tag.Visibility, RelativeSource={RelativeSource Self}}" Value="Collapsed">
+     <Setter Property="HorizontalAlignment" Value="Stretch"/>
+     <Setter Property="VerticalAlignment" Value="Stretch"/>
+     <Setter Property="Margin" Value="0"/>
+     <Setter Property="Width" Value="Auto"/>
+     <Setter Property="Height" Value="Auto"/>
+     <Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}, StringFormat='Expand {0}'}"/>
+    </DataTrigger>
+   </Style.Triggers>
   </Style>
   <DataTemplate x:Key="TrimmedButtonLabel">
    <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
@@ -33,25 +64,115 @@
  <Border x:Name="OverlayReviewRoot" Background="{DynamicResource AppBackground}" Padding="18,12,18,12">
   <Grid>
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <Grid.ColumnDefinitions><ColumnDefinition Width="184"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="0.78*" MinWidth="365" MaxWidth="485"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions>
+    <ColumnDefinition Width="184"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/>
+    <ColumnDefinition MaxWidth="485">
+     <ColumnDefinition.Style>
+      <Style TargetType="ColumnDefinition">
+       <Setter Property="Width" Value="0.78*"/>
+       <Setter Property="MinWidth" Value="365"/>
+       <Style.Triggers>
+        <!-- Only a folded settings panel can give its space back to the preview. -->
+        <MultiDataTrigger>
+         <MultiDataTrigger.Conditions>
+          <Condition Binding="{Binding Visibility, ElementName=DockInspector}" Value="Visible"/>
+          <Condition Binding="{Binding Visibility, ElementName=DockInspectorBody}" Value="Collapsed"/>
+          <Condition Binding="{Binding Visibility, ElementName=ColumnTools}" Value="Collapsed"/>
+          <Condition Binding="{Binding Visibility, ElementName=AddInspector}" Value="Collapsed"/>
+          <Condition Binding="{Binding Visibility, ElementName=AttachedInspector}" Value="Collapsed"/>
+         </MultiDataTrigger.Conditions>
+         <Setter Property="Width" Value="36"/>
+         <Setter Property="MinWidth" Value="0"/>
+        </MultiDataTrigger>
+        <MultiDataTrigger>
+         <MultiDataTrigger.Conditions>
+          <Condition Binding="{Binding Visibility, ElementName=Editor}" Value="Visible"/>
+          <Condition Binding="{Binding Visibility, ElementName=ColumnSettingsHost}" Value="Visible"/>
+          <Condition Binding="{Binding Visibility, ElementName=BarSettingsPanel}" Value="Collapsed"/>
+          <Condition Binding="{Binding Visibility, ElementName=ColumnTools}" Value="Collapsed"/>
+          <Condition Binding="{Binding Visibility, ElementName=AddInspector}" Value="Collapsed"/>
+          <Condition Binding="{Binding Visibility, ElementName=AttachedInspector}" Value="Collapsed"/>
+         </MultiDataTrigger.Conditions>
+         <Setter Property="Width" Value="36"/>
+         <Setter Property="MinWidth" Value="0"/>
+        </MultiDataTrigger>
+       </Style.Triggers>
+      </Style>
+     </ColumnDefinition.Style>
+    </ColumnDefinition>
+   </Grid.ColumnDefinitions>
    <Border x:Name="DockNavigation" Grid.RowSpan="2" Background="{DynamicResource Surface}" CornerRadius="10" Padding="10"><DockPanel>
     <TextBlock DockPanel.Dock="Top" Text="DOCKS" Style="{StaticResource Hint}" FontWeight="SemiBold" Margin="6,4,0,8"/>
     <Button x:Name="SavedColumnsToggle" DockPanel.Dock="Bottom" Content="Manage saved columns" Click="ToggleColumns_Click" Padding="6,8" Margin="0,6,0,0"/>
-    <Button DockPanel.Dock="Bottom" Content="+ New dock" Click="NewDock_Click" Margin="0,6,0,0"/>
-     <Border DockPanel.Dock="Top" Visibility="{Binding Visibility, ElementName=FirstDockInspector}" Background="{DynamicResource Field}" Padding="10,9" CornerRadius="6">
-      <StackPanel>
-       <TextBlock Text="{Binding Text, ElementName=FirstDockName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-       <TextBlock Text="New dock" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
-      </StackPanel>
+    <Button x:Name="NewDockButton" DockPanel.Dock="Bottom" Content="+ New dock" Click="NewDock_Click" Margin="0,6,0,0"/>
+     <Border x:Name="NewDockMarker" DockPanel.Dock="Top" Visibility="Collapsed" Background="{DynamicResource SelectedSurface}" Padding="10,10" CornerRadius="6">
+      <TextBlock Text="New dock" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
      </Border>
-     <ListBox x:Name="containerList" ItemContainerStyle="{StaticResource DockChoiceItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Docks and columns">
+     <ListBox x:Name="containerList" ItemContainerStyle="{StaticResource DockChoiceItem}" IsSynchronizedWithCurrentItem="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0" AutomationProperties.Name="Docks and columns">
+      <!-- The Windows ListBox template paints a white disabled background while
+           an unsaved button locks navigation. Keep the sidebar surface visible. -->
+      <ListBox.Template>
+       <ControlTemplate TargetType="ListBox">
+        <ScrollViewer x:Name="PART_ScrollViewer" Focusable="False" Background="{TemplateBinding Background}"
+                      HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                      VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+        </ScrollViewer>
+       </ControlTemplate>
+      </ListBox.Template>
+      <ListBox.GroupStyle>
+       <GroupStyle>
+        <GroupStyle.ContainerStyle>
+         <Style TargetType="GroupItem">
+          <Setter Property="Template"><Setter.Value>
+           <ControlTemplate TargetType="GroupItem">
+            <Border x:Name="DockParts" SnapsToDevicePixels="True">
+             <ItemsPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+             <DataTrigger Binding="{Binding Name}" Value="{x:Static local:DockSection.Header}">
+              <Setter TargetName="DockParts" Property="CornerRadius" Value="6"/>
+              <Setter TargetName="DockParts" Property="Background" Value="{DynamicResource ButtonSurface}"/>
+             </DataTrigger>
+             <DataTrigger Binding="{Binding Name}" Value="{x:Static local:DockSection.Parts}">
+              <Setter TargetName="DockParts" Property="Margin" Value="10,0,2,7"/>
+              <Setter TargetName="DockParts" Property="Padding" Value="3,2,3,2"/>
+              <Setter TargetName="DockParts" Property="CornerRadius" Value="0,0,6,6"/>
+              <Setter TargetName="DockParts" Property="Background" Value="{DynamicResource CardSurface}"/>
+              <Setter TargetName="DockParts" Property="BorderBrush" Value="{DynamicResource SelectedBorder}"/>
+              <Setter TargetName="DockParts" Property="BorderThickness" Value="2,0,1,1"/>
+             </DataTrigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate>
+          </Setter.Value></Setter>
+         </Style>
+        </GroupStyle.ContainerStyle>
+       </GroupStyle>
+      </ListBox.GroupStyle>
       <ListBox.Resources>
-       <DataTemplate DataType="{x:Type local:SpellBarContainer}"><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="38"/></DataTemplate>
-       <DataTemplate DataType="{x:Type local:SharedGroupsLink}"><TextBlock Margin="6,0,0,0" Text="Shared controls"/></DataTemplate>
-       <DataTemplate DataType="{x:Type local:DockColumnLink}"><StackPanel Margin="6,0,0,0">
-        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" ToolTip="{Binding Title}" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
-        <TextBlock Text="{Binding Detail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
-       </StackPanel></DataTemplate>
+       <DataTemplate DataType="{x:Type local:SpellBarContainer}">
+        <DockPanel>
+         <Button x:Name="DockSettingsGear" DockPanel.Dock="Right" Style="{StaticResource SidebarGear}" Click="DockSettingsGear_Click"
+                 AutomationProperties.Name="{Binding Name, StringFormat='Dock settings for {0}'}"/>
+         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="38">
+          <TextBlock.ToolTip><TextBlock Text="{Binding Name, StringFormat='{}{0} · Right-click or press Delete to remove this dock'}"/></TextBlock.ToolTip>
+         </TextBlock>
+        </DockPanel>
+        <DataTemplate.Triggers>
+         <DataTrigger Binding="{Binding BarIds.Length}" Value="0"><Setter TargetName="DockSettingsGear" Property="Visibility" Value="Collapsed"/></DataTrigger>
+        </DataTemplate.Triggers>
+       </DataTemplate>
+       <DataTemplate DataType="{x:Type local:SharedGroupsLink}"><TextBlock Text="{Binding Name}"/></DataTemplate>
+       <DataTemplate DataType="{x:Type local:DockColumnLink}">
+        <DockPanel>
+         <Button x:Name="ColumnSettingsGear" DockPanel.Dock="Right" Style="{StaticResource SidebarGear}" Click="ColumnSettingsGear_Click"
+                 AutomationProperties.Name="{Binding Title, StringFormat='Column settings for {0}'}"/>
+         <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="{Binding Title}" TextWrapping="Wrap" ToolTip="{Binding Title}" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Detail}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+         </StackPanel>
+        </DockPanel>
+       </DataTemplate>
       </ListBox.Resources>
      </ListBox>
     </DockPanel></Border>
@@ -62,7 +183,6 @@
     <Button x:Name="SaveButton" Content="Show overlays" Click="Save_Click" FontWeight="SemiBold"/>
    </Grid>
     <TextBlock x:Name="SaveFeedback" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="12" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
-    <Button x:Name="BarSettingsToggle" DockPanel.Dock="Right" Content="›  Column settings" Click="ToggleBarSettings_Click" Padding="9,6" Visibility="{Binding Visibility, ElementName=Editor}" IsEnabled="{Binding IsEnabled, ElementName=Editor}" ToolTip="Show the column’s character, personas and appearance" AutomationProperties.Name="Expand column settings"/>
     <Button x:Name="DockCrumb" DockPanel.Dock="Left" Click="DockCrumb_Click" Padding="9,6" MaxWidth="146" ContentTemplate="{StaticResource TrimmedButtonLabel}" AutomationProperties.Name="Dock settings" ToolTip="Dock settings"/>
     <Grid Margin="8,0,8,0">
      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -71,7 +191,12 @@
        <DataTrigger Binding="{Binding Visibility, ElementName=PreviewSelection}" Value="Collapsed"><Setter Property="Grid.ColumnSpan" Value="2"/></DataTrigger>
       </Style.Triggers></Style></TextBlock.Style>
      </TextBlock>
-     <TextBlock x:Name="PreviewSelection" Grid.Column="1" Visibility="{Binding Visibility, ElementName=PreviewTools}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+     <TextBlock x:Name="PreviewSelection" Grid.Column="1" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}" VerticalAlignment="Center">
+      <TextBlock.Style><Style TargetType="TextBlock">
+       <Setter Property="Visibility" Value="{Binding Tools.Visibility, ElementName=AbilityPanel}"/>
+       <Style.Triggers><DataTrigger Binding="{Binding IsSelected, ElementName=AddTab}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+      </Style></TextBlock.Style>
+     </TextBlock>
     </Grid>
    </DockPanel>
     <StackPanel VerticalAlignment="Center">
@@ -85,28 +210,35 @@
     </StackPanel>
    </StackPanel>
    <Border x:Name="PreviewPane" Grid.Row="1" Grid.Column="2" Background="{DynamicResource Surface}" CornerRadius="10" Padding="12">
+    <Border.Style>
+     <Style TargetType="Border">
+      <Style.Triggers>
+       <!-- Fill the inspector and its gutter until a picker or action editor opens. -->
+       <MultiDataTrigger>
+        <MultiDataTrigger.Conditions>
+         <Condition Binding="{Binding Visibility, ElementName=DockInspector}" Value="Collapsed"/>
+         <Condition Binding="{Binding Visibility, ElementName=Editor}" Value="Collapsed"/>
+         <Condition Binding="{Binding Visibility, ElementName=FirstDockInspector}" Value="Collapsed"/>
+         <Condition Binding="{Binding Visibility, ElementName=ColumnTools}" Value="Collapsed"/>
+         <Condition Binding="{Binding Visibility, ElementName=AddInspector}" Value="Collapsed"/>
+         <Condition Binding="{Binding Visibility, ElementName=AttachedInspector}" Value="Collapsed"/>
+        </MultiDataTrigger.Conditions>
+        <Setter Property="Grid.ColumnSpan" Value="3"/>
+       </MultiDataTrigger>
+      </Style.Triggers>
+     </Style>
+    </Border.Style>
     <Grid>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <StackPanel x:Name="PreviewHeader" Margin="0,0,0,10">
-      <DockPanel>
-       <Button x:Name="AddPreviewAction" DockPanel.Dock="Right" AutomationProperties.Name="Add action" Content="+ Add action" Click="AddAction_Click" Padding="9,7"/>
-       <TextBlock Text="Dock preview" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
-      </DockPanel>
-      <WrapPanel Margin="0,8,0,0">
-       <StackPanel x:Name="SampleTargetControls" Orientation="Horizontal" Margin="0,2,10,2">
+     <WrapPanel x:Name="PreviewHeader" Margin="0,0,0,10">
+      <TextBlock Text="Dock preview" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,4,14,4"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
        <RadioButton x:Name="PreviewNpc" Style="{StaticResource CasterSegment}" GroupName="PreviewTarget" Content="NPC" IsChecked="True" Checked="PreviewTarget_Changed" MinWidth="54"/>
        <RadioButton x:Name="PreviewPlayer" Style="{StaticResource CasterSegment}" GroupName="PreviewTarget" Content="Player" Checked="PreviewTarget_Changed" MinWidth="64"/>
        <RadioButton x:Name="PreviewAlways" Style="{StaticResource CasterSegment}" GroupName="PreviewTarget" Content="Always visible" Checked="PreviewTarget_Changed" ToolTip="Show only actions that stay visible with or without a target."/>
-       </StackPanel>
-       <StackPanel Orientation="Horizontal" Margin="0,2">
-        <TextBlock Text="Sample" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,7,0"/>
-        <ComboBox x:Name="SampleCondition" Width="158" MinHeight="31" FontSize="12" AutomationProperties.Name="Sample preview condition"
-         ToolTip="Change the example only. The game and your settings stay unchanged." SelectionChanged="SampleCondition_Changed"/>
-       </StackPanel>
-      </WrapPanel>
-      <TextBlock x:Name="SampleExplanation" Style="{StaticResource Hint}" Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
-     </StackPanel>
-     <Border x:Name="PreviewCanvas" Grid.Row="1" CornerRadius="7" Background="{DynamicResource Field}" Padding="6">
+      </StackPanel>
+     </WrapPanel>
+     <Border x:Name="PreviewCanvas" Grid.Row="1" CornerRadius="7" Background="{DynamicResource Field}" Padding="6,12,6,6">
       <DockPanel>
        <Button x:Name="AddPreviewColumn" DockPanel.Dock="Right" AutomationProperties.Name="Add column" ToolTip="Add a new or existing character column"
                Width="30" MinHeight="126" Height="202" VerticalAlignment="Top" Padding="3,10" Margin="8,0,0,0"
@@ -114,36 +246,43 @@
         <TextBlock Text="+  Add column" FontWeight="SemiBold"><TextBlock.LayoutTransform><RotateTransform Angle="-90"/></TextBlock.LayoutTransform></TextBlock>
        </Button>
       <ScrollViewer x:Name="ActionScroll" Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewMouseLeftButtonDown="PreviewBackground_Down">
-       <ScrollViewer.Resources>
-        <Style TargetType="ScrollBar"/>
-       </ScrollViewer.Resources>
        <Viewbox x:Name="DockFit" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Top">
         <StackPanel x:Name="ActionRows" TextElement.FontFamily="Segoe UI" TextElement.FontSize="12"/>
        </Viewbox>
       </ScrollViewer></DockPanel>
      </Border>
-     <ScrollViewer x:Name="DockStarter" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Center" Focusable="False">
-      <StackPanel MaxWidth="360" Margin="12,12">
-       <TextBlock x:Name="StarterTitle" Text="Build your dock here" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12"/>
-       <StackPanel x:Name="StarterSteps" Margin="0,0,0,14">
-        <StackPanel.Resources>
-         <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
-          <Setter Property="FontSize" Value="13"/><Setter Property="Margin" Value="0,5"/>
-          <Setter Property="TextWrapping" Value="Wrap"/>
-         </Style>
-         <Style x:Key="StepNumber" TargetType="Run"><Setter Property="FontWeight" Value="Bold"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Style>
-        </StackPanel.Resources>
-        <TextBlock><Run Style="{StaticResource StepNumber}" Text="1   "/>Choose a character</TextBlock>
-        <TextBlock><Run Style="{StaticResource StepNumber}" Text="2   "/>Add spells or buttons</TextBlock>
-        <TextBlock><Run Style="{StaticResource StepNumber}" Text="3   "/>Drag to arrange and resize columns</TextBlock>
-        <TextBlock><Run Style="{StaticResource StepNumber}" Text="4   "/>Check your overlay in game</TextBlock>
-       </StackPanel>
-       <TextBlock x:Name="StarterHint" Visibility="Collapsed" Text="Select “Add to this dock” to place this column." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-       <Border x:Name="StarterSample" Visibility="Collapsed" Margin="0,0,0,12" MaxHeight="195"/>
-       <Button x:Name="StartColumn" Content="+  Add character column" Click="StartColumn_Click" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold" Padding="8,10" AutomationProperties.Name="Add character column"/>
-       <Button x:Name="StartShared" Content="+  Add shared controls" Click="StartShared_Click" Padding="8,10" Margin="0,8,0,0" AutomationProperties.Name="Add shared controls" ToolTip="Place buttons along an edge of the dock."/>
-      </StackPanel>
-     </ScrollViewer>
+     <Grid x:Name="DockStarter" Grid.Row="1" Visibility="Collapsed">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <DockPanel Margin="2,2,2,12">
+       <TextBlock x:Name="SetupCount" DockPanel.Dock="Right" Style="{StaticResource Hint}" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+       <TextBlock Text="Dock preview" FontSize="17" FontWeight="SemiBold"/>
+      </DockPanel>
+      <Border Grid.Row="1" Background="{DynamicResource Field}" CornerRadius="7" Padding="10">
+       <Grid>
+        <StackPanel x:Name="SetupEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="290">
+         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,14" IsHitTestVisible="False">
+          <StackPanel.Resources>
+           <Style TargetType="Border">
+            <Setter Property="Width" Value="48"/><Setter Property="Height" Value="60"/><Setter Property="Margin" Value="3"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="5"/><Setter Property="CornerRadius" Value="5"/>
+           </Style>
+          </StackPanel.Resources>
+          <Border><Rectangle Fill="{DynamicResource Line}" Height="9" RadiusX="2" RadiusY="2" VerticalAlignment="Top"/></Border>
+          <Border Background="{DynamicResource SelectedSurface}" BorderBrush="{DynamicResource Accent}"><Rectangle Fill="{DynamicResource Accent}" Height="9" RadiusX="2" RadiusY="2" VerticalAlignment="Top"/></Border>
+          <Border><Rectangle Fill="{DynamicResource Line}" Height="9" RadiusX="2" RadiusY="2" VerticalAlignment="Top"/></Border>
+         </StackPanel>
+         <TextBlock Text="Your columns will appear here" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"/>
+         <TextBlock x:Name="SetupHint" Margin="0,6,0,0" Style="{StaticResource Hint}" TextAlignment="Center" TextWrapping="Wrap"/>
+        </StackPanel>
+        <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto" Focusable="False">
+         <Viewbox x:Name="SetupFit" Width="{Binding ViewportWidth, ElementName=SetupScroll}" VerticalAlignment="Center" StretchDirection="DownOnly" IsHitTestVisible="False">
+          <StackPanel x:Name="SetupNameplates" Orientation="Horizontal"/>
+         </Viewbox>
+        </ScrollViewer>
+       </Grid>
+      </Border>
+     </Grid>
      <DockPanel x:Name="PreviewFooter" Grid.Row="2" Margin="0,10,0,0">
       <Button x:Name="PreviewZoom" DockPanel.Dock="Right" Click="ToggleZoom_Click" Padding="9,5" Margin="6,0,0,0"/>
       <TextBlock x:Name="PreviewZoomStatus" DockPanel.Dock="Right" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="6,0"/>
@@ -151,22 +290,46 @@
      </DockPanel>
     </Grid>
    </Border>
-   <Border x:Name="FirstDockInspector" IsEnabled="{Binding IsEnabled, ElementName=DockInspector}" Grid.Row="1" Grid.Column="4" Background="{DynamicResource Surface}" Padding="14" CornerRadius="10" Visibility="Collapsed">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-     <StackPanel>
-      <Label Content="Dock name" Target="{Binding ElementName=FirstDockName}" Foreground="{DynamicResource Text}"/>
-      <TextBox x:Name="FirstDockName" GotKeyboardFocus="FirstDockName_Focus" Text="Dock 1" MaxLength="60" AutomationProperties.Name="First dock name"/>
-      <TextBlock Text="Start in the preview" Margin="0,22,0,8" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
-      <TextBlock Text="Give each character a column for spells and buttons. Shared controls sit along the edge of the whole dock." TextWrapping="Wrap"/>
-      <TextBlock Text="Select the dock name to arrange it or change its settings." Style="{StaticResource Hint}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+   <Border x:Name="FirstDockInspector" IsEnabled="{Binding IsEnabled, ElementName=DockInspector}" Grid.Row="1" Grid.Column="4" Background="{DynamicResource Surface}" Padding="18" CornerRadius="10" Visibility="Collapsed">
+    <DockPanel>
+     <StackPanel DockPanel.Dock="Top">
+      <TextBlock Text="Choose characters" FontSize="19" FontWeight="SemiBold"/>
+      <TextBlock Text="Check characters in column order. Expand each one to name the bar and choose when it appears." Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,16"/>
      </StackPanel>
-    </ScrollViewer>
+     <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+      <TextBlock x:Name="SetupMessage" Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,8" AutomationProperties.LiveSetting="Polite"/>
+      <DockPanel>
+       <Button x:Name="CancelDockButton" DockPanel.Dock="Left" Content="Cancel" Click="CancelDock_Click" Margin="0,0,8,0"/>
+       <Button x:Name="NextDockButton" Content="Next" Click="NextDock_Click" ToolTip="Continue to Dock Settings" Padding="10,10" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold" IsEnabled="False"/>
+      </DockPanel>
+     </StackPanel>
+     <ScrollViewer x:Name="SetupRosterScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+      <StackPanel Margin="0,0,4,0">
+       <StackPanel x:Name="SetupCharacters" AutomationProperties.Name="Characters"/>
+       <Label Content="Add by name" Target="{Binding ElementName=SetupName}" Foreground="{DynamicResource Text}" Padding="0,10,0,6"/>
+       <DockPanel>
+        <Button x:Name="AddSetupName" Content="Add" Click="AddSetupName_Click" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="16,6"/>
+        <TextBox x:Name="SetupName" AutomationProperties.Name="Character name" MaxLength="30" KeyDown="SetupName_KeyDown"/>
+       </DockPanel>
+       <Button x:Name="UseSavedColumn" Content="Use a saved column…" HorizontalAlignment="Left" Margin="0,16,0,0" Click="UseSavedColumn_Click"/>
+       <Button x:Name="RemoveEmptyDock" Content="Remove dock…" HorizontalAlignment="Left" Margin="0,12,0,0" Click="RemoveEmptyDock_Click"/>
+      </StackPanel>
+     </ScrollViewer>
+    </DockPanel>
    </Border>
-   <Border x:Name="DockInspector" Grid.Row="1" Grid.Column="4" Background="{DynamicResource Surface}" Padding="14" CornerRadius="10" Visibility="Collapsed"/>
+   <Border x:Name="DockInspector" Grid.Row="1" Grid.Column="4" Background="{DynamicResource Surface}" CornerRadius="10" Visibility="Collapsed">
+    <Grid>
+     <Border x:Name="DockInspectorBody" Margin="14"/>
+     <Button x:Name="DockSettingsToggle" Style="{StaticResource SettingsRail}" Content="Dock Settings"
+             Tag="{Binding ElementName=DockInspectorBody}" Click="DockSettingsToggle_Click"/>
+    </Grid>
+   </Border>
    <Grid Grid.Row="1" Grid.Column="4" x:Name="Editor">
-    <Border x:Name="BarSettingsPanel" Visibility="Collapsed" Background="{DynamicResource Surface}" CornerRadius="10" Padding="14">
-    <ScrollViewer x:Name="ColumnScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="0,0,6,0">
-     <TextBlock x:Name="ColumnHeading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+    <Border x:Name="ColumnSettingsHost" Visibility="Collapsed" Background="{DynamicResource Surface}" CornerRadius="10">
+     <Grid>
+      <DockPanel x:Name="BarSettingsPanel" Visibility="Collapsed" Margin="14">
+       <TextBlock x:Name="ColumnHeading" DockPanel.Dock="Top" Margin="0,0,38,0" MinHeight="26" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+       <ScrollViewer x:Name="ColumnScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="0,0,6,0">
      <ContentControl x:Name="ColumnStatus" HorizontalContentAlignment="Stretch" Margin="0,5,0,0"/>
      <TextBlock Text="Character" Margin="0,10,0,5"/>
      <DockPanel>
@@ -201,96 +364,58 @@
       </UniformGrid>
       <Button Content="Remove from this dock" Click="DetachColumn_Click" ToolTip="Keep the saved column and its actions"/>
      </StackPanel>
-    </StackPanel></ScrollViewer></Border>
+       </StackPanel></ScrollViewer>
+      </DockPanel>
+      <Button x:Name="BarSettingsToggle" Style="{StaticResource SettingsRail}" Content="Column Settings"
+              Tag="{Binding ElementName=BarSettingsPanel}" Click="ToggleBarSettings_Click"/>
+     </Grid>
+    </Border>
     <Grid x:Name="SpellWorkspace">
      <Border Background="{DynamicResource Surface}" CornerRadius="10" Padding="12"><DockPanel>
-      <TabControl x:Name="SpellTabs" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}">
+      <TabControl x:Name="SpellTabs" SelectionChanged="SpellTabs_Changed" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}">
       <TabControl.Resources><Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}"><Setter Property="Padding" Value="7,9"/><Setter Property="FontSize" Value="12"/></Style></TabControl.Resources>
-      <TabControl.Template><ControlTemplate TargetType="TabControl"><Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions><TabPanel IsItemsHost="True"/><ContentPresenter Grid.Row="1" x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" Margin="0,14,0,0"/></Grid></ControlTemplate></TabControl.Template>
-      <TabItem x:Name="ConfigureTab" Header="Action settings"><Grid>
-       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-       <DockPanel Margin="0,0,0,10">
-        <Image Width="32" Height="32" x:Name="SelectedSpellIcon" Margin="0,0,9,0" VerticalAlignment="Top"/>
-        <StackPanel><TextBlock TextWrapping="Wrap" x:Name="SelectedSpellName" MaxHeight="52" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Select a spell" FontWeight="SemiBold" FontSize="18"/><TextBlock x:Name="SelectedSpellHint" Style="{StaticResource Hint}" Margin="0,4,0,0" Text="Select an action in the preview."/></StackPanel></DockPanel>
-       <ScrollViewer Grid.Row="1" x:Name="ConfigureScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><local:ActionEditor x:Name="SelectedSpellSettings" Margin="0,0,8,0">
-        <local:ActionEditor.Identity>
-         <StackPanel Margin="0,0,0,14">
-          <local:ActionDiagnosis x:Name="SpellDiagnosis"/>
-          <ContentControl x:Name="SpellUsage" HorizontalContentAlignment="Stretch"/>
-          <TextBlock Text="Alias (optional)" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
-          <TextBox x:Name="SpellAlias" MaxLength="80" TextChanged="Alias_Changed" AutomationProperties.Name="Spell alias" ToolTip="Leave blank to use the original name."/>
-         </StackPanel>
-        </local:ActionEditor.Identity>
-        <local:ActionEditor.Behavior>
-        <Border Background="{DynamicResource Field}" CornerRadius="6" Padding="12"><StackPanel>
-         <TextBlock Text="When clicked" Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
-         <CheckBox x:Name="AutoSpellKey" Content="Detect shortcut automatically" Click="AutoSpellKey_Click" Margin="0,9,0,4"/>
-         <TextBlock x:Name="AbilityHint" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,2,0,6"/>
-         <Grid Margin="0,6,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Button x:Name="RecordSpellKey" Content="Record" Click="RecordSpellKey_Click" MinHeight="34"
-                  ToolTip="Click to record a shortcut. Click again to cancel." AutomationProperties.Name="Record spell shortcut"/>
-          <Button x:Name="ClearSpellKey" Grid.Column="1" Content="Clear" Click="ClearSpellKey_Click" MinHeight="34" Margin="8,0,0,0"
-                  ToolTip="Return this spell to display only" AutomationProperties.Name="Clear spell shortcut"/>
-         </Grid>
-         <local:KeyChoice x:Name="ChooseSpellKey"/>
-        </StackPanel></Border>
-        </local:ActionEditor.Behavior>
-        <local:ActionEditor.Repeat>
-         <StackPanel x:Name="SpellRepeatPanel" Visibility="Collapsed">
-          <local:ActionRepeatFields x:Name="SpellRepeatFields" />
-          <TextBlock x:Name="SpellRepeatError" Visibility="Collapsed" Foreground="{DynamicResource Error}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
-         </StackPanel>
-        </local:ActionEditor.Repeat>
-        <local:ActionEditor.Tracking>
-        <StackPanel x:Name="RuleEditor" Margin="0,16,0,0">
-         <TextBlock Text="Cooldown and tracked effects" FontWeight="SemiBold" Foreground="{DynamicResource Accent}"/>
-         <CheckBox x:Name="ShowActionCooldown" Content="Show cooldown when available" Click="ShowActionCooldown_Click" Margin="0,8,0,0"/>
-         <StackPanel x:Name="CasterSettings" Margin="0,10,0,0"><TextBlock Text="Counts as present" Style="{StaticResource Hint}" Margin="0,0,0,5"/><ComboBox IsSynchronizedWithCurrentItem="False" x:Name="CasterChoice" SelectionChanged="Rule_Changed" MinHeight="34"/></StackPanel>
-         <CheckBox x:Name="ShowMissing" Content="Show if missing" Checked="Rule_Changed" Unchecked="Rule_Changed" Margin="0,12,0,0"/>
-        <CheckBox x:Name="ExpandTriggered" Content="Track triggered effects automatically" Checked="Rule_Changed" Unchecked="Rule_Changed" Margin="0,14,0,0"/>
-        <StackPanel x:Name="TrackedParts"/>
-        <TextBlock x:Name="TriggeredHint" Style="{StaticResource Hint}" Margin="0,7,0,0"/>
-        <Border x:Name="AlternativeEditor" Background="{DynamicResource Field}" CornerRadius="6" Padding="12" Margin="0,16,0,0"><StackPanel>
-         <DockPanel><Button DockPanel.Dock="Right" Content="+ Add" Click="ShowAdd_Click" Padding="8,5" Margin="6,0,0,0" ToolTip="Choose an alternative in Spells &amp; AAs"/><TextBlock Text="Also counts as present" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
-         <TextBlock Text="Any one of these spells prevents the missing alert. All ranks count. Clicking still sends your configured key." Style="{StaticResource Hint}" Margin="0,7,0,8"/>
-         <ListBox x:Name="AlternativeList" Background="Transparent" BorderThickness="0" MaxHeight="168" ItemContainerStyle="{StaticResource DockChoiceItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Alternative spells"><ListBox.ItemTemplate><DataTemplate><Grid ToolTip="{Binding Label}"><Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="27"/></Grid.ColumnDefinitions><Image Source="{Binding Image}" Width="26" Height="26" HorizontalAlignment="Left"/><TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><Button Grid.Column="2" Content="×" Tag="{Binding Id}" Click="RemoveAlternative_Click" Padding="4,1" FontSize="18" Background="Transparent" ToolTip="Remove this alternative" AutomationProperties.Name="Remove alternative"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
-         <TextBlock x:Name="NoAlternatives" Text="Use + Add to choose an alternative spell." Style="{StaticResource Hint}"/>
-        </StackPanel></Border>
-        </StackPanel>
-        </local:ActionEditor.Tracking>
-        <local:ActionEditor.Display>
-        <StackPanel>
-         <TextBlock Text="Visible for target" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,14,0,5"/>
-         <ComboBox IsSynchronizedWithCurrentItem="False" x:Name="TargetChoice" SelectionChanged="Rule_Changed" MinHeight="34" AutomationProperties.Name="Visible for target"
-                   ToolTip="Controls when this action appears in all linked columns."/>
-      <StackPanel x:Name="PreviewTools" Margin="0,16,0,0">
-       <TextBlock Text="Display in this location" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" Margin="0,0,0,7"/>
-       <DockPanel>
-        <Button x:Name="RemovePreviewAction" DockPanel.Dock="Right" Content="Remove" Padding="8,5" Margin="6,0,0,0" Click="RemovePreviewAction_Click" ToolTip="Remove from this column and keep the saved action."/>
-        <TextBlock Text="Size" VerticalAlignment="Center" Style="{StaticResource Hint}" Margin="0,0,8,0"/>
-        <ComboBox x:Name="PreviewView" AutomationProperties.Name="Button size in this column" SelectionChanged="PreviewView_Changed" MinHeight="32"/>
-       </DockPanel>
-       <CheckBox x:Name="ShowCompactName" Content="Show spell name or alias" Margin="0,10,0,0" Visibility="Collapsed"
-                 Click="ShowCompactName_Click" ToolTip="Show a label on this compact button in this column."/>
-      </StackPanel>
-        </StackPanel>
-        </local:ActionEditor.Display>
-       </local:ActionEditor></ScrollViewer>
-      </Grid></TabItem>
-      <TabItem x:Name="AddTab" Header="Spells &amp; AAs"><ScrollViewer x:Name="AddScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Grid x:Name="SpellPicker" MinHeight="440" Height="{Binding ViewportHeight, ElementName=AddScroll}" Margin="0,0,4,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-       <StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><ComboBox IsSynchronizedWithCurrentItem="False" x:Name="SpellSourceChoice" SelectionChanged="Source_Changed" MinHeight="34" AutomationProperties.Name="Spell source"/><Button Grid.Column="1" x:Name="ReadTargetButton" Content="Read target" Click="CurrentTarget_Click" Padding="9,7" Margin="8,0,0,0"/></Grid>
-        <Border x:Name="CasterFilterPanel" Visibility="Collapsed" Background="{DynamicResource Field}" CornerRadius="7" Padding="4" Margin="0,10,0,0"><UniformGrid Columns="3">
-         <RadioButton x:Name="FilterMine" GroupName="TargetCaster" Content="Mine" IsChecked="True" Checked="CasterFilter_Changed" Style="{StaticResource CasterSegment}" ToolTip="Spells cast by this bar's character"/>
-         <RadioButton x:Name="FilterOthers" GroupName="TargetCaster" Content="Others" Checked="CasterFilter_Changed" Style="{StaticResource CasterSegment}" ToolTip="Spells with a known caster other than this character"/>
-         <RadioButton x:Name="FilterAll" GroupName="TargetCaster" Content="All" Checked="CasterFilter_Changed" Style="{StaticResource CasterSegment}" ToolTip="All effects, including those with an unknown caster"/>
-        </UniformGrid></Border>
-        <TextBox x:Name="SpellSearch" TextChanged="Search_Changed" ToolTip="Filter by spell name or ID" AutomationProperties.Name="Search spells by name or ID" Margin="0,10,0,0"/>
-        <TextBlock x:Name="SearchHint" Text="Search spell names or an ID. Any rank counts automatically." Style="{StaticResource Hint}" Margin="0,7,0,9"/>
+      <TabControl.Template>
+       <ControlTemplate TargetType="TabControl">
+        <Grid>
+         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+         <TabPanel x:Name="InspectorTabs" IsItemsHost="True" Margin="0,0,0,14"/>
+         <ContentPresenter Grid.Row="1" x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+         <Trigger Property="SelectedIndex" Value="0">
+          <Setter TargetName="InspectorTabs" Property="Visibility" Value="Collapsed"/>
+         </Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </TabControl.Template>
+      <TabItem x:Name="ConfigureTab" Header="Action settings">
+       <local:AbilitySettingsPanel x:Name="AbilityPanel"/>
+      </TabItem>
+      <TabItem x:Name="AddTab" Header="Spells, AAs &amp; items"><ScrollViewer x:Name="AddScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Grid x:Name="SpellPicker" MinHeight="440" Height="{Binding ViewportHeight, ElementName=AddScroll}" Margin="0,0,4,0"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+       <StackPanel>
+        <ComboBox IsSynchronizedWithCurrentItem="False" x:Name="SpellSourceChoice" SelectionChanged="Source_Changed" MinHeight="34" AutomationProperties.Name="Action source"/>
+        <TextBox x:Name="SpellSearch" TextChanged="Search_Changed" ToolTip="Filter by name or ID" AutomationProperties.Name="Search spells, AAs and items by name or ID" Margin="0,10,0,0"/>
+        <TextBlock x:Name="SearchHint" Style="{StaticResource Hint}" Margin="0,7,0,9"/>
        </StackPanel>
-       <ListBox Grid.Row="1" x:Name="SearchResults" SelectionChanged="Picker_Changed" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" ItemContainerStyle="{StaticResource DockChoiceItem}" TextSearch.TextPath="Name" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Available spells"><ListBox.ItemTemplate><DataTemplate><Grid ToolTip="{Binding Label}"><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Image Source="{Binding Image}" Width="30" Height="30" HorizontalAlignment="Left"/><StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource Hint}" FontSize="10"/></StackPanel></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
+       <ListBox Grid.Row="1" x:Name="SearchResults" SelectionChanged="Picker_Changed" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}" ItemContainerStyle="{StaticResource DockChoiceItem}" TextSearch.TextPath="Name" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Available spells, AAs and items"><ListBox.ItemTemplate><DataTemplate><Grid ToolTip="{Binding Label}"><Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Image Source="{Binding Image}" Width="30" Height="30" HorizontalAlignment="Left"/><StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Subtitle}" TextWrapping="Wrap" Style="{StaticResource Hint}" FontSize="10"/></StackPanel></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
        <StackPanel Grid.Row="2" Margin="0,10,0,0">
-        <CheckBox x:Name="NewDisplayOnly" Click="DisplayOnly_Click" IsChecked="True" Margin="0,0,0,8" Content="Display only · send no key" ToolTip="Track this spell or AA without assigning a shortcut. You can enable one later."/>
-        <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><StackPanel><TextBlock Text="ADD TO SECTION" Style="{StaticResource Hint}" FontSize="10" Margin="0,0,0,5"/><ComboBox IsSynchronizedWithCurrentItem="False" x:Name="AddTargetChoice" MinHeight="34" AutomationProperties.Name="Section for new spell"/></StackPanel><Button Grid.Column="2" Content="+ Add" Click="AddSpell_Click" Padding="8,7" VerticalAlignment="Bottom"/></Grid><Button x:Name="AddAlternativeButton" Content="Add as alternative" Click="AddAlternative_Click" Padding="8,7" Margin="0,10,0,5"/><TextBlock x:Name="AlternativeTarget" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/></StackPanel>
+        <StackPanel x:Name="NewActionOptions">
+         <StackPanel x:Name="NewSlowTimerPanel" Visibility="Collapsed" Margin="0,0,0,10">
+          <TextBlock Text="Track on NPC" Style="{StaticResource Hint}" Margin="0,0,0,5"/>
+          <ComboBox x:Name="NewSlowTimerChoice" DisplayMemberPath="Label" MinHeight="34" AutomationProperties.Name="Track on NPC"/>
+         </StackPanel>
+         <CheckBox x:Name="NewDisplayOnly" Click="DisplayOnly_Click" Margin="0,0,0,8" Content="Display only · send no key" ToolTip="Track this spell, AA or item without assigning a shortcut. You can enable one later."/>
+         <TextBlock Text="ADD TO SECTION" Style="{StaticResource Hint}" FontSize="10" Margin="0,0,0,5"/>
+        </StackPanel>
+        <TextBlock x:Name="AlternativeTarget" Visibility="Collapsed" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,0,0,5"/>
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+         <ComboBox IsSynchronizedWithCurrentItem="False" x:Name="AddTargetChoice" MinHeight="34" AutomationProperties.Name="Section for new action"/>
+         <Button Grid.Column="1" x:Name="AddAbilityButton" Content="+ Add" Click="AddSpell_Click" Padding="14,7" Margin="8,0,0,0"/>
+         <Button x:Name="AddAlternativeButton" Visibility="Collapsed" Content="Add as alternative" Click="AddAlternative_Click" Padding="8,7"/>
+         <Button Grid.Column="2" Content="Cancel" Click="CancelAbility_Click" Padding="10,7" Margin="8,0,0,0"/>
+        </Grid>
+       </StackPanel>
       </Grid></ScrollViewer></TabItem>
       <TabItem x:Name="DockTab" Header="Button groups"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="DockEditorHost" Margin="0,0,8,0"/></ScrollViewer></TabItem>
      </TabControl></DockPanel></Border>
@@ -307,13 +432,13 @@
      <ScrollViewer x:Name="AddContent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0"/>
     </DockPanel>
    </Border>
-   <Border x:Name="AttachedInspector" Grid.Row="1" Grid.Column="4" Background="{DynamicResource Surface}" CornerRadius="10" Padding="14" Visibility="Collapsed" Panel.ZIndex="1">
+   <Border x:Name="AttachedInspector" Grid.Row="1" Grid.Column="4" Background="{DynamicResource Surface}" CornerRadius="10" Padding="14" Visibility="Collapsed" Panel.ZIndex="1" PreviewKeyDown="NavigatePreviewAction">
     <DockPanel>
      <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
       <TextBlock x:Name="AttachedError" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource Error}" Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"/>
       <DockPanel LastChildFill="False">
-       <Button x:Name="AttachedSave" DockPanel.Dock="Right" Content="Done" Click="SaveAttached_Click" FontWeight="SemiBold" Margin="6,0,0,0"/>
-       <Button DockPanel.Dock="Right" Content="Cancel" Click="CancelAttached_Click"/>
+       <Button x:Name="AttachedDone" DockPanel.Dock="Right" Content="Done" Click="DoneAttached_Click" FontWeight="SemiBold" Margin="6,0,0,0"/>
+       <Button x:Name="AttachedDiscard" DockPanel.Dock="Right" Content="Discard unsaved" Click="DiscardAttached_Click" Visibility="Collapsed"/>
        <Button x:Name="AttachedRemove" Content="Remove" Click="RemoveAttached_Click" ToolTip="Remove this placement and keep the saved action."/>
       </DockPanel>
      </StackPanel>
@@ -335,6 +460,7 @@
     </Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
     </DockPanel>
    </Border>
+   <local:DockLinkLayer x:Name="DockLink" Grid.RowSpan="2" Grid.ColumnSpan="5" Panel.ZIndex="1" IsHitTestVisible="False" ClipToBounds="True"/>
   </Grid>
  </Border>
 </Window>

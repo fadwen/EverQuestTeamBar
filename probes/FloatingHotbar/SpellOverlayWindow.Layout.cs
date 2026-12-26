@@ -151,6 +151,7 @@ internal sealed partial class SpellOverlayWindow
     internal void ToggleLayoutLock(bool? locked = null)
     {
         if (currentDefinition is null) return;
+        if (editingButtons && !FlushEditingGroup()) return;
         if (!FinishDockTitle(save: true)) return;
         bool wasEditingContainer = editingButtons;
         EndButtonEditing();

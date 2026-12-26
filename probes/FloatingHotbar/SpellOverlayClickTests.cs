@@ -61,6 +61,10 @@ internal static class SpellOverlayClickTests
         string path = output + ".click-library.json";
         var bytes = SpellOverlayStore.Save(path, library, null);
         check(SpellOverlayStore.Load(path).Library.Overlays[0].Spells[0].ClickKey == "5", "spell click key persists with the watched spell");
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<SpellWatch>(
+            """{"spellId":100,"name":"Legacy","clickKey":"5"}""", SpellOverlayStore.Json);
+        check(legacy is { AllowRepeat: true, RepeatInterval: null },
+            "A saved spell from before the repeat switch retains long-press behavior.");
         check(!File.ReadAllText(path).Contains("repeatInterval") &&
             SpellOverlayClickRules.Resolve(library, request with { Repeat = true }, [client], (_, _) => capture).RepeatInterval is null,
             "Unchanged spell rows omit timing and use the scheduler default on long press.");
@@ -87,6 +91,15 @@ internal static class SpellOverlayClickTests
         check(plan.TakeReady(3269).Length == 0 && plan.TakeReady(3270).Length == 1, "The spell waits for its configured minimum after release.");
         plan.Acknowledge(3300);
         check(draws == 2 && plan.NextReadyAt == 7800, "A fresh spell delay can reach the configured maximum.");
+        var once = definition.Spells[0] with { AllowRepeat = false, RepeatInterval = range };
+        bytes = SpellOverlayStore.Save(path, new(1, [definition with { Spells = [once] }]), bytes);
+        var disabled = SpellOverlayStore.Load(path).Library;
+        var restored = disabled.Overlays[0].Spells[0];
+        check(!restored.AllowRepeat && restored.RepeatInterval == range &&
+            SpellOverlayClickRules.Resolve(disabled, request, [client], (_, _) => capture) == single,
+            "A saved single-click spell keeps its previous interval without using it for a tap.");
+        Reject(disabled, request with { Repeat = true }, [client], capture,
+            "An old overlay cannot start a repeat after the setting is turned off.");
         SpellOverlayStore.Save(path, new(1, [definition with { Spells = [definition.Spells[0] with { ClickKey = null }] }]), bytes);
         check(SpellOverlayStore.Load(path).Library.Overlays[0].Spells[0].ClickKey is null, "removing the mapping restores display-only behavior");
         FloatingWorkspace.TestSpellClicks(check, output);

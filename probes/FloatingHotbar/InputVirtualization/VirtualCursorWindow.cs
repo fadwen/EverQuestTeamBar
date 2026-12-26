@@ -10,7 +10,10 @@ internal sealed class VirtualCursorWindow : Form
     private readonly int targetPid;
     private readonly long generation;
     private long revision;
-    private long epoch, sequence;
+    private long epoch, sequence, nextRefresh;
+    internal bool Matches(InputSurface surface) => !IsDisposed && !Disposing &&
+        target == (nint)surface.Window && targetPid == surface.ProcessId && generation == surface.Generation &&
+        (!IsHandleCreated || GetWindow(Handle, 4) == target);
     private Region? clip;
     private Rectangle? clipBounds;
     private readonly RecipientWindow owner;
@@ -21,8 +24,10 @@ internal sealed class VirtualCursorWindow : Form
         target = (nint)surface.Window; targetPid = surface.ProcessId; generation = surface.Generation;
         revision = surface.Revision; owner = new RecipientWindow(target);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
-        BackColor = TransparencyKey = Color.Magenta; AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(23, 29); DoubleBuffered = true;
+        // The layered bitmap is submitted directly. A WinForms TransparencyKey would
+        // call SetLayeredWindowAttributes and prevent UpdateLayeredWindow from working.
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = new Size(23, 29);
         AccessibleName = "Mirrored mouse position";
     }
 
@@ -37,7 +42,7 @@ internal sealed class VirtualCursorWindow : Form
         }
     }
 
-    internal bool Present(PointerState state, bool recipientForeground)
+    internal bool Present(PointerState state, bool recipientForeground, Rectangle? viewport = null)
     {
         if (IsDisposed || Disposing) return false;
         var surface = state.Surface;
@@ -47,29 +52,38 @@ internal sealed class VirtualCursorWindow : Form
         { Hide(); return false; }
         // An asynchronous stale render must neither resurrect a stopped cursor nor hide a newer one.
         if (state.Epoch < epoch || state.Epoch == epoch && state.Sequence < sequence || surface.Revision < revision) return false;
+        bool refresh = epoch != state.Epoch || revision != surface.Revision;
         epoch = state.Epoch; sequence = state.Sequence;
         revision = surface.Revision;
         if (!state.CursorVisible || !state.Position.Valid || recipientForeground) { Hide(); return false; }
         var point = state.DisplayPoint;
         var bounds = new Rectangle(point, ClientSize);
         var visible = Rectangle.Intersect(bounds, surface.Display);
+        if (viewport is { } clipTo) visible.Intersect(clipTo);
         visible.Offset(-point.X, -point.Y);
         if (visible.Width <= 0 || visible.Height <= 0) { Hide(); return false; }
         if (clipBounds != visible)
         {
             var old = clip; clip = new Region(visible); Region = clip; old?.Dispose(); clipBounds = visible;
+            refresh = true;
         }
         if (Location != point) Location = point;
-        if (!Visible) Show(owner);
+        if (!Visible || !IsHandleCreated || !IsWindowVisible(Handle))
+        {
+            if (Visible) Hide();
+            Show(owner);
+            refresh = true;
+        }
+        // Windows can leave a layered HWND marked visible after its image is lost.
+        // Re-submit at rest too, without re-creating the window on each mouse move.
+        long now = Environment.TickCount64;
+        if (!refresh && now < nextRefresh) return true;
+        nextRefresh = 0;
+        if (!IsWindowVisible(Handle) || GetWindow(Handle, 4) != target ||
+            !CursorLayer.AlignWithOwner(Handle, target) || !CursorLayer.Draw(Handle, point, ClientSize, Arrow))
+        { Hide(); return false; }
+        nextRefresh = now + 750;
         return true;
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        using var fill = new SolidBrush(Color.FromArgb(119, 219, 202));
-        using var outline = new Pen(Color.FromArgb(15, 24, 30), 2);
-        e.Graphics.FillPolygon(fill, Arrow); e.Graphics.DrawPolygon(outline, Arrow);
     }
 
     protected override void WndProc(ref Message m)
@@ -88,5 +102,6 @@ internal sealed class VirtualCursorWindow : Form
     private sealed class RecipientWindow(nint window) : IWin32Window { public nint Handle => window; }
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint window, uint command);
     [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
 }

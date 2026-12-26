@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 internal static class BuildEdition
 {
     internal const string Id = "team-bar", Label = "Team Bar";
-    internal const string ReadyHint = "Ready · click once; long click to repeat";
+    internal const string ReadyHint = "Ready · click once or hold to repeat where enabled";
     internal static JsonSerializerOptions JsonOptions()
     {
         var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -15,7 +15,7 @@ internal static class BuildEdition
 }
 
 // Retired loop fields must not reactivate on import. RepeatInterval configures
-// the timing of a future deliberate long click; loading it never starts a
+// the timing for a long press or repeat shortcut. Loading it never starts a
 // running repeat session. Old loop-control buttons still have no action.
 internal sealed class OneTapProfileConverter : JsonConverterFactory
 {

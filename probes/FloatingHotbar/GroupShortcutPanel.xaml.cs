@@ -14,11 +14,15 @@ public partial class GroupShortcutPanel : C.UserControl
         AutomationProperties.SetName(Detections, command.Name + " hotbuttons by character");
         AutomationProperties.SetName(RefreshBindings, "Refresh " + command.Name + " bindings");
         RefreshBindings.Click += refresh;
-        Description.Text = $"Connected group members in the same zone {command.Name.ToLowerInvariant()} the active character.";
+        Description.Text = $"Connected group members in your zone {command.Name.ToLowerInvariant()} the character you’re playing. " + command.DeliveryHint;
         Instructions.Header = "How to set up " + command.Name;
-        InstructionsText.Text = $"Put {command.Slash} on its own line in an EQ social and bind a unique key to its hotbutton. " +
-            $"Keep that hotbar page active. Team Bar prefers a plain {command.Slash} button. EQ runs every line of a multi-line social. " +
-            "Enable spell bar data and use F2–F6 for party targeting.";
+        InstructionsText.Text = "Enable Spell Bar Data and keep F2–F6 assigned to group members in EQ. " +
+            $"For a hotbutton, put {command.Slash} on its own line in an EQ social, place it on a hotbar and assign a unique key. " +
+            (command == GroupCommand.Assist ? "This example also starts an attack and a discipline." : "A single line is enough.");
+        Example.Text = command.SocialExample;
+        InstructionsNote.Text = $"Team Bar prefers a single-line {command.Slash} social. Pressing the hotkey runs every line. " +
+            $"Without a hotkey, Team Bar types only {command.Slash} and presses Enter. Typing requires Screen Detection and closed chat with no draft.\n\n" +
+            "To switch pages automatically, bind both the destination and return pages in EQ. Bars can share page keys. Resolve conflicting bindings or set a manual override.";
     }
 
     internal void ShowStatus(string message)

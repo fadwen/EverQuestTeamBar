@@ -26,7 +26,7 @@ internal sealed partial class FloatingWorkspace
             return "The sender disconnected. Reconnect the character before testing.";
         if (!valid()) return "Selection or focus changed. Select the character and test again.";
         if (client.UserAssigned || client.ClientChannel != "Live" || client.ProcessId <= 0 || client.Window == 0 ||
-            client.StartedUtcTicks <= 0 || identityBlocked || identityUnavailable ||
+            client.StartedUtcTicks <= 0 || identityBlocked ||
             !current.Any(c => !c.UserAssigned && Identity.Same(client, c)) ||
             !live.Clients.Any(c => c.ProcessId == client.ProcessId && c.StartedUtcTicks == client.StartedUtcTicks))
             return "Wait for the selected character and persona to be detected and connected.";

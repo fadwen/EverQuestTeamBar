@@ -18,7 +18,13 @@ internal sealed partial class GameViewSession : IDisposable
         internal int Master => Layout.MasterIndex;
         internal bool MasterOccupied => Master >= 0 && At(Master) is not null;
         internal bool UseMasterResolution => Layout.MatchMasterResolution && MasterOccupied;
-        internal bool FixedMatching => Master < 0 && Layout.MatchMasterResolution;
+        // A fixed preview needs an unobscured destination AND an unobscured
+        // reference to project a click. Leave overlapping games interactive at
+        // their own sizes. Quick Swap has its own promotion path and stays intact.
+        private readonly HashSet<int> overlapping = Layout.OverlappingSlots();
+        internal bool FixedMatching => Master < 0 && Layout.MatchMasterResolution &&
+            !overlapping.Contains(Layout.MasterSlot ?? 0);
+        internal bool NeedsFixedPreview(int i) => FixedMatching && !overlapping.Contains(i) && Slots[i].Size != ReferenceSize;
         internal Size ReferenceSize => Slots[Layout.MasterSlot ?? 0].Size;
         // Park scaled sources behind an occupied native game of exactly the reference size.
         // An offline reference character leaves its desktop slot available.
@@ -30,12 +36,12 @@ internal sealed partial class GameViewSession : IDisposable
                 int reference = Layout.MasterSlot ?? 0;
                 if (At(reference) is not null) return reference;
                 for (int i = 0; i < Slots.Length; i++)
-                    if (At(i) is not null && Slots[i].Size == ReferenceSize) return i;
+                    if (At(i) is not null && !overlapping.Contains(i) && Slots[i].Size == ReferenceSize) return i;
                 return -1;
             }
         }
         internal bool HasPreview(int i) => At(i) is not null && (Master >= 0 ? i != Master :
-            FixedMatching && Cover >= 0 && Slots[i].Size != ReferenceSize);
+            NeedsFixedPreview(i) && Cover >= 0);
         internal Rectangle Target(int i) => UseMasterResolution ? Slots[Master] :
             FixedMatching && HasPreview(i) ? Slots[Cover] : Slots[i];
     }
@@ -112,9 +118,13 @@ internal sealed partial class GameViewSession : IDisposable
     internal bool ManagesSource(nint source) => updating || plan?.Homes.Any(c => c?.Handle == source) == true;
 
     internal bool TryGetVisibleTile(nint source, out nint owner, out Rectangle visible, bool clipToSlot = false)
+        => TryGetTileGeometry(source, out owner, out visible, out _, clipToSlot);
+
+    // Project pointers on the whole client before clipping to a layout slot.
+    internal bool TryGetTileGeometry(nint source, out nint owner, out Rectangle visible, out Rectangle display, bool clipToSlot = true)
     {
         owner = 0;
-        visible = Rectangle.Empty;
+        visible = display = Rectangle.Empty;
         if (ended || updating || plan is null || source == 0) return false;
         for (int i = 0; i < plan.Homes.Length; i++)
         {
@@ -130,6 +140,7 @@ internal sealed partial class GameViewSession : IDisposable
                 visible = GameViewPlacements.ClientBounds(source, c.Pid);
                 owner = source;
             }
+            display = visible;
             if (!clipToSlot) return true;
             visible = Rectangle.Intersect(visible, plan.Slots[i]);
             return visible.Width > 0 && visible.Height > 0;
@@ -260,19 +271,14 @@ internal sealed partial class GameViewSession : IDisposable
             old.Layout.ScreenPlans.SequenceEqual(layout.ScreenPlans);
         var order = promotedOrder ?? (sameLayout ? OrderAfterSeatEdits(old!, layout) : Enumerable.Range(0, homes.Length).ToArray());
         var foreground = Native.GetForegroundWindow();
-        nint primaryUi = 0;
-        if (!layout.MatchMasterResolution)
-        {
-            if (layout.MasterIndex >= 0) primaryUi = homes[order[layout.MasterIndex]]?.Handle ?? 0;
-            else primaryUi = FixedPrimaryUi(layout, homes, order);
-        }
+        nint primaryUi = layout.MatchMasterResolution ? 0 : PrimaryUi(layout, homes, order);
         var next = new Plan(layout, slots, homes, order, primaryUi);
         RequireWindowedClients(next);
         LoadSwapButtonPositions(next, old);
         // A button can fill an empty reference slot. Until it does, leave each
         // game playable at its own size instead of parking it in the empty slot.
         if (next.FixedMatching && next.Cover < 0 && !layout.AddSwapButton && Enumerable.Range(0, homes.Length)
-            .Any(i => next.At(i) is not null && next.Slots[i].Size != next.ReferenceSize))
+            .Any(i => next.At(i) is not null && next.NeedsFixedPreview(i)))
             throw new FixedSlotResolutionException("Matching fixed slots needs an occupied slot at the master resolution. " +
                 "Assign a game to a reference-size slot, or use the fixed slots at their own resolutions.");
         bool samePreviewSizing = old?.Layout.MatchMasterResolution == layout.MatchMasterResolution &&
@@ -411,15 +417,23 @@ internal sealed partial class GameViewSession : IDisposable
         return order;
     }
 
-    private static nint FixedPrimaryUi(GameViewLayout layout, Client?[] homes, int[] order)
+    private static nint PrimaryUi(GameViewLayout layout, Client?[] homes, int[] order)
     {
-        // EQ's maximized UI belongs to a whole-monitor seat. An explicit swap
-        // can give that seat a new occupant. Ordinary focus changes keep both UIs.
+        // Custom slots can occupy just part of the monitor, even when there's
+        // only one window. Avoid switching EQ to its maximized HUD for them.
         int slot = 0;
         nint firstOccupied = 0;
         foreach (var screen in layout.ScreenPlans)
         {
-            if (screen.Count == 1 && homes[order[slot]] is { } game)
+            bool MayMaximize(int index) => screen.Custom is not { } custom ||
+                custom.Slots[index] == new Rectangle(0, 0, custom.Width, custom.Height);
+            if (layout.MasterIndex >= 0)
+            {
+                int index = layout.MasterIndex - slot;
+                if (index < screen.Count)
+                    return MayMaximize(index) ? homes[order[layout.MasterIndex]]?.Handle ?? 0 : 0;
+            }
+            else if (screen.Count == 1 && MayMaximize(0) && homes[order[slot]] is { } game)
             {
                 if (slot == layout.MasterSlot) return game.Handle;
                 if (firstOccupied == 0) firstOccupied = game.Handle;
@@ -622,6 +636,10 @@ internal sealed partial class GameViewSession : IDisposable
                 continue;
             seats.Add((previews[i]?.Handle ?? client.Handle, slot));
         }
+        // The optional transition pictures identify their incoming occupants by
+        // rectangle. Two stacked seats can have exactly the same bounds.
+        if (seats.Count(s => s.Slot == current.Slots[master]) != 1 ||
+            seats.Count(s => s.Slot == current.Slots[selected]) != 1) return null;
         return GameViewSwapCover.TryShow(seats, current.Slots[master], current.Slots[selected]);
     }
 

@@ -1,3 +1,4 @@
+using C = System.Windows.Controls;
 namespace TeamBar;
 
 public partial class SpellOverlayManagerWindow
@@ -87,14 +88,28 @@ public partial class SpellOverlayManagerWindow
                 && SpellOverlayStore.Load(path).Library.Overlays.Single().Name == "Conflicting draft",
                 "Only a successful draft write clears the conflict and starts a fresh saved confirmation.");
             var currentDock = manager.containers.Single().Id;
-            manager.selectedContainerId = currentDock;
-            manager.ShowContainerEditor();
-            manager.AddDockGroup();
-            check(manager.FlushAutoSave(), "The new shared group saves before reopening.");
-            manager.OpenSharedGroups(currentDock);
+            manager.OpenContainerSettings(manager.containers.Single());
+            check(!manager.containerList.Items.OfType<SharedGroupsLink>().Any() && !manager.dirty,
+                "A dock with no shared buttons has no edge rows.");
+            manager.ChangeContainer(manager.SelectedContainer! with { DockGroups = SpellDockTests.Groups().Take(1).ToArray() });
+            check(manager.FlushAutoSave() &&
+                SpellOverlayStore.Load(path).Library.Containers!.Single().DockGroups is { Length: 1 },
+                "The new shared group saves before reopening.");
+            manager.containerList.SelectedItem = manager.containerList.Items.OfType<SharedGroupsLink>().Single();
             manager.RestoreSavedDraft();
-            check(manager.SelectedContainer?.Id == currentDock && manager.selected is null && manager.sharedGroupsSelected,
-                "Adopting a saved library leaves the selected dock and shared controls open.");
+            check(manager.SelectedContainer?.Id == currentDock && manager.selected is null && manager.selectedEdge == SpellDockSide.Bottom &&
+                manager.containerList.SelectedItem is SharedGroupsLink { Name: "Bottom Dock" } && manager.SelectedDock?.Id == "support",
+                "Adopting a saved library keeps the selected edge and group.");
+            var groupId = manager.SelectedDock!.Id;
+            manager.OpenContainerSettings(manager.SelectedContainer!);
+            manager.containerBody.Children.OfType<C.CheckBox>().Single().IsChecked = false;
+            manager.containerBody.Children.OfType<C.ComboBox>().Single().SelectedIndex = 0;
+            manager.containerBody.Children.OfType<C.TextBox>().Single().Text = "Party dock";
+            check(manager.autoSaveTimer.IsEnabled && manager.FlushAutoSave() &&
+                SpellOverlayStore.Load(path).Library.Containers!.Single() is
+                    { Name: "Party dock", Enabled: false, FollowCharacterWindow: false, DockGroups: [var retained] }
+                && retained.Id == groupId,
+                "Changing visibility, placement and dock name together autosaves all three and retains shared controls.");
         }
         finally { preferences.FailReads = false; manager.exiting = true; manager.Close(); }
     }

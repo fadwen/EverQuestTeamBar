@@ -97,9 +97,13 @@ internal sealed record KeySharing
         return trigger ?? forward;
     }
 
-    internal static DetectedClient? FindCharacter(DetectedClient[] roster, string action)
+    internal static DetectedClient? FindCharacter(DetectedClient[] roster, string action) =>
+        FindCharacter(roster, action, out _);
+
+    internal static DetectedClient? FindCharacter(DetectedClient[] roster, string action, out bool ambiguous)
     {
         var matches = roster.Where(c => KeyboardShortcuts.SwitchTo(c.Character.Name) == action).Take(2).ToArray();
+        ambiguous = matches.Length > 1;
         return matches is [{ UserAssigned: false, ClientChannel: "Live" } client] ? client : null;
     }
 

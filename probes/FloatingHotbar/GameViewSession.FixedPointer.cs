@@ -138,7 +138,7 @@ internal sealed partial class GameViewSession
             click.Work = Task.Run(() => ProjectClick(click, player, preview, bounds, returnOrigin, target, physicalRight,
                 initialClip, activationInput, tolerance));
             _ = click.Work.ContinueWith(completed => foregroundDispatcher.BeginInvoke(
-                () => FinishFixedClick(click, completed.GetAwaiter().GetResult())), TaskScheduler.Default);
+                () => FinishFixedClick(click, completed.GetAwaiter().GetResult(), player)), TaskScheduler.Default);
         }
         catch (Exception error) when (error is InvalidOperationException or ExternalException)
         {
@@ -182,6 +182,7 @@ internal sealed partial class GameViewSession
             releaseError = Post(up, modifiers);
         }
         if (releaseError.HasValue) return $"Windows declined the stationary click release for {player.Name} (error {releaseError}).";
+        AppInputSession.Current?.NoteCharacterSelection(player.Handle, player.Pid);
         return $"Queued stationary {(right ? "right" : "left")} click for {player.Name} at ({point.X}, {point.Y}) with foreground focus verified.";
     }
 
@@ -193,13 +194,18 @@ internal sealed partial class GameViewSession
         FinishFixedClick(click, null);
     }
 
-    private void FinishFixedClick(FixedClick click, string? notice)
+    private void FinishFixedClick(FixedClick click, string? notice, Client? selected = null)
     {
         if (fixedClick != click) return;
         fixedClick = null;
         try
         {
-            if (!ended && plan != null) UpdateStacking(plan, previews);
+            if (!ended && plan != null)
+            {
+                UpdateStacking(plan, previews);
+                if (notice == null && selected != null && Native.GetForegroundWindow() == selected.Handle)
+                    AppInputSession.Current?.NoteCharacterSelection(selected.Handle, selected.Pid);
+            }
             SetPreviewNotice(notice);
         }
         catch (InvalidOperationException error) { Stop(error.Message); }

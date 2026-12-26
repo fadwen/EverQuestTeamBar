@@ -6,12 +6,8 @@ public partial class SpellOverlayManagerWindow
     private readonly Dictionary<SpellNames, SpellOverlayCatalog> installationCatalogs = new(ReferenceEqualityComparer.Instance);
     private int catalogRequest;
     private AbilitySnapshot editorAbilities = new([]);
-    private void ShowAbilityHint()
-    {
-        var rule = selectedRule?.Rule;
-        AbilityHint.Text = rule is null ? "" : editorAbilities.EditorHint(rule, spellCatalog);
-        AbilityHint.Visibility = AbilityHint.Text.Length == 0 ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
-    }
+    private void ShowAbilityHint() => AbilityPanel.ShowAbilityHint(editorAbilities);
+    private (int ProcessId, long Start, string? Character, int ClassId)? editorAbilityOwner;
     private string? editorCatalogSource;
 
     private DetectedClient? SelectedCatalogClient()
@@ -36,10 +32,9 @@ public partial class SpellOverlayManagerWindow
         if(ids.Count==0) return state;
         var watches=savedDockButtons.Where(b=>ids.Contains(b.Value.Id)).Select(b=>b.Value.TrackedEffect)
             .OfType<SpellAlternative>().DistinctBy(s=>s.SpellId)
-            .Select(s=>new SpellWatch(s.SpellId,s.Name,SpellTargetKind.Either,ExpandTriggered:false)).ToArray();
+            .Select(s=>new SpellWatch(s.SpellId,s.Name,SpellTargetKind.Either)).ToArray();
         if(watches.Length==0) return state;
-        var effects=SpellOverlayRules.Evaluate(definition with { Spells=watches },capture,null,catalog);
-        return state with { Tracked=effects.Rows.ToDictionary(r=>r.Rule.SpellId) };
+        return state with { Tracked = SpellOverlayRules.EvaluateTrackedEffects(definition with { Spells = watches }, capture, catalog) };
     }
 
     private Task RefreshEditorCatalog()
@@ -54,10 +49,14 @@ public partial class SpellOverlayManagerWindow
         string source = client?.ExecutablePath ?? "offline:" + character;
         bool changedSource = !string.Equals(source, editorCatalogSource, StringComparison.OrdinalIgnoreCase);
         editorCatalogSource = source;
-        if (changedSource)
+        // Characters using the same EQ installation share spell definitions, but never their items or AAs.
+        var owner = (client?.ProcessId ?? 0, client?.StartedUtcTicks ?? 0, character, client?.Character.ClassId ?? 0);
+        if (changedSource || editorAbilityOwner != owner)
         {
+            editorAbilityOwner = owner;
             editorAbilities = new([], "Checking this character’s abilities");
-            SetCatalog(new(new Dictionary<int, string>(), null, "Loading this character's spell definitions…"));
+            if (changedSource) SetCatalog(new(new Dictionary<int, string>(), null, "Loading this character's spell definitions…"));
+            else RefreshSearchResults();
             ShowAbilityHint();
             RefreshAddSources();
         }
@@ -72,15 +71,19 @@ public partial class SpellOverlayManagerWindow
             var (names, snapshot) = await Task.Run(() =>
             {
                 var installed = ReadSpellNames(client);
-                return (installed, unavailable is null ? AbilityReader.Capture(client!, installed, true)
+                return (installed, unavailable is null ? AbilityReader.Capture(client!, installed, includeAAs: true, includeItems: true)
                     : new AbilitySnapshot([], unavailable));
             });
             if (closed || request != catalogRequest || !GameDataAccess.IsEnabled(MemoryFeature.SpellBarData)) return;
+            bool changed = editorAbilities.Problem != snapshot.Problem || editorAbilities.HasLanguidBite != snapshot.HasLanguidBite
+                || !editorAbilities.Sources.SequenceEqual(snapshot.Sources);
             editorAbilities = snapshot;
+            var previous = spellSource;
             SetCatalog(names);
+            // The installed definitions may be cached even when the live gems or gear changed.
+            if (changed && ReferenceEquals(previous, spellSource)) RefreshSearchResults();
             ShowAbilityHint();
             RefreshAddSources();
-            if (SpellSourceChoice.SelectedIndex >= 2) RefreshSearchResults();
         }
         catch (Exception error)
         {
@@ -88,6 +91,7 @@ public partial class SpellOverlayManagerWindow
             {
                 editorAbilities = new([], "Abilities unavailable.");
                 SetCatalog(new(new Dictionary<int, string>(), null, error.Message));
+                RefreshSearchResults();
                 ShowAbilityHint();
                 RefreshAddSources();
             }

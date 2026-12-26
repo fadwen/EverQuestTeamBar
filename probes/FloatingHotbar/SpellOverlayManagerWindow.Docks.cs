@@ -14,8 +14,6 @@ public partial class SpellOverlayManagerWindow
     private ButtonColumnsEditor? dockOrder;
     internal Func<W.Window, DeleteRequest, bool> ConfirmGroupDeletion = DeleteConfirmation.Ask;
     private string? dockContainerId;
-    private C.StackPanel? sharedDockHost;
-    private C.StackPanel DockHost=>dockContainerId is null?DockEditorHost:sharedDockHost!;
     private SpellDockGroup[] DockContextGroups=>dockContainerId is {} id?containers.FirstOrDefault(c=>c.Id==id)?.DockGroups ?? []:selected?.DockGroups ?? [];
     private string? DockContextId=>dockContainerId ?? selected?.Id;
     private SpellDockGroup? SelectedDock => DockContextGroups.FirstOrDefault(g => g.Id == dockSelection);
@@ -24,9 +22,17 @@ public partial class SpellOverlayManagerWindow
         if(dockContainerId is {} id && containers.FirstOrDefault(c=>c.Id==id) is {} container) ChangeContainer(container with { DockGroups=groups });
         else if(selected is {} bar) Replace(bar with { DockGroups=groups });
     }
-    private void LoadSharedDockEditor(SpellBarContainer container)
+    private void RefreshDockSelection()
     {
-        dockContainerId=container.Id;sharedDockHost=new();containerBody.Children.Add(sharedDockHost);LoadDockEditor();
+        var groups = DockContextGroups;
+        if (selectedEdge is { } side)
+        {
+            // Existing layouts can have multiple groups on an edge, including vacant groups.
+            groups = groups.Where(g => g.Side == side).ToArray();
+            if (groups.Any(g => g.ButtonIds.Length > 0)) groups = groups.Where(g => g.ButtonIds.Length > 0).ToArray();
+        }
+        dockSelection = groups.FirstOrDefault(g => g.Id == dockSelection)?.Id ?? groups.FirstOrDefault()?.Id;
+        RefreshActionRows();
     }
     private async Task RefreshDockLibrary()
     {
@@ -54,9 +60,8 @@ public partial class SpellOverlayManagerWindow
     }
     private void AddDockGroup()
     {
-        if (DockContextId is null) return;
-        var side = dockContainerId is not null ? SpellDockSide.Top
-            : containers.Any(c => c.BarIds.Contains(selected?.Id ?? "")) ? SpellDockSide.Inline : SpellDockSide.Bottom;
+        if (selected is null || dockContainerId != null) return;
+        var side = containers.Any(c => c.BarIds.Contains(selected.Id)) ? SpellDockSide.Inline : SpellDockSide.Bottom;
         var group = new SpellDockGroup(Guid.NewGuid().ToString("N"), "Button group", side, []);
         dockSelection = group.Id;
         ReplaceDockContext([.. DockContextGroups, group]);
@@ -65,17 +70,17 @@ public partial class SpellOverlayManagerWindow
 
     private void LoadDockEditor()
     {
-        if (DockHost is null) return;
-        RefreshActionRows();
-        loadingDock = true; DockHost.Children.Clear(); dockOrder = null;
+        if (DockEditorHost is null) return;
+        RefreshDockSelection();
+        if (dockContainerId != null) return;
         var groups = DockContextGroups;
-        dockSelection = groups.FirstOrDefault(g => g.Id == dockSelection)?.Id ?? groups.FirstOrDefault()?.Id;
+        loadingDock = true; DockEditorHost.Children.Clear(); dockOrder = null;
         C.TextBlock Hint(string text) { var t = new C.TextBlock { Text = text, TextWrapping = W.TextWrapping.Wrap, Margin = new(0, 4, 0, 9) }; t.SetResourceReference(W.FrameworkElement.StyleProperty, "Hint"); return t; }
         C.Button Button(string text, Action action) { var b = new C.Button { Content = text, Padding = new(9, 6, 9, 6), Margin = new(0, 0, 6, 0) }; b.Click += (_, _) => action(); return b; }
         var tools = new C.StackPanel { Orientation = C.Orientation.Horizontal, Margin = new(0, 0, 0, 10) };
         tools.Children.Add(Button("+ Group", () => Act(AddDockGroup)));
         tools.Children.Add(Button("Manage saved buttons", () => { if (review) Status("Preview only"); else TeamBarApplication.Current?.ShowStandaloneLibrary(); }));
-        DockHost.Children.Add(tools);
+        DockEditorHost.Children.Add(tools);
         dockGroupsChoice = new C.ComboBox { ItemsSource = groups, DisplayMemberPath = nameof(SpellDockGroup.EditorName), SelectedItem = SelectedDock, MinHeight = 34 };
         W.Automation.AutomationProperties.SetName(dockGroupsChoice, "Button group");
         if (SelectedDock is not { } current) { loadingDock = false; return; }
@@ -95,18 +100,18 @@ public partial class SpellOverlayManagerWindow
         deleteGroup.FontSize = 21; deleteGroup.ToolTip = "Delete this docked group…"; deleteGroup.IsEnabled = SelectedDock is not null;
         W.Automation.AutomationProperties.SetName(deleteGroup, "Delete selected docked group");
         C.DockPanel.SetDock(deleteGroup, C.Dock.Right); groupPicker.Children.Add(deleteGroup); groupPicker.Children.Add(dockGroupsChoice);
-        DockHost.Children.Add(groupPicker);
+        DockEditorHost.Children.Add(groupPicker);
         dockTitle = new(current.Name, "docked group", 20, allowEmpty: true) { HorizontalAlignment = W.HorizontalAlignment.Left, Margin = new(0, 16, 0, 12) };
         dockTitle.Changed += value => { if (!loadingDock && SelectedDock is { } group) UpdateDock(group with { Name = value }); };
-        DockHost.Children.Add(dockTitle);
+        DockEditorHost.Children.Add(dockTitle);
         var edge = new C.StackPanel { Orientation = C.Orientation.Horizontal, Margin = new(0, 0, 0, 18) };
         edge.Children.Add(new C.TextBlock { Text = "Dock edge", VerticalAlignment = W.VerticalAlignment.Center, Margin = new(0, 0, 12, 0) });
-        dockSideChoice = new C.ComboBox { ItemsSource = dockContainerId is not null ? Enum.GetValues<SpellDockSide>().Where(s=>s!=SpellDockSide.Inline).ToArray()
-            : savedLibrary.Containers?.Any(c=>c.BarIds.Contains(selected?.Id ?? ""))==true ? new[]{SpellDockSide.Inline} : Enum.GetValues<SpellDockSide>(), SelectedItem = current.Side, MinHeight = 32, MinWidth = 120 };
+        dockSideChoice = new C.ComboBox { ItemsSource = savedLibrary.Containers?.Any(c => c.BarIds.Contains(selected?.Id ?? "")) == true
+            ? new[] { SpellDockSide.Inline } : Enum.GetValues<SpellDockSide>(), SelectedItem = current.Side, MinHeight = 32, MinWidth = 120 };
         W.Automation.AutomationProperties.SetName(dockSideChoice, "Dock edge");
         dockSideChoice.SelectionChanged += (_, _) => { if (!loadingDock && SelectedDock is { } group && dockSideChoice.SelectedItem is SpellDockSide side) MoveDockGroup(group with { Side = side }); };
-        edge.Children.Add(dockSideChoice); DockHost.Children.Add(edge);
-        if (current.Side == SpellDockSide.Inline) DockHost.Children.Add(Hint("Select a button to change its size. Drag actions in the preview to reorder them."));
+        edge.Children.Add(dockSideChoice); DockEditorHost.Children.Add(edge);
+        if (current.Side == SpellDockSide.Inline) DockEditorHost.Children.Add(Hint("Select a button to change its size. Drag actions in the preview to reorder them."));
         dockOrder = new ButtonColumnsEditor(fitColumnPair: true) { PreserveRowAlignment = true };
         dockOrder.Changed += entries => { if (SelectedDock is { } group) MoveDockGroup(group.WithLayout(entries)); };
         dockOrder.ColumnAdded += AddDockColumn;
@@ -124,7 +129,6 @@ public partial class SpellOverlayManagerWindow
         dockOrder.EditRequested += id => Act(() =>
         {
             if (SelectedDock is not { } group) return;
-            if (dockContainerId is { } dockId && !sharedGroupsSelected) OpenSharedGroups(dockId);
             if (group.Side == SpellDockSide.Inline)
             {
                 previewInlineKey = ActionDocks.ButtonKey(group.Id, id);
@@ -134,7 +138,7 @@ public partial class SpellOverlayManagerWindow
             OpenAttached(group, id);
         });
         dockOrder.AddRequested += AddSavedDockButton;
-        DockHost.Children.Add(dockOrder); FillDockOrder();
+        DockEditorHost.Children.Add(dockOrder); FillDockOrder();
         loadingDock = false;
     }
     private void AddDockColumn()
@@ -149,9 +153,9 @@ public partial class SpellOverlayManagerWindow
     }
     private void AddSavedDockButton(int column) => Act(() =>
     {
+        if (dockContainerId != null && SelectedContainer is not { BarIds.Length: > 0 }) return;
         if (SelectedDock is not { } original || column < 0 || column >= original.Columns) return;
         if (!LeaveAttached() || !FlushAutoSave()) return;
-        if (dockContainerId is { } dockId && !sharedGroupsSelected) OpenSharedGroups(dockId);
         OpenActionPicker(null, null, DockContextId!, original.Side, original.Id, null, column, false, null);
     });
     private void MoveDockGroup(SpellDockGroup updated)

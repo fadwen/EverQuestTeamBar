@@ -7,10 +7,11 @@ internal sealed record DockAction(string Key, int Index, SpellWatch? Ability, Sp
 {
     internal bool VisibleFor(SpellTargetKind target) => Ability is null || Ability.TimerOnly ||
         (target != SpellTargetKind.Cooldown && (Ability.Target == SpellTargetKind.Either || Ability.Target == target));
-    internal OverlayButtonView DisplayView(StandaloneButton? saved)
+    internal OverlayButtonView DisplayView(StandaloneButton? saved) => Ability?.View ?? SavedView(Placement?.View, saved);
+    internal static OverlayButtonView SavedView(OverlayButtonView? placement, StandaloneButton? saved)
     {
-        var view = View(saved);
-        return Ability is null && view == OverlayButtonView.IconOnly && EqIconArtwork.Shared.Get(saved?.Icon) is null &&
+        var view = placement ?? saved?.View ?? OverlayButtonView.Compact;
+        return view == OverlayButtonView.IconOnly && EqIconArtwork.Shared.Get(saved?.Icon) is null &&
             OverlayButtonIcons.Glyph(saved?.Icon).Length == 0 ? OverlayButtonView.Compact : view;
     }
     internal OverlayButtonView View(StandaloneButton? saved) => Ability?.View ?? Placement?.View ?? saved?.View ?? OverlayButtonView.Compact;

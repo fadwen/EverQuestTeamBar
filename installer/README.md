@@ -6,7 +6,7 @@ Team Bar has one Windows x64 package. It includes the desktop app, the .NET 10 r
 
 ### Development release numbering
 
-The next unpublished release is **0.1.0-beta.43**. Keep that version and file version **0.1.0.43** for every local test installer until the user explicitly asks to publish release 43. Revise the same release-history entry as the implementation changes, following the review below. Use separate artifact folders for each candidate build so previous installers and verification receipts remain available; do not reuse a receipt from another build.
+The next unpublished release is **0.1.0-beta.46**. Keep that version and file version **0.1.0.46** for every local test installer until the user explicitly asks to publish release 46. Revise the same release-history entry as the implementation changes, following the review below. Give each candidate its own output folder and fresh verification receipts. Keep the last verified candidate intact until its replacement passes verification, then follow [post-build cleanup](#post-build-cleanup).
 
 Advance the release number only after publication. Do not create public tags or GitHub releases for intermediate test builds, and do not replace an already published release. When publishing, use the exact source and installer from the approved candidate, then update this paragraph to the next unpublished number.
 
@@ -15,23 +15,34 @@ An explicitly requested patch release may append a patch number, such as **0.1.0
 Use PowerShell 7.4+, a .NET 10 SDK and Inno Setup 6.7.4 or newer. Provide the directory containing the maintained native DLLs and the directory containing their Microsoft-signed C++ redistributable dependencies. Use a fresh output directory.
 
 ```powershell
+$candidate = Join-Path 'artifacts' ('team-bar-release-' + [guid]::NewGuid().ToString('N'))
 ./tools/publish-team-bar-release.ps1 -Version 0.1.0 -FileVersion 0.1.0.0 `
   -NativeDirectory ./artifacts/team-bar-api-input `
   -NativeRuntimeDirectory $nativeRuntimeDirectory `
   -DotNetPath ./artifacts/toolchain/dotnet/dotnet.exe `
-  -OutputDirectory ./artifacts/team-bar-release
+  -OutputDirectory $candidate
 
 ./installer/Build-Installer.ps1 -Unsigned `
-  -PayloadDirectory ./artifacts/team-bar-release/payload `
-  -ReadinessPath ./artifacts/team-bar-release/release-readiness.json `
+  -PayloadDirectory "$candidate/payload" `
+  -ReadinessPath "$candidate/release-readiness.json" `
   -IsccPath ./artifacts/toolchain/InnoSetup6/ISCC.exe `
   -DotNetPath ./artifacts/toolchain/dotnet/dotnet.exe `
-  -OutputDirectory ./artifacts/team-bar-release/setup
+  -OutputDirectory "$candidate/setup"
 ```
 
 The output is `TeamBar-<version>-win-x64-Setup.exe`. The build checks the exact inventory, hashes, native dependencies, application identity, and artwork. The installed entry points exclude developer diagnostics, test controllers, and personal data. Building locally leaves installed programs and desktop shortcuts untouched.
 
 Payload publishing and installer compilation both run `Test-ReleaseInputCompatibility.ps1` against the compiled app and both packaged input DLLs. It verifies that custom Live folders remain selectable for hotkeys and that each DLL accepts those installations while rejecting Beta and invalid metadata. It opens two isolated custom-folder fixture processes through each production memory reader and checks permission, channel, and executable-path rejection. These fixtures never load EverQuest or send input. It also requires built-in item and spell icons to render and spell names to be searchable with no local EQ folder. An older app, native pair, or missing icon pack fails before the installer compiler runs, even with an old readiness file or an unsigned build. Each installer build keeps a fresh compatibility report outside the payload; the unsigned build receipt records that report's hash. The check uses local fixtures and sends no game input.
+
+### Post-build cleanup
+
+Cleanup is the last step of every local build, retry and release. Record the output paths and reused inputs as you go. Wait for builds, tests, packaging and their helpers to exit before removing files.
+
+1. **Clean temporary outputs on every attempt.** Remove generated staging copies, compiler intermediates, disposable test fixtures and duplicate downloads once they are no longer needed. If a run fails or is canceled, keep the diagnostics needed to investigate and leave the last verified build intact.
+2. **Keep the newest verified local candidate.** Retain its exact source or revision, installer, payload, release notes, manifests, hashes, compatibility reports and verification receipts together. A compile-only run cannot supersede an installer. Preserve any candidate still under test, approved for publication or explicitly requested for retention.
+3. **Retire superseded builds.** After the replacement passes its required checks, remove older local installers, payloads, duplicate runtime copies and generated build outputs. Check for shared dependencies first. Keep native libraries, runtime inputs and test helpers still referenced by the build process, even inside an older candidate folder.
+4. **Limit removal to known generated files.** Preview the paths and sizes first. Resolve each path inside this workspace's `artifacts/` directory and skip links, junctions, worktrees, repositories and anything of uncertain origin. Preserve source, toolchains, backups, profiles, personal settings and the launchers under `builds/`. Leave installed applications, published releases and update feeds untouched.
+5. **Verify and report.** Check the retained installer and payload against their recorded hashes and confirm required build inputs are still present. Report the space reclaimed and any files skipped. Retry deferred cleanup on the next build.
 
 ### Release history
 
@@ -41,7 +52,7 @@ For each release, add a `## <version>` heading and a short bullet list above the
 
 After every change within an unpublished release, review its entire release-history entry against the current implementation. Update or remove claims affected by the change, consolidate overlapping bullets, and check that configuration locations, defaults, limitations and supported behavior are still accurate. The entry describes what users will receive compared with the previous published release; it is not a chronological development log. If a feature is added and then replaced or removed before publication, describe only its final behavior. Keep internal regression results and candidate-build details in verification records rather than user-facing notes. A change with no effect on the notes still requires this review, but not an artificial new bullet.
 
-Repeat the review before exporting a candidate source tree, building an installer or publishing. Published release entries stay unchanged unless explicitly correcting a historical error. Installer notes are embedded at build time: a documentation edit does not update an existing installer. Build a new candidate when delivering updated embedded notes, retaining the current release number and earlier artifacts. GitHub notes must come from the same reviewed entry as the installer being published.
+Repeat the review before exporting a candidate source tree, building an installer or publishing. Published release entries stay unchanged unless explicitly correcting a historical error. Setup embeds the notes at build time. To deliver revised notes, build a new candidate with the current release number and follow the same verification and cleanup steps. GitHub notes must come from the same reviewed entry as the installer being published.
 
 The installer’s `notices` directory contains the licenses and third-party notices supplied by the exact .NET Core and Windows Desktop runtime packs selected for this release. Their contents are included in the signed file inventory.
 

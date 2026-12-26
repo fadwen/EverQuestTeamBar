@@ -9,6 +9,8 @@ internal sealed record SpellDockGroup(string Id, string Name, SpellDockSide Side
     public string[]? ColumnNames { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string EditorName => string.IsNullOrWhiteSpace(Name) ? $"{Side} group · {Id[^Math.Min(6, Id.Length)..]}" : Name;
+    internal static string EdgeLabel(SpellDockSide side, string? groupName = null) =>
+        string.IsNullOrWhiteSpace(groupName) ? $"{side} Dock" : $"{side} Dock › {groupName}";
     internal ButtonPlacement[] Layout => Placements ?? ButtonColumns.Legacy(ButtonIds, Columns);
     internal ButtonPlacement[] PositionedLayout => ButtonColumns.PositionRows(Layout);
     internal void RequireVacantRow(int column, int row, string? movingButton = null)
@@ -163,8 +165,8 @@ internal static class SpellDockRules
             var taps = StandaloneButtons.Resolve(saved.Value, clients);
             return new(id, saved.Value.Label, Revision(saved), Recipients(taps, clients), visible && taps.Length > 0,
                 !visible ? "Not available for the current personas" : taps.Length == 0 ? "No matching characters connected"
-                : saved.Value.Preset?.ButtonHint ?? string.Join(" · ", taps.Select(t => $"{t.Label}: {t.Key}")), visible,
-                SingleClick: !saved.Value.CanRepeat);
+                : saved.Value.Preset?.HintFor(saved.Value) ?? string.Join(" · ", taps.Select(t => $"{t.Label}: {t.Key}")), visible,
+                SingleClick: !saved.Value.CanRepeatOnHold);
         }
         catch (Exception error) when (error is InvalidDataException or InvalidOperationException)
         { return new(id, saved.Value.Label, Revision(saved), "", false, error.Message); }
@@ -195,6 +197,8 @@ internal static class SpellDockRules
         var saved = buttons.SingleOrDefault(b => b.Value.Id == request.ButtonId);
         if (saved is null || Revision(saved) != request.ButtonRevision || !StandaloneButtons.Visible(saved.Value, clients))
             throw new InvalidDataException("The saved button or its persona visibility changed. Refresh the overlay before clicking.");
+        if (request.Repeat && !saved.Value.CanRepeatOnHold)
+            throw new InvalidDataException("Repeat is disabled for this action. Click once to use it.");
         var conflicts = StandaloneButtons.Conflicts(saved.Value, clients);
         if (conflicts.Length > 0) throw new InvalidDataException(string.Join("\n", conflicts.Select(conflict => conflict.Message)));
         var taps = StandaloneButtons.Resolve(saved.Value, clients);

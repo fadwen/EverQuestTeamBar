@@ -48,6 +48,8 @@ public partial class SpellOverlayManagerWindow
 
             string session = clickSession ?? "fixture";
             clickSession = session;
+            clickRegistrations["changed-column"] = 123;
+            clickRegistrations["healthy-column"] = 456;
             nextDiscovery = DateTime.UtcNow.AddHours(1);
             RequestSpellInput = request =>
             {
@@ -56,10 +58,12 @@ public partial class SpellOverlayManagerWindow
                     ? Task.FromResult<SpellClickReply?>(new(false, "Characters changed · refreshing automatically", Session: session,
                         RefreshCharactersRequired: true)) : originalRequest(request);
             };
-            var reply = await SendSpellClick(new("dock-tap", ButtonId: "fixture"));
+            var reply = await SendSpellClick(new("dock-tap", Window: 123, OverlayId: "changed-column", ButtonId: "fixture"));
             check(reply?.RefreshCharactersRequired == true && refreshes == 2 && nextDiscovery == DateTime.MinValue
-                && clickRegistrations.Count == 0 && clickSession is null,
-                "stale dock recipients trigger discovery and invalidate the old click registration automatically");
+                && !clickRegistrations.ContainsKey("changed-column") && clickRegistrations.GetValueOrDefault("healthy-column") == 456
+                && clickSession == session,
+                "stale dock recipients trigger discovery without disconnecting a healthy sibling on the same session");
+            clickRegistrations.Remove("healthy-column");
             await RefreshClickSession();
             check(requests.Count(r => r.Kind == "dock-tap") == 1 && requests.All(r => r.Kind != "tap"),
                 "repairing a changed character roster never retries the rejected input gesture");

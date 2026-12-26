@@ -68,6 +68,13 @@ internal static class SpellDockTests
         { bool rejected = false; try { Resolve(r, d, c, b); } catch (InvalidDataException) { rejected = true; } check(rejected, name); }
         void RejectRoster(SpellClickRequest r, string name)
         { bool rejected = false; try { Resolve(r); } catch (InputRosterChangedException) { rejected = true; } check(rejected, name); }
+        var once = buttons[0].Value with { AllowRepeat = false };
+        SavedButton[] singleClick = [buttons[0] with { Value = once, Bytes = JsonSerializer.SerializeToUtf8Bytes(once, Program.Json) }];
+        var singleEntry = SpellDockRules.Describe(once.Id, singleClick, clients);
+        var onceRequest = request with { ButtonRevision = singleEntry.Revision };
+        check(singleEntry.SingleClick && Resolve(onceRequest, b: singleClick).Length == 2,
+            "A saved button with hold repeat disabled still routes a single dock click.");
+        Reject(onceRequest with { Repeat = true }, "The input host rejects a repeat request for a single-click dock button.", b: singleClick);
         Reject(request with { GroupId = "absent" }, "a button cannot dispatch outside its saved group");
         Reject(request with { ButtonRevision = "old" }, "edited standalone mappings reject an older captured click");
         RejectRoster(request with { Recipients = "old" }, "changed recipient sets request character refresh without silently broadcasting");

@@ -103,6 +103,9 @@ public partial class SetupWindow
 
     private void RefreshConnectionStatus()
     {
+#if !TEAMBAR_PUBLIC_RELEASE
+        if (fixtureControlsConnections) return;
+#endif
         if (closed || !initialized || review || !IsVisible) return;
         var snapshot = ConnectionSnapshot.Capture(clients.Select(c => c.Client), team.Characters.Select(c => c.Name),
             ReferenceEditor, floatingStartupProblem, floatingRetryTimer.IsEnabled, floatingStartupTechnical, floatingStartupClients);

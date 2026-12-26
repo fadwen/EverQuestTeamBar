@@ -212,8 +212,8 @@ public partial class SetupWindow
             if (multiple) ScreenLayoutSlots.Inlines.Add(new D.Bold(new D.Run(ScreenHeading(group))));
             var lines = new string[screen.Count];
             var monitor = monitors[group];
-            Rectangle[] rectangles = monitor is null ? [] : GameViewGeometry.Slots(screen.Kind,
-                layout.AvoidTaskbar ? monitor.WorkArea : monitor.Bounds, screen.Count, screen.Edge);
+            Rectangle[] rectangles = monitor is null ? [] : GameViewGeometry.Slots(screen,
+                layout.AvoidTaskbar ? monitor.WorkArea : monitor.Bounds);
             var cells = new GameViewMapSlot[rectangles.Length];
             for (int slot = 1; slot <= screen.Count; slot++, index++)
             {
@@ -242,6 +242,7 @@ public partial class SetupWindow
             ScreenButtonAppearance.Load(layout.SwapButtonStyle, layout.SwapButtonText ?? "");
             ScreenButtonAppearance.Visibility = layout.AddSwapButton ? W.Visibility.Visible : W.Visibility.Collapsed;
             ScreenMatchMasterResolutionSwitch.IsChecked = layout.MatchMasterResolution;
+            ScreenMasterResolutionClickNotice.Tag = screens.Any(s => s.Custom?.HasOverlap == true) ? "Overlap" : null;
             ScreenHideTitleBarsSwitch.IsChecked = layout.HideTitleBars;
             ScreenOverlapTaskbarSwitch.IsChecked = !layout.AvoidTaskbar;
             ScreenAlwaysOnTopSwitch.IsChecked = layout.AlwaysOnTop;

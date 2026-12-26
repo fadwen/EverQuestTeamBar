@@ -2,7 +2,17 @@ using System.Text.RegularExpressions;
 namespace TeamBar;
 
 internal sealed record TriggeredSpellFamily(string Name, int[] SpellIds, int Icon);
-internal sealed record TriggeredSpellPlan(TriggeredSpellFamily[] Children, string? Error = null);
+internal sealed record TriggeredSpellPlan(TriggeredSpellFamily[] Children, string? Error = null)
+{
+    internal TriggeredSpellFamily[] SelectedEffects(SpellWatch rule)
+    {
+        if (Children.Length < 2 || rule.HiddenEffects is not { Length: > 0 } hidden) return Children;
+        var selected = Children.Where(child => !hidden.Contains(child.SpellIds[0])).ToArray();
+        // Older settings or updated spell data can exclude every current effect.
+        // Recover the automatic selection so the button still has a useful timer.
+        return selected.Length == 0 ? Children : selected;
+    }
+}
 
 internal sealed class SpellOverlayCatalog
 {
@@ -13,18 +23,31 @@ internal sealed class SpellOverlayCatalog
     private readonly HashSet<string> rankedNames;
     private readonly Dictionary<int, TriggeredSpellPlan> plans = [];
     private readonly Dictionary<int, int[]> rankFamilies = [];
-    private Dictionary<string,int>? abilityIcons;
+    private readonly Dictionary<int, SpellAlternative?> slowEffects = [];
+    private readonly Lazy<SpellAlternative?> languidBite;
+    private readonly Lazy<Dictionary<string, (int? Icon, SpellAlternative? Slow)>> abilityMetadata;
 
-    // Cosmetic lookup only. An icon or matching name never authorizes input.
-    internal int? AbilityIcon(string name)
+    // Display metadata only. Neither an icon nor a matching name authorizes input.
+    internal int? AbilityIcon(string name) => abilityMetadata.Value.GetValueOrDefault(name).Icon;
+    private Dictionary<string, (int? Icon, SpellAlternative? Slow)> BuildAbilityMetadata()
     {
-        abilityIcons ??= (source.Records?.Values ?? []).GroupBy(s =>
+        var result = new Dictionary<string, (int?, SpellAlternative?)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var family in (source.Records?.Values ?? []).GroupBy(s =>
         {
             int space = s.Name.LastIndexOf(' ');
             return space > 0 && RomanRank.IsMatch(s.Name[(space + 1)..]) ? s.Name[..space] : s.Name;
-        }, StringComparer.OrdinalIgnoreCase).Where(g => g.Select(s => s.Icon).Distinct().Take(2).Count() == 1)
-            .ToDictionary(g => g.Key, g => g.First().Icon, StringComparer.OrdinalIgnoreCase);
-        return abilityIcons.TryGetValue(name, out int icon) ? icon : null;
+        }, StringComparer.OrdinalIgnoreCase))
+        {
+            // An AA activation number is not a spell ID. All installed ranks
+            // with the detected AA name must point to one slow family.
+            var first = family.First();
+            int? icon = family.All(s => s.Icon == first.Icon) ? first.Icon : null;
+            var slow = FindSlow(first);
+            if (slow is not null && family.Skip(1).Any(s => FindSlow(s) is not { } other ||
+                !SameRankFamily(slow.SpellId, other.SpellId))) slow = null;
+            if (icon is not null || slow is not null) result.Add(family.Key, (icon, slow));
+        }
+        return result;
     }
     private static readonly TriggeredSpellPlan Ordinary = new([]);
     private static readonly int[] LimitSpells = [339, 340, 360, 361, 374, 383, 481],
@@ -35,6 +58,8 @@ internal sealed class SpellOverlayCatalog
     internal SpellOverlayCatalog(SpellNames source)
     {
         this.source = source;
+        languidBite = new(FindLanguidBite);
+        abilityMetadata = new(BuildAbilityMetadata);
         groups = (source.Records?.Values ?? []).Where(s => s.Group > 0).GroupBy(s => s.Group)
             .ToDictionary(g => g.Key, g => g.ToArray());
         ungroupedNames = (source.Records?.Values ?? []).Where(s => s.Group == 0)
@@ -52,6 +77,60 @@ internal sealed class SpellOverlayCatalog
     }
     internal bool SameRankFamily(int firstSpellId, int secondSpellId) =>
         firstSpellId == secondSpellId || MatchingSpellIds(firstSpellId).Contains(secondSpellId);
+
+    internal SpellAlternative? LanguidBiteEffect() => languidBite.Value;
+    private SpellAlternative? FindLanguidBite()
+    {
+        if (source.Error is not null || source.Records is null) return null;
+        var candidates = source.Records.Values.Where(s => s is { PlayerSpell: true, Target: 5, Duration: > 0, Group: > 0 }
+            && NumberedBleedRank(s.Name) > 0).OrderBy(s => s.Rank).ToArray();
+        if (candidates.Length == 0 || candidates.Any(s => s.Rank != NumberedBleedRank(s.Name))) return null;
+        var first = candidates[0];
+        return MatchingSpellIds(first.Id).SequenceEqual(candidates.Select(s => s.Id))
+            ? new(first.Id, NumberedBleedPrefix.TrimEnd(), first.Icon) : null;
+    }
+
+    internal SpellAlternative? SlowEffect(SpellWatch rule)
+    {
+        if (source.Error is not null || source.Records is null || rule.Target == SpellTargetKind.Item) return null;
+        if (rule.Target == SpellTargetKind.AlternateAbility) return abilityMetadata.Value.GetValueOrDefault(rule.Name).Slow;
+        if (!slowEffects.TryGetValue(rule.SpellId, out var slow))
+            slowEffects[rule.SpellId] = slow = source.Records.TryGetValue(rule.SpellId, out var spell) ? FindSlow(spell) : null;
+        return slow;
+    }
+
+    // SPA 11 uses 100 for normal attack speed. Exclude haste and friendly
+    // drawbacks such as Torpor. Keep one level of guaranteed casts only.
+    private static bool AppliesSlow(LocalSpellRecord spell) => spell is { PlayerSpell: true, Target: 4 or 5 or 8, Duration: > 0 }
+        && spell.Effects.Any(e => e is { Attribute: 11, Base: > 0 and < 100, Maximum: >= 0 and < 100 });
+    private SpellAlternative? FindSlow(LocalSpellRecord spell)
+    {
+        if (!spell.PlayerSpell || spell.Target is not (4 or 5 or 8)) return null;
+        if (AppliesSlow(spell)) return new(spell.Id, spell.Name, spell.Icon);
+        if (spell.Duration > 1) return null;
+        LocalSpellRecord? slow = null;
+        foreach (var trigger in spell.Effects)
+        {
+            if (trigger is not { Base: 100, Formula: 100, Limit: > 0 }) continue;
+            LocalSpellRecord? child;
+            if (trigger is { Attribute: 374, Maximum: 0 })
+            {
+                if (!source.Records!.TryGetValue(trigger.Limit, out child)) return null;
+                if (!AppliesSlow(child)) continue;
+            }
+            else if (trigger is { Attribute: 470, Maximum: 0 or 1 })
+            {
+                if (!groups.TryGetValue(trigger.Limit, out var ranks)) return null;
+                if (!ranks.Any(AppliesSlow)) continue;
+                child = ranks[0];
+                if (ranks.Any(r => !AppliesSlow(r) || !SameRankFamily(child.Id, r.Id))) return null;
+            }
+            else continue;
+            if (slow is not null && !SameRankFamily(slow.Id, child.Id)) return null;
+            slow = child;
+        }
+        return slow is null ? null : new(slow.Id, slow.Name, slow.Icon);
+    }
 
     internal int[] MatchingSpellIds(int spellId)
     {

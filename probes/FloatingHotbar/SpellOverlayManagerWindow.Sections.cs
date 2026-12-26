@@ -8,7 +8,7 @@ public partial class SpellOverlayManagerWindow
     private bool refreshingRules;
     private int CurrentRuleIndex => selectedRule?.Index ?? -1;
     private static bool InSection(SpellWatch rule, SpellTargetKind section) => section == SpellTargetKind.Cooldown
-        ? rule.TimerOnly : rule.Target == section || section != SpellTargetKind.AlternateAbility && rule.Target == SpellTargetKind.Either;
+        ? rule.TimerOnly : rule.Target == section || IsSpell(section) && rule.Target == SpellTargetKind.Either;
     private void SelectRule(int index, string? section = null)
     {
         var choices = watchChoices.Where(c => c.Index == index).ToArray();
@@ -19,15 +19,66 @@ public partial class SpellOverlayManagerWindow
     private void ShowActionInspector()
     {
         CloseColumnTools();
-        if (selected is not null && expandedBarSettings.Remove(selected.Id)) ApplyBarSettingsExpansion();
+        if (selected is null || columnView == ColumnView.Actions) return;
+        columnView = ColumnView.Actions;
+        ApplyBarSettingsExpansion();
     }
     private void ShowConfigure()
     {
         if (CurrentRuleIndex >= 0) ShowActionInspector();
-        SpellTabs.SelectedItem = ConfigureTab;
-        ConfigureScroll.ScrollToTop();
+        CloseAbilityPicker();
+        AbilityPanel.ConfigureScroll.ScrollToTop();
+        if (CurrentRuleIndex >= 0) RevealSelectedAction();
     }
-    private void ShowAdd_Click(object sender, W.RoutedEventArgs e) { ShowActionInspector(); SpellTabs.SelectedItem = AddTab; SpellSearch.Focus(); }
+    private void RevealSelectedAction()
+    {
+        // Fit to width can still scroll vertically. Wait for the inspector
+        // to take its space before revealing the selected action.
+        Dispatcher.BeginInvoke(W.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (!closed && ActionInspector != null) DockLink.ActionTarget?.BringIntoView();
+        }));
+    }
+    private void ShowAbilityPicker(bool alternative = false)
+    {
+        ShowActionInspector();
+        SetAlternativeMode(alternative);
+        AddTab.Visibility = W.Visibility.Visible;
+        SpellTabs.SelectedItem = AddTab;
+        AddScroll.ScrollToTop();
+        SpellSearch.Focus();
+    }
+    private void SpellTabs_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (!initialized || !ReferenceEquals(e.OriginalSource, SpellTabs) || !AddTab.IsSelected) return;
+        ConfigureTab.Visibility = DockTab.Visibility = W.Visibility.Collapsed;
+        if (!choosingAlternative) _ = RefreshEditorCatalog();
+    }
+    private void SetAlternativeMode(bool alternative)
+    {
+        if (choosingAlternative == alternative) return;
+        choosingAlternative = alternative;
+        AddTab.Header = alternative ? "Alternative spell" : "Spells, AAs & items";
+        SpellSourceChoice.Visibility = NewActionOptions.Visibility = AddTargetChoice.Visibility = AddAbilityButton.Visibility =
+            alternative ? W.Visibility.Collapsed : W.Visibility.Visible;
+        AddAlternativeButton.Visibility = AlternativeTarget.Visibility = alternative ? W.Visibility.Visible : W.Visibility.Collapsed;
+        SpellSearch.Clear();
+        RefreshSearchResults();
+    }
+    private void CloseAbilityPicker()
+    {
+        ConfigureTab.Visibility = W.Visibility.Visible;
+        SpellTabs.SelectedItem = ConfigureTab;
+        // A hidden header strip alone still lets Ctrl+Tab leave the selected action.
+        AddTab.Visibility = DockTab.Visibility = W.Visibility.Collapsed;
+        SetAlternativeMode(false);
+    }
+    private void CancelAbility_Click(object sender, W.RoutedEventArgs e)
+    {
+        ResetTrackingChoice();
+        if (CurrentRuleIndex < 0 && selected is not null) SelectPreviewColumn(selected.Id);
+        else ShowConfigure();
+    }
     private DropLine? dropLine;
     private long lastDragScroll;
     private void ClearDropLine()

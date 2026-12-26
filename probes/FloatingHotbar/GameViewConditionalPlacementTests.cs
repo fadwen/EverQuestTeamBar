@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace TeamBar;
 
-internal static class GameViewConditionalPlacementTests
+internal static partial class GameViewConditionalPlacementTests
 {
     private const int WindowPositionChanging = 0x0046, WindowPositionChanged = 0x0047, WindowSize = 0x0005,
         SystemCommand = 0x0112;
@@ -114,6 +114,7 @@ internal static class GameViewConditionalPlacementTests
                 GameViewPlacements.Bounds(fixture.Handle) == maximized,
                 $"{screen.DeviceName}: identical maximized placements keep the existing mode without native messages.");
         }
+        TestCustomOverlap(primary.WorkingArea.Location, Check);
         bool keptFailure = false;
         try { Place(0, new Rectangle(10, 20, 300, 200), true); }
         catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException failure &&

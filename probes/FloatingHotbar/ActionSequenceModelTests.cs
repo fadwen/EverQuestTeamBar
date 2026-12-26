@@ -30,13 +30,15 @@ internal static class ActionSequenceModelTests
         var legacy = JsonSerializer.Deserialize<TeamDefinition>(legacyJson, Program.Json)!;
         ClientBinding[] oneClient = [new("ash-shaman", 11, 101)];
         Routing.Validate(legacy, oneClient);
+        TypeTextStepTests.Run(legacy, oneClient, Check, Reject);
         var legacyTap = Routing.Resolve(legacy, "legacy", oneClient).Single();
         Check(legacyTap is { PauseAfterMilliseconds: 0, TargetRequirement: TargetRequirement.Any, StopOnTargetChange: false },
             "Existing profiles retain immediate, unconditional actions without enabling target cancellation.");
         string legacyRoundTrip = JsonSerializer.Serialize(legacy, Program.Json);
         Check(!legacyRoundTrip.Contains("PauseAfterMilliseconds", StringComparison.OrdinalIgnoreCase)
             && !legacyRoundTrip.Contains("TargetRequirement", StringComparison.OrdinalIgnoreCase)
-            && !legacyRoundTrip.Contains("StopOnTargetChange", StringComparison.OrdinalIgnoreCase),
+            && !legacyRoundTrip.Contains("StopOnTargetChange", StringComparison.OrdinalIgnoreCase)
+            && !legacyRoundTrip.Contains("RestoreHotbarPages", StringComparison.OrdinalIgnoreCase),
             "Saving an unchanged legacy profile does not add active sequence settings.");
 
         var button = new TeamButton("dots", "DoTs", [
@@ -121,6 +123,17 @@ internal static class ActionSequenceModelTests
         StandaloneButtons.Validate(shared);
         DetectedClient[] expanded = [detected[0] with { Character = new("Ash", 2, 130) }, detected[1], new(33, 303, 333, 0, new("Oak", 1, 130))];
         var sharedTaps = StandaloneButtons.Resolve(shared, expanded);
+        var pages = shared with { Rules = [new(all, "End"), new(all, new HotbarPageStep(1, 3).Key),
+            new(all, new HotbarButtonStep(1, 5).Key), new(new(PersonaId: "ash-cleric"), "Alt+1")] };
+        Check(!JsonSerializer.Serialize(pages, Program.Json).Contains("RestoreHotbarPages", StringComparison.OrdinalIgnoreCase)
+            && StandaloneButtons.Resolve(pages, expanded).All(t => !t.RestoreHotbarPages),
+            "Existing page sequences keep their final page until the user opts in.");
+        var returning = JsonSerializer.Deserialize<StandaloneButton>(
+            JsonSerializer.Serialize(pages with { RestoreHotbarPages = true }, Program.Json), Program.Json)!;
+        var returningTaps = StandaloneButtons.Resolve(returning, expanded);
+        Check(returningTaps.Length == 7 && returningTaps.All(t => t.RestoreHotbarPages == (t.ProcessId != 11))
+            && new ButtonDraft(returning.AsTeamButton()).Build().RestoreHotbarPages,
+            "Restore follows every step of the resolved sequence, excluding the persona whose override has no page switches.");
         Check(sharedTaps.Select(t => t.ProcessId).SequenceEqual(new[] { 11, 22, 33 }) &&
             sharedTaps.All(t => t.Key == "End" && t.Scan == 0xcf) && Routing.ForForeground(sharedTaps, expanded, 111).Length == 3,
             "All characters survives saving, persona changes and new connections and includes the active character.");
@@ -168,15 +181,17 @@ internal static class ActionSequenceModelTests
         var edited = saved with
         {
             TargetRequirement = TargetRequirement.Beneficial, StopOnTargetChange = false,
-            Rules = [new(new(CharacterId: "ash"), "Alt+4") { PauseAfterMilliseconds = 2250 }],
+            RestoreHotbarPages = true,
+            Rules = [new(new(CharacterId: "ash"), new HotbarPageStep(2, 3).Key),
+                new(new(CharacterId: "ash"), "Alt+4") { PauseAfterMilliseconds = 2250 }],
             Extra = null
         };
         SpellOverlayButtonEditing.Save(profile, overlayPath, library, overlayBytes, definition.Id,
             new(OverlayButtonAction.EditSynced, SpellDockSide.Left, "actions", savedRead, edited));
         var synced = StandaloneButtons.Load(profile).Single(b => b.Value.Id == saved.Id).Value;
         Check(synced.TargetRequirement == TargetRequirement.Beneficial && !synced.StopOnTargetChange
-            && synced.Rules.Single().PauseAfterMilliseconds == 2250 && synced.Extra!["futureSetting"].GetString() == "preserved",
-            "Editing a shared docked button updates its target rules and pauses while retaining unrelated saved fields.");
+            && synced.RestoreHotbarPages && synced.Rules[^1].PauseAfterMilliseconds == 2250 && synced.Extra!["futureSetting"].GetString() == "preserved",
+            "Editing a shared docked button updates its page return, target rules and pauses while retaining unrelated saved fields.");
         Check(File.ReadAllBytes(overlayPath).SequenceEqual(overlayBytes), "Editing shared sequence behavior does not rewrite or move its dock placement.");
 
         CollectorFormat.WriteNew(report, new { passed = true, checks, gameInputSent = false, processMemoryRead = false, processMemoryWritten = false });

@@ -8,7 +8,6 @@ internal sealed partial class SpellOverlayWindow
     private readonly CharacterNameplateResources targetHealthFill = new(healthOnly: true);
     private readonly C.TextBlock targetHealthText = new() { FontSize = 13, FontWeight = W.FontWeights.SemiBold,
         Margin = new(8, 0, 0, 0), VerticalAlignment = W.VerticalAlignment.Center };
-    internal Action<string, int, SpellTargetKind>? OpenSpellSettings;
 
     private void UpdateTargetNameplate(SpellOverlayDefinition definition, SpellOverlayState state)
     {

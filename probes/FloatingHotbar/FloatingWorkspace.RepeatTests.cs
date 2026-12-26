@@ -36,6 +36,8 @@ internal sealed partial class FloatingWorkspace
             Click(600);
             using (var hold = ReserveGroupInput())
             {
+                Check(hold.RepeatsFor(first.ProcessId) && !hold.RepeatsFor(-1),
+                    "Only a current repeat recipient needs Assist target confirmation.");
                 Check(hold.Draining, "A group shortcut waits for the in-flight repeat release.");
                 EditionWait(() => !hold.Draining);
                 now += 2500; CheckDelivery();
@@ -148,6 +150,24 @@ internal sealed partial class FloatingWorkspace
             Check(sequence == 4 && repeatingActionKey is null && !Failed, "A second click stops repeat without sending another action or replaying it.");
             Write("input_fixture_timing", new { scenario, shortClickCompletionMilliseconds, stopCompletionMilliseconds,
                 simulatedGestureClock = true, nativeController = "input-free", gameInput = false });
+
+            // The other scenarios reuse the original setup. Only this workspace
+            // should see the edited button when its mappings are rebuilt.
+            var buttons = live.Team.Buttons.ToArray();
+            buttons[0] = buttons[0] with { AllowRepeat = false, RepeatInterval = new(1000, 2000) };
+            live = live with { Team = live.Team with { Buttons = buttons } };
+            RebindPersonas(current, personaChanged: false);
+            Down(); now += RepeatActionKeys.LongClickMilliseconds; CheckDelivery();
+            Check(sequence == 4 && !heldRepeatStarted && !busy, "Disabling hold repeat leaves a held button idle until release.");
+            Up(); EditionWait(() => !busy);
+            Click(800); EditionWait(() => !busy);
+            Check(sequence == 6 && choices == 3 && repeatingActionKey is null,
+                "Holds with or without a delivery tick send exactly once on release when long-press repeat is disabled.");
+            RunButtonShortcut("repeat:" + key); EditionWait(() => !tapInFlight);
+            Check(sequence == 7 && repeatingActionKey == key && repeatRun?.KeyboardRepeat == true,
+                "An explicit keyboard repeat remains available independently of the mouse gesture.");
+            Click(0); EditionWait(() => !busy && !cancelInFlight);
+            Check(sequence == 7 && repeatingActionKey is null, "A single-click button can still stop a keyboard repeat.");
         }
         else if (scenario == "held-cancel")
         {
@@ -179,8 +199,10 @@ internal sealed partial class FloatingWorkspace
             bool unavailable = false;
             ReadActionTarget = (_, _) => unavailable ? throw new IOException("Fixture unavailable") : capture with { ObservedAtUtc = DateTimeOffset.UtcNow };
             surface.Taps[0] = [surface.Taps[0][0] with { StopOnTargetChange = true }];
-            Click(600); EditionWait(() => sequence == 1 && !tapInFlight);
-            now += 1000; CheckDelivery(); EditionWait(() => sequence == 2 && !tapInFlight);
+            // The fixture polls manually. Finish each post-release target read
+            // before advancing its clock, or the next poll can be lost.
+            Click(600); EditionWait(() => sequence == 1 && !tapInFlight && !sequenceReadPending);
+            now += 1000; CheckDelivery(); EditionWait(() => sequence == 2 && !tapInFlight && !sequenceReadPending);
             if (scenario == "target-change") capture = capture with { Target = capture.Target! with { SpawnId = 13 } };
             else unavailable = true;
             now += 100; CheckDelivery(); EditionWait(() => !busy);

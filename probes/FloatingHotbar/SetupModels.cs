@@ -31,6 +31,29 @@ internal sealed class ButtonDraft(TeamButton value) : Observable
     private ButtonRule[] rules = value.Rules;
     public TargetRequirement TargetRequirement { get; set; } = value.TargetRequirement;
     public bool StopOnTargetChange { get; set; } = value.StopOnTargetChange;
+    public bool RestoreHotbarPages { get; set; } = value.RestoreHotbarPages;
+    private bool allowRepeat = value.AllowRepeat;
+    public bool AllowRepeat
+    {
+        get => allowRepeat;
+        set
+        {
+            if (allowRepeat == value) return;
+            // A hidden, unfinished delay must not prevent saving the button.
+            if (!value && RepeatInterval is { MinimumMilliseconds: < 0 }) RestoreSavedInterval();
+            allowRepeat = value;
+            Notify(); Notify(nameof(Description));
+        }
+    }
+    // Reverting unfinished text must not change whether the default interval
+    // was explicitly present when editing began.
+    private void RestoreSavedInterval() => SetIntervalFields(Document is null ? value.RepeatInterval : Document.RepeatInterval);
+    private void SetIntervalFields(RepeatInterval? interval)
+    {
+        var range = interval ?? ActionSequenceSettings.DefaultRepeatInterval;
+        RepeatMinimumSeconds = ActionSequenceSettings.FormatPauseSeconds(range.MinimumMilliseconds);
+        RepeatMaximumSeconds = ActionSequenceSettings.FormatPauseSeconds(range.MaximumMilliseconds);
+    }
     private bool repeatIntervalWasSaved = value.RepeatInterval is not null;
     public string RepeatMinimumSeconds { get; set; } = ActionSequenceSettings.FormatPauseSeconds(value.RepeatInterval?.MinimumMilliseconds ?? 1000);
     public string RepeatMaximumSeconds { get; set; } = ActionSequenceSettings.FormatPauseSeconds(value.RepeatInterval?.MaximumMilliseconds ?? 2000);
@@ -48,8 +71,7 @@ internal sealed class ButtonDraft(TeamButton value) : Observable
         set
         {
             repeatIntervalWasSaved = value is not null;
-            RepeatMinimumSeconds = ActionSequenceSettings.FormatPauseSeconds(value?.MinimumMilliseconds ?? 1000);
-            RepeatMaximumSeconds = ActionSequenceSettings.FormatPauseSeconds(value?.MaximumMilliseconds ?? 2000);
+            SetIntervalFields(value);
         }
     }
     internal StandaloneButton? Document { get; set; }
@@ -69,14 +91,16 @@ internal sealed class ButtonDraft(TeamButton value) : Observable
     }
 
     public ButtonRule[] Rules { get => rules; set { rules = value; Notify(nameof(Description)); Notify(nameof(ManagementName)); } }
+    private string ClickHint => AllowRepeat && Document?.CanRepeat != false ? " · click or hold to repeat" : " · single click";
     public string Description =>
-        Document?.Preset is { } preset ? preset.Title + (Document.CanRepeat ? " · click or hold to repeat" : " · single click")
-            : Rules.Length == 0 ? "Add a recipient to get started" : Document is null ? $"{Rules.Length} mapping{(Rules.Length == 1 ? "" : "s")} · click once or hold to repeat"
+        Document?.Preset is { } preset ? preset.Title + ClickHint
+            : Rules.Length == 0 ? "Add a recipient to get started" : Document is null ? $"{Rules.Length} mapping{(Rules.Length == 1 ? "" : "s")}" + ClickHint
             : (Floating ? "Floating" : "Groups only") + (!PersonaSpecific ? " · always visible" : ShowFor.Length == 0 ? " · choose visibility" : $" · {ShowFor.Length} visibility condition{(ShowFor.Length == 1 ? "" : "s")}");
     internal void VisibilityChanged() => Notify(nameof(Description));
     public TeamButton Build() => new(Id, Label, Rules)
     {
-        Extra = value.Extra, TargetRequirement = TargetRequirement, StopOnTargetChange = StopOnTargetChange, RepeatInterval = RepeatInterval
+        Extra = value.Extra, TargetRequirement = TargetRequirement, StopOnTargetChange = StopOnTargetChange,
+        RestoreHotbarPages = RestoreHotbarPages, AllowRepeat = AllowRepeat, RepeatInterval = RepeatInterval
     };
 }
 internal sealed class ClientOption(DetectedClient client, bool included) : Observable

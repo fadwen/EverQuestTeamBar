@@ -26,7 +26,7 @@ internal sealed partial class FloatingWorkspace
     {
         // A partial observation must never replace the original identity roster.
         if (pendingConfiguration is not { } update || applyingConfiguration || IsDisposed || Disposing
-            || !CanReconnect || identityBlocked || identityUnavailable || ConfigurationClock() < nextConfigurationAttempt) return;
+            || !CanReconnect || identityBlocked || AllClientsLoading || ConfigurationClock() < nextConfigurationAttempt) return;
         applyingConfiguration = true;
         int revision = configurationRevision;
         var previousSurfaces = surfaces.ToArray(); var previousSetup = live; var previousButtons = appliedButtons;
@@ -35,11 +35,11 @@ internal sealed partial class FloatingWorkspace
         bool replaced = false;
         try
         {
-            var team = TeamEditing.MergeDetected(update.Team, current);
-            var bindings = TeamEditing.Bind(team, current);
+            var team = TeamEditing.MergeDetected(update.Team, live.Identities!);
+            var bindings = TeamEditing.Bind(team, live.Identities!);
             Routing.Validate(team, bindings);
             foreach (var button in update.Buttons) StandaloneButtons.Validate(button.Value);
-            var setup = live with { Team = team, Clients = bindings, Identities = current };
+            var setup = live with { Team = team, Clients = bindings };
             var next = BuildSurfaces(setup, update.Buttons, update.Profile, current);
             // Preserve explicit positions before rebuilding visible geometry. The
             // same mouse-guard HWND and native session stay in place throughout.

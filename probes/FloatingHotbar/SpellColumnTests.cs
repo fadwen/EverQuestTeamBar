@@ -248,6 +248,64 @@ internal sealed partial class SpellOverlayWindow
             check(window.dockRows.All(r=>r.Button.Id!="invis"),"An inline button hides when its configured character switches away from the selected persona.");
         }
         finally { window.Close(); }
+        TestPencilColumnNavigation(check);
+    }
+
+    private static void TestPencilColumnNavigation(Action<bool, string> check)
+    {
+        var (original, capture) = SpellOverlayTests.Fixture();
+        var theme = FloatingThemes.Presets[1];
+        var buttons = SpellDockTests.Buttons().Select((b, i) => b with { Value = b.Value with
+        {
+            Icon = "star", View = i < 2 ? OverlayButtonView.IconOnly : OverlayButtonView.SpellList
+        } }).ToArray();
+        var left = new SpellOverlayWindow(theme);
+        var right = new SpellOverlayWindow(theme);
+        try
+        {
+            void SetUp(SpellOverlayWindow window, int x, string[] ids)
+            {
+                var bar = original with
+                {
+                    X = 0, Y = 0, FollowCharacterWindow = true, Width = 300, Locked = false,
+                    DockGroups = [new("inline", "Actions", SpellDockSide.Inline, ids)],
+                    ActionOrder = ids.Select(id => ActionDocks.ButtonKey("inline", id)).ToArray()
+                };
+                window.EditingGroup = _ => [left, right];
+                window.OpenButtonEditor = (owner, anchor, side, group, id, column, add, row) =>
+                    owner.ShowButtonEditor(OverlayButtonEditor.CreateEditor(theme,
+                        buttons.Single(b => b.Value.Id == id).Value, false, 1, _ => { }), anchor, side);
+                window.SetDockButtons(buttons, SpellDockTests.Clients());
+                window.Render(bar, SpellOverlayRules.Evaluate(bar, capture));
+                window.Place(bar, new GameFrame("pencil", "Fixture", new(x, 0, 1200, 1200)));
+                window.ToggleButtonEditing();
+                window.UpdateLayout();
+            }
+            SetUp(left, 0, ["invis", "assist", "heal"]);
+            SetUp(right, 650, ["assist", "cure"]);
+            var face = (C.Button)left.dockRows[0].Border.Child;
+            face.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, face));
+            var origin = left.PencilBounds;
+            void Arrow(SpellOverlayWindow window, System.Windows.Input.Key key) =>
+                PencilArrow(((OverlayButtonEditor)window.buttonEditor!).EditorDragHandle, key);
+            Arrow(left, System.Windows.Input.Key.Right);
+            check(left.editorSource == ("inline", "assist") && left.sourceOutline?.Parent == left.dockRows[1].Border.Parent &&
+                left.sourceOutline?.Parent is C.Grid { Parent: C.WrapPanel wrap } && wrap.Children.Count == 2,
+                "Right moves the gold pencil within an icon row without inserting another tile.");
+            Arrow(left, System.Windows.Input.Key.Down);
+            check(left.editorSource == ("inline", "heal") && left.sourceOutline != null && C.Grid.GetColumnSpan(left.sourceOutline) == 3,
+                "Down moves the pencil to a full-width hotkey and highlights the entire placement.");
+            Arrow(left, System.Windows.Input.Key.Right);
+            check(left.buttonEditor == null && left.sourceOutline == null && right.editorSource == ("inline", "cure"),
+                "Right moves the pencil to the adjacent character window and closes the old popup.");
+            check(right.PencilBounds == origin, "Crossing to a separate character window keeps the settings frame in place.");
+            face = (C.Button)left.dockRows[0].Border.Child;
+            face.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent, face));
+            check(left.PencilBounds == origin && left.editorSource == ("inline", "invis") &&
+                left.sourceOutline != null && right.buttonEditor == null && right.sourceOutline == null && right.sourceConnector == null,
+                "Clicking into the other column transfers the selection and clears the previous outline and line.");
+        }
+        finally { left.Close(); right.Close(); }
     }
     internal void TestColumnRows(Action<bool,string> check)
     {

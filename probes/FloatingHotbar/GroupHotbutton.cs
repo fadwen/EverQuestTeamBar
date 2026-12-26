@@ -6,8 +6,15 @@ namespace TeamBar;
 // across persona changes, hotbar edits, or different EQ installations.
 internal sealed record GroupHotbutton(string? Key, string Detail)
 {
+    // A null key can also mean the saved binding is ambiguous or unreadable.
+    // Only a confirmed absence is eligible for a typed command.
+    internal bool MissingHotkey { get; init; }
     internal sealed record Placement(int Bar, int Page, int Button, string Label, int Lines);
     internal Placement? Slot { get; private init; }
+    internal sealed record PageSwitch(int OriginalPage, string SelectKey, string RestoreKey);
+    internal PageSwitch? Switch { get; private init; }
+    internal bool SameAction(GroupHotbutton other) => Key != null && Key == other.Key && Slot == other.Slot &&
+        SocialName == other.SocialName && SocialContent == other.SocialContent;
     internal string? SocialName { get; private init; }
     private static readonly Regex Button = new(@"^PAGE([1-9][0-9]?)BUTTON([1-9]|1[012])(NAME|LINE[0-9]+)?$");
     // Record equality also checks the commands if EQ saves an edit between
@@ -17,18 +24,9 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
     internal sealed record SavedBindings(string[] Character, string[] Settings, string? Problem = null)
     {
         internal HotbarPages? Pages { get; init; }
-        internal string? LastTargetKey()
-        {
-            if (Problem is not null) return null;
-            var keys = EqKeyMap.Effective(Settings, EqKeyMap.Entries(Character));
-            foreach (var suffix in new[] { "1", "2" })
-            {
-                var matches = keys.Where(k => k.Name == "KEYMAPPING_TOGGLETWOTARGETS_" + suffix).ToArray();
-                if (matches is [{ Code: > 0 }] && keys.Count(k => k.Code == matches[0].Code) == 1 &&
-                    Decode(matches[0].Code) is string key) return key;
-            }
-            return null;
-        }
+        internal (string Name, int Code)[] Keys => EqKeyMap.Effective(Settings, EqKeyMap.Entries(Character));
+        internal string? LastTargetKey() => Problem is null ? ResolveKey(Keys, "KEYMAPPING_TOGGLETWOTARGETS_") : null;
+        internal string? PageKey(int bar, int page) => Problem is null ? DirectPageKey(Keys, bar, page) : null;
 
         internal GroupHotbutton Find(GroupCommand command) => Problem is null
             ? Resolve(command, Character, Settings, Pages) : new(null, Problem);
@@ -92,7 +90,7 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
         string slash = command.Slash;
         var generic = socials.Where(s => s.Value.Contains(slash, StringComparer.OrdinalIgnoreCase))
             .ToDictionary(s => s.Key, s => s.Value);
-        if (generic.Count == 0) return new(null, $"No saved social has {slash} on a line by itself.");
+        if (generic.Count == 0) return new(null, $"No saved social has {slash} on a line by itself.") { MissingHotkey = true };
         var keys = EqKeyMap.Effective(settings, persona);
         var plain = new List<GroupHotbutton>();
         var combined = new List<GroupHotbutton>();
@@ -112,48 +110,87 @@ internal sealed record GroupHotbutton(string? Key, string Detail)
                 SocialContent = $"{id}\n{string.Join('\n', commands)}"
             };
             int? selected = pages?.Selected(slot.Bar);
-            if (pages != null && selected != slot.Page)
+            // A slot's keyboard assignment applies to every page. With no key on
+            // that slot, typing doesn't need a page change or page shortcuts.
+            var prefix = $"KEYMAPPING_HOT{slot.Bar}_{slot.Button}_";
+            bool Unbound(string name) => keys.Where(k => k.Name == name).ToArray() is [] or [{ Code: 0 }];
+            if (Unbound(prefix + "1") && Unbound(prefix + "2") &&
+                slots.Count(s => s.Bar == slot.Bar && s.Page == slot.Page && s.Button == slot.Button) == 1)
             {
-                string reason = selected == null ? "The active page could not be verified." : $"Page {selected} is active.";
-                issues.Add(Result(null, $"Found {slash} on {location}. {reason}"));
+                issues.Add(Result(null, $"Found {slash} on {location}. {MissingButtonKey(slot.Bar, slot.Button)}")
+                    with { MissingHotkey = true });
                 continue;
             }
-            if (slots.Count(s => s.Bar == slot.Bar && s.Button == slot.Button && (selected == null || s.Page == selected)) != 1)
+            PageSwitch? change = null;
+            if (pages != null && selected != slot.Page)
+            {
+                if (selected is not int original)
+                {
+                    issues.Add(Result(null, $"Found {slash} on {location}. The active page could not be verified."));
+                    continue;
+                }
+                var select = DirectPageKey(keys, slot.Bar, slot.Page);
+                var restore = DirectPageKey(keys, slot.Bar, original);
+                if (select is null || restore is null)
+                {
+                    issues.Add(Result(null, $"Found {slash} on {location}. Page {original} is active. {MissingPageKey(slot.Bar, select is null ? slot.Page : original)}"));
+                    continue;
+                }
+                change = new(original, select, restore);
+            }
+            if (slots.Count(s => s.Bar == slot.Bar && s.Button == slot.Button && (selected == null || s.Page == slot.Page)) != 1)
             {
                 issues.Add(Result(null, $"Found {slash} on {location}. " + (selected == null
                     ? "Another page uses this slot and the active page is unknown." : "This page has conflicting slot entries.")));
                 continue;
             }
-            string prefix = $"KEYMAPPING_HOT{slot.Bar}_{slot.Button}_";
-            string? chord = null;
-            foreach (int binding in new[] { 1, 2 })
-            {
-                var matches = keys.Where(k => k.Name == prefix + binding).ToArray();
-                if (matches is not [{ Code: > 0 }]) continue;
-                int code = matches[0].Code;
-                if (keys.Count(k => k.Code == code) != 1 || Decode(code) is not string key) continue;
-                chord = key;
-                break;
-            }
+            string? chord = DirectButtonKey(keys, slot.Bar, slot.Button);
             if (chord is null)
             {
-                issues.Add(Result(null, $"Found {slash} on {location}. Assign a unique keyboard shortcut to that slot in EQ."));
+                issues.Add(Result(null, $"Found {slash} on {location}. {MissingButtonKey(slot.Bar, slot.Button)}"));
                 continue;
             }
             bool single = commands.Count == 1;
             string action = single ? slash : $"Runs the entire social, including {slash}";
-            (single ? plain : combined).Add(Result(chord, $"{chord} · {location} · {action}"));
+            string route = change == null ? chord : $"{change.SelectKey} → {chord} → {change.RestoreKey}";
+            (single ? plain : combined).Add(Result(chord, $"{route} · {location} · {action}") with { Switch = change });
         }
         var options = plain.Count > 0 ? plain : combined;
+        if (options.Any(x => x.Switch is null)) options.RemoveAll(x => x.Switch is not null);
         return options.Count switch
         {
             0 when issues.Count == 0 => new(null, $"Found a {slash} social. Place it on a hotbar in EQ.")
-                { SocialName = generic.Count == 1 ? names.GetValueOrDefault(generic.Keys.Single()) : null },
+                { MissingHotkey = true, SocialName = generic.Count == 1 ? names.GetValueOrDefault(generic.Keys.Single()) : null },
             0 when issues.Count == 1 => issues[0],
-            0 => new(null, string.Join(" ", issues.Select(i => i.Detail))),
+            0 => new(null, string.Join(" ", issues.Select(i => i.Detail))) { MissingHotkey = issues.All(i => i.MissingHotkey) },
             1 => options[0],
             _ => new(null, $"Multiple bound {slash} buttons. Set an override.")
         };
+    }
+
+    internal static string? DirectButtonKey((string Name, int Code)[] keys, int bar, int button) =>
+        bar is >= 1 and <= 11 && button is >= 1 and <= 12 ? ResolveKey(keys, $"KEYMAPPING_HOT{bar}_{button}_") : null;
+
+    // EQ can bind the same page key to several bars. Send it once and
+    // verify the requested bar. Button and target actions still need unique keys.
+    internal static string? DirectPageKey((string Name, int Code)[] keys, int bar, int page) =>
+        HotbarPageStep.Valid(bar, page) ? ResolveKey(keys, $"KEYMAPPING_HOTPAGE{bar}_{page}_", allowShared: true) : null;
+
+    internal const string ShortcutPrompt = "Assign an EQ shortcut for hotbar";
+    internal static string MissingPageKey(int bar, int page) => $"{ShortcutPrompt} {bar}, page {page}.";
+    internal static string MissingButtonKey(int bar, int button) =>
+        $"{ShortcutPrompt} {bar}, button {button}. Use a key reserved for that button.";
+
+    private static string? ResolveKey((string Name, int Code)[] keys, string prefix, bool allowShared = false)
+    {
+        foreach (var suffix in new[] { "1", "2" })
+        {
+            var name = prefix + suffix;
+            var matches = keys.Where(k => k.Name == name).ToArray();
+            if (matches is [{ Code: > 0 }] && (allowShared || keys.Count(k => k.Code == matches[0].Code) == 1) &&
+                Decode(matches[0].Code) is string key) return key;
+        }
+        return null;
     }
 
     internal static string? Decode(int code)

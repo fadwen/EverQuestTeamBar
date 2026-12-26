@@ -1,0 +1,134 @@
+<UserControl x:Class="TeamBar.AbilitySettingsPanel" x:ClassModifier="internal"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:TeamBar"
+ Foreground="{DynamicResource Text}" Focusable="False">
+ <Grid>
+ <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+ <DockPanel Margin="0,0,0,10">
+  <Image Width="32" Height="32" x:Name="SelectedSpellIcon" Margin="0,0,9,0" VerticalAlignment="Top"/>
+  <StackPanel><TextBlock TextWrapping="Wrap" x:Name="SelectedSpellName" MaxHeight="52" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Text="Select an action" FontWeight="SemiBold" FontSize="18"/><TextBlock x:Name="SelectedSpellHint" Style="{DynamicResource Hint}" Margin="0,4,0,0" Text="Select an action in the preview."/></StackPanel></DockPanel>
+ <ScrollViewer Grid.Row="1" x:Name="ConfigureScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><local:ActionEditor x:Name="SelectedSpellSettings" Margin="0,0,8,0">
+  <local:ActionEditor.Identity>
+   <StackPanel>
+    <local:ActionDiagnosis x:Name="SpellDiagnosis"/>
+    <ContentControl x:Name="SpellUsage" HorizontalContentAlignment="Stretch"/>
+    <Border Style="{DynamicResource ActionCard}">
+     <StackPanel>
+      <TextBlock Style="{DynamicResource ActionHeading}" Text="Appearance"/>
+      <CheckBox x:Name="ShowCompactName" Content="Show spell name or alias" Margin="0,0,0,9"
+                Click="ShowCompactName_Click" ToolTip="Show a label on this compact button in this column."/>
+      <StackPanel x:Name="SpellAliasPanel" Margin="0,0,0,10">
+       <TextBlock Text="Alias (optional)" Style="{DynamicResource Hint}" Margin="0,0,0,4"/>
+       <TextBox x:Name="SpellAlias" MaxLength="80" TextChanged="Alias_Changed" AutomationProperties.Name="Action alias" ToolTip="Leave blank to use the original name."/>
+       <TextBlock x:Name="SharedAliasNote" Text="Shared across linked buttons" Style="{DynamicResource Hint}" Margin="0,4,0,0"/>
+      </StackPanel>
+      <Grid x:Name="PreviewTools">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+       <TextBlock Text="Size" VerticalAlignment="Center" Margin="0,0,10,0"/>
+       <ComboBox Grid.Column="1" x:Name="PreviewView" AutomationProperties.Name="Button size in this column" MinHeight="34"/>
+       <Border Grid.Column="2" Style="{DynamicResource ChoiceFrame}" Background="{DynamicResource Surface}" Padding="5,3" Margin="8,0,0,0" ToolTip="{Binding Text, ElementName=LabelPreview}">
+        <DockPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+         <Image x:Name="LabelPreviewIcon" Source="{Binding Source, ElementName=SelectedSpellIcon}" Width="22" Height="22"/>
+         <TextBlock x:Name="LabelPreview" Margin="5,0,0,0" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+        </DockPanel>
+       </Border>
+      </Grid>
+     </StackPanel>
+    </Border>
+   </StackPanel>
+  </local:ActionEditor.Identity>
+  <local:ActionEditor.Behavior>
+   <Border Style="{DynamicResource ActionCard}">
+    <StackPanel>
+     <TextBlock Style="{DynamicResource ActionHeading}" Text="When clicked"/>
+     <Border Style="{DynamicResource ChoiceFrame}">
+      <UniformGrid Columns="2">
+       <RadioButton x:Name="SendSpellKey" Style="{DynamicResource CasterSegment}" Content="Send key press" Click="SendSpellKey_Click"/>
+       <RadioButton x:Name="NoSpellKey" Style="{DynamicResource CasterSegment}" Content="Do nothing" Click="NoSpellKey_Click"/>
+      </UniformGrid>
+     </Border>
+     <StackPanel x:Name="ShortcutSettings" Margin="0,12,0,0">
+      <DockPanel>
+       <TextBlock Text="Shortcut" VerticalAlignment="Center" Margin="0,0,14,0"/>
+       <Border Style="{DynamicResource ChoiceFrame}" MaxWidth="234" HorizontalAlignment="Right">
+        <UniformGrid Columns="2">
+         <RadioButton x:Name="AutoSpellKey" Style="{DynamicResource CasterSegment}" Content="Automatic" Click="AutoSpellKey_Click" MinWidth="90"/>
+         <RadioButton x:Name="ManualSpellKey" Style="{DynamicResource CasterSegment}" Content="Manual" Click="ManualSpellKey_Click" MinWidth="90"/>
+        </UniformGrid>
+       </Border>
+      </DockPanel>
+      <DockPanel x:Name="AutomaticDetails" Margin="0,10,0,0">
+       <Border DockPanel.Dock="Right" x:Name="DetectedKeyBadge" Style="{DynamicResource ChoiceFrame}" Background="{DynamicResource ButtonSurface}" Margin="8,0,0,0" Padding="8,3" VerticalAlignment="Center">
+        <TextBlock x:Name="DetectedKey" FontWeight="SemiBold"/>
+       </Border>
+       <TextBlock x:Name="AbilityHint" Style="{DynamicResource Hint}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <StackPanel x:Name="ManualDetails" Margin="0,10,0,0">
+       <Button x:Name="RecordSpellKey" Content="Record shortcut" Click="RecordSpellKey_Click" MinHeight="34"
+               ToolTip="Click to record a shortcut. Click again to cancel." AutomationProperties.Name="Record action shortcut"/>
+       <local:KeyChoice x:Name="ChooseSpellKey"/>
+      </StackPanel>
+      <local:ActionRepeatFields x:Name="SpellRepeatFields"/>
+      <TextBlock x:Name="SpellRepeatError" Visibility="Collapsed" Foreground="{DynamicResource Error}" Margin="8,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+     </StackPanel>
+    </StackPanel>
+   </Border>
+  </local:ActionEditor.Behavior>
+  <local:ActionEditor.Cooldown>
+   <Border Style="{DynamicResource ActionCard}">
+    <StackPanel>
+     <TextBlock Style="{DynamicResource ActionHeading}" Text="Visibility &amp; cooldown"/>
+     <DockPanel Margin="0,0,0,10">
+      <TextBlock Text="Show for" VerticalAlignment="Center" Margin="0,0,12,0"/>
+      <ComboBox IsSynchronizedWithCurrentItem="False" x:Name="TargetChoice" SelectionChanged="Rule_Changed" MinHeight="34" AutomationProperties.Name="Show for target"
+                ToolTip="Controls when this action appears in all linked columns."/>
+     </DockPanel>
+     <CheckBox x:Name="ShowActionCooldown" Content="Show cooldown when available" Click="ShowActionCooldown_Click"/>
+    </StackPanel>
+   </Border>
+  </local:ActionEditor.Cooldown>
+  <local:ActionEditor.Tracking>
+   <Border x:Name="RuleEditor" Style="{DynamicResource ActionCard}">
+    <StackPanel>
+     <TextBlock Style="{DynamicResource ActionHeading}" Text="Target effects"/>
+     <StackPanel x:Name="SlowTimerPanel" Visibility="Collapsed" Margin="0,0,0,10">
+      <TextBlock Text="Track on NPC" Style="{DynamicResource Hint}" Margin="0,0,0,5"/>
+      <ComboBox x:Name="SlowTimerChoice" DisplayMemberPath="Label" SelectionChanged="SlowTimer_Changed" MinHeight="34" AutomationProperties.Name="Track on NPC"/>
+      <TextBlock x:Name="SlowTimerHint" Style="{DynamicResource Hint}" Margin="0,5,0,0"/>
+     </StackPanel>
+     <DockPanel x:Name="CasterSettings">
+      <TextBlock Text="Count casts from" VerticalAlignment="Center" Margin="0,0,10,0"/>
+      <ComboBox IsSynchronizedWithCurrentItem="False" x:Name="CasterChoice" SelectionChanged="Rule_Changed" MinHeight="34" AutomationProperties.Name="Count casts from"/>
+     </DockPanel>
+     <CheckBox x:Name="ActiveOnly" Content="Only show while effect is active" Checked="Rule_Changed" Unchecked="Rule_Changed" Margin="0,10,0,0"/>
+     <TextBlock x:Name="TriggeredHint" Style="{DynamicResource Hint}" Margin="0,10,0,0"/>
+     <StackPanel x:Name="TrackedParts"/>
+     <Expander x:Name="AlternativeEditor" Foreground="{DynamicResource Text}" Margin="0,12,0,0">
+      <Expander.Header><TextBlock x:Name="AlternativeTitle" FontWeight="SemiBold" Text="Alternative spells"/></Expander.Header>
+      <StackPanel>
+       <TextBlock Text="Any rank of an alternative counts as present. The button still casts the original spell." Style="{DynamicResource Hint}"/>
+       <ListBox x:Name="AlternativeList" Background="Transparent" BorderThickness="0" MaxHeight="168" ItemContainerStyle="{DynamicResource DockChoiceItem}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Alternative spells"><ListBox.ItemTemplate><DataTemplate><Grid ToolTip="{Binding Label}"><Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="27"/></Grid.ColumnDefinitions><Image Source="{Binding Image}" Width="26" Height="26" HorizontalAlignment="Left"/><TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/><Button Grid.Column="2" Content="×" Tag="{Binding Id}" Click="RemoveAlternative_Click" Padding="4,1" FontSize="18" Background="Transparent" ToolTip="Remove this alternative" AutomationProperties.Name="Remove alternative"/></Grid></DataTemplate></ListBox.ItemTemplate></ListBox>
+       <Button Content="+ Add alternative" Click="ShowAdd_Click" HorizontalAlignment="Left" Padding="8,5" Margin="0,6,0,0" ToolTip="Choose an alternative spell"/>
+       <StackPanel x:Name="InlineSearch" Visibility="Collapsed" Margin="0,8,0,0">
+        <TextBlock Style="{DynamicResource Hint}" Text="Search for an alternative spell by name or ID."/>
+        <TextBox x:Name="AlternativeQuery" TextChanged="SearchAlternative" AutomationProperties.Name="Search alternative spells" Margin="0,5"/>
+        <ListBox x:Name="Matches" MaxHeight="156" DisplayMemberPath="Label" ItemContainerStyle="{DynamicResource DockChoiceItem}"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="0"/>
+        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+         <Button Content="Add as alternative" Click="AcceptAlternative" Padding="10,6" Margin="0,0,6,0"/>
+         <Button Content="Cancel" Click="CancelAlternative" Padding="10,6"/>
+        </StackPanel>
+       </StackPanel>
+      </StackPanel>
+     </Expander>
+    </StackPanel>
+   </Border>
+  </local:ActionEditor.Tracking>
+  <local:ActionEditor.Advanced>
+   <Button x:Name="RemovePreviewAction" Content="Remove from this column" HorizontalAlignment="Center" Margin="0,2,0,8" Padding="14,8"
+           Foreground="{DynamicResource Error}" Click="RemovePreviewAction_Click" Visibility="{Binding Visibility, ElementName=PreviewTools}"
+           ToolTip="Keep this action in the library and in other columns."/>
+  </local:ActionEditor.Advanced>
+ </local:ActionEditor></ScrollViewer>
+</Grid>
+</UserControl>

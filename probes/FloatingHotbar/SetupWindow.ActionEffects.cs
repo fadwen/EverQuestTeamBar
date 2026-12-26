@@ -9,10 +9,16 @@ public partial class SetupWindow
         var draft = selected;
         if (draft is null || draft.Document?.Preset != null)
         {
-            ButtonEffect.Visibility = W.Visibility.Collapsed;
+            ButtonReuse.Visibility = ButtonEffect.Visibility = W.Visibility.Collapsed;
             return;
         }
-        ButtonEffect.Visibility = W.Visibility.Visible;
+        ButtonReuse.Visibility = ButtonEffect.Visibility = W.Visibility.Visible;
+        ButtonReuse.Load(draft.Document?.Cooldown, cooldown =>
+        {
+            if (loading || draft != selected) return;
+            draft.Document = (draft.Document ?? DocumentFor(draft)) with { Cooldown = cooldown };
+            MarkChanged();
+        }, review);
         ButtonEffect.Load(draft.Document?.TrackedEffect, () => SpellNameCatalog.ReadForClient(
             clients.Select(c => c.Client).FirstOrDefault(c => c.ClientChannel == "Live")).Names, effect =>
         {

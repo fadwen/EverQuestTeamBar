@@ -5,69 +5,27 @@ namespace TeamBar;
 
 public partial class SpellOverlayManagerWindow
 {
-    // Conditions belong only to this editor. Never project them onto the saved
-    // library, the sender roster, or the live character's status.
-    private enum DockSample { Normal, NoTarget, Offline, PersonaHidden, Cooldown, InputUnavailable }
-    private DockSample SampleMode => SampleCondition.SelectedIndex < 0 ? DockSample.Normal : (DockSample)SampleCondition.SelectedIndex;
-    private static string SampleLabel(DockSample mode) => mode switch
-    {
-        DockSample.Normal => "Connected",
-        DockSample.NoTarget => "No target",
-        DockSample.Offline => "Offline",
-        DockSample.PersonaHidden => "Persona hidden",
-        DockSample.Cooldown => "On cooldown",
-        _ => "Input unavailable"
-    };
-
-    private void SampleCondition_Changed(object sender, C.SelectionChangedEventArgs e)
-    {
-        if (!initialized) return;
-        SampleTargetControls.IsEnabled = SampleMode != DockSample.NoTarget;
-        SampleExplanation.Text = SampleMode switch
-        {
-            DockSample.NoTarget => "Sample · Only always-visible actions remain. Targeted sequences still check each recipient.",
-            DockSample.Offline => "Sample · The character is offline. Readings stop and the column stays here for editing.",
-            DockSample.PersonaHidden => "Sample · A different persona is active. The column stays editable here but would be hidden in game.",
-            DockSample.Cooldown => "Sample · Spells and AAs have 2:14 left. A hidden timer still prevents a cast.",
-            DockSample.InputUnavailable => "Sample · Reading works, but the sender is disconnected. A checkmark only means the cooldown is over.",
-            _ => ""
-        };
-        SampleExplanation.Visibility = SampleExplanation.Text.Length > 0 ? W.Visibility.Visible : W.Visibility.Collapsed;
-        RefreshActionRows();
-    }
-
+    // The preview shows ready abilities. The target filter only affects the example, never live input.
     private ActionDisplayState SampleState(SpellWatch? spell, StandaloneButton? saved)
     {
-        var state = new ActionDisplayState(Sample:true);
-        state = SampleMode switch
-        {
-            DockSample.Offline => state with { Reading = ActionReading.Offline, Sender = ActionSender.Disconnected },
-            DockSample.PersonaHidden => state with { Eligibility = ActionEligibility.WrongPersona },
-            DockSample.InputUnavailable => state with { Sender = ActionSender.Disconnected },
-            _ => state
-        };
+        var state = new ActionDisplayState(Sample: true);
         if (spell != null)
-        {
-            var timer = SampleMode is DockSample.Offline or DockSample.PersonaHidden ? (int?)null :
-                SampleMode == DockSample.Cooldown ? 134 : 0;
-            return state with { CooldownSeconds = timer, Eligibility = !spell.HasAction &&
-                state.Eligibility == ActionEligibility.Eligible ? ActionEligibility.DisplayOnly : state.Eligibility };
-        }
+            return state with { CooldownSeconds = 0, Eligibility = spell.HasAction ? ActionEligibility.Eligible : ActionEligibility.DisplayOnly };
         if (saved == null) return state with { Eligibility = ActionEligibility.MissingAction };
-        if (state.Eligibility != ActionEligibility.Eligible || state.Reading != ActionReading.Live) return state;
-        // Always visible is a layout filter. In isolation it says nothing about
-        // the target of any sequence recipient.
-        ConnectionTarget sample = SampleMode == DockSample.NoTarget ? ConnectionTarget.None :
-            PreviewTarget == SpellTargetKind.Npc ? ConnectionTarget.Npc :
-            PreviewTarget == SpellTargetKind.Player ? ConnectionTarget.Player : ConnectionTarget.Unknown;
-        if (sample == ConnectionTarget.Unknown) return state;
-        return state with { Eligibility = SequenceTarget(saved, sample, false) };
+        var target = PreviewTarget switch
+        {
+            SpellTargetKind.Npc => ConnectionTarget.Npc,
+            SpellTargetKind.Player => ConnectionTarget.Player,
+            _ => ConnectionTarget.Unknown
+        };
+        return target == ConnectionTarget.Unknown ? state : state with { Eligibility = SequenceTarget(saved, target, false) };
     }
 
     private void DescribeSample(C.Border tile, SpellWatch? spell, StandaloneButton? saved, string name)
     {
         var state = SampleState(spell, saved);
         string info = name + (spell == null ? "" : "  ·  " + spell.KeyLabel);
+        if (saved?.Cooldown is { } watch) info += $"\nReuse timer · {watch.Character} · {watch.Name}";
         if (state.Blocked || spell?.ShowCooldown == true) info += "\n" + state.Message;
         else info += "\nSample · Select to edit.";
         tile.ToolTip = info;
@@ -75,26 +33,8 @@ public partial class SpellOverlayManagerWindow
         if (state.Blocked && state.Eligibility != ActionEligibility.DisplayOnly) tile.Opacity = .68;
     }
 
-    private void RenderSampleTimer(SpellOverlayWindow.SpellTile face, SpellWatch spell)
-    {
-        var state = SampleState(spell, null);
-        face.SetReady(spell.ShowCooldown && state.CooldownReady);
-        if (spell.ShowCooldown && state.CooldownSeconds is > 0)
-        {
-            face.Time.Text = AbilityAction.FormatCountdown(state.CooldownSeconds);
-            face.Time.Foreground = PreviewBrush("#FFE0A5");
-            face.Time.Visibility = W.Visibility.Visible;
-            face.Border.Background = PreviewBrush("#303942");
-            if (spell.View == OverlayButtonView.IconOnly)
-            {
-                face.Time.FontSize = 10;
-                face.Time.Background = PreviewBrush("#303942");
-                face.Time.TextAlignment = W.TextAlignment.Center;
-                face.Time.VerticalAlignment = W.VerticalAlignment.Bottom;
-                C.Panel.SetZIndex(face.Time, 2);
-            }
-        }
-        else if (spell.TimerOnly) face.Time.Visibility = W.Visibility.Collapsed;
-        else face.Time.Text = "—";
-    }
+    private static void PreviewReuse(ButtonCooldown _, SpellOverlayWindow.SpellTile tile) => tile.SetTimer(0);
+
+    private static void RenderSampleTimer(SpellOverlayWindow.SpellTile face, SpellWatch spell) =>
+        face.SetTimer(0, spell.ShowCooldown, spell.TimerOnly ? null : "—");
 }

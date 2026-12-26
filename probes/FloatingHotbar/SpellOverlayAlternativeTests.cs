@@ -47,15 +47,16 @@ internal static class SpellOverlayAlternativeTests
             "an unapproved similarly named spell cannot satisfy an alternatives rule");
         check(Row(watch, Effect(201, "Another")).Missing, "another caster's alternative does not satisfy mine");
         check(Row(watch) is { State: "Missing", IconId: 56, Children: null }, "all absent alternatives produce one primary missing indicator");
-        check(Evaluate(watch with { ShowMissing = false }, Seen()).Rows.Length == 0,
-            "hide-missing removes an absent alternatives rule as a whole");
-        check(Evaluate(watch with { ShowMissing = false }, Seen(Effect(201))).Rows.Single().State == "Active",
-            "hide-missing keeps a present alternative visible");
+        var activeOnly = watch with { ShowMissing = false, ClickKey = null };
+        check(Evaluate(activeOnly, Seen()).Rows.Length == 0 && Row(watch with { ShowMissing = false }).Missing,
+            "Only passive timers can hide a missing alternatives row.");
+        check(Row(activeOnly, Effect(201)).State == "Active",
+            "An active-only timer keeps a present alternative visible.");
 
         var unknown = Effect(201) with { CasterName = null };
         check(Row(watch, unknown) is { State: "Caster unknown", Missing: false, CasterName: null, MatchedSpellName: "Replacement Slow Rk. III" },
             "an alternative with an unknown caster suppresses a missing alert");
-        check(Row(watch with { ShowMissing = false }, unknown).State == "Caster unknown",
+        check(Row(activeOnly, unknown).State == "Caster unknown",
             "hiding missing rows does not hide unresolved alternative ownership");
         check(Row(watch, unknown, Effect(100)).State == "Active", "one verified active option satisfies OR despite another unknown caster");
         check(Row(anyone, unknown) is { State: "Active", CasterName: null }, "anyone accepts an unknown observed caster without inventing a name");
@@ -84,7 +85,7 @@ internal static class SpellOverlayAlternativeTests
         check(SpellOverlayRules.Evaluate(sample with { Spells = [watch] }, Seen()).Rows.Single().State == "Spell data unavailable",
             "unresolved triggered expansion without a catalog fails closed for alternatives");
         check(SpellOverlayRules.Evaluate(sample with { Spells = [watch with { ExpandTriggered = false }] }, Seen(Effect(200)))
-            .Rows.Single().State == "Active", "explicitly disabled expansion can match exact alternative IDs without installed metadata");
+            .Rows.Single().State == "Spell data unavailable", "A legacy preference cannot bypass missing trigger metadata.");
         var uncertainOption = watch with { Alternatives = [new(500, "Unresolved Slow")] };
         check(Row(uncertainOption).State == "Triggered spell group unavailable" && !Row(uncertainOption).Missing,
             "an unresolved approved option suppresses a missing alert");
@@ -95,8 +96,9 @@ internal static class SpellOverlayAlternativeTests
         {
             check(Row(compound, Effect(child)) is { State: "Missing", Children: null },
                 "one triggered child alone cannot satisfy a compound alternative: " + child);
-            check(Evaluate(compound with { ShowMissing = false }, Seen(Effect(child))).Rows.Length == 0,
-                "hiding missing rows cannot turn a partial triggered alternative into active: " + child);
+            check(Evaluate(compound with { ShowMissing = false, ClickKey = null }, Seen(Effect(child))).Rows.Length == 0
+                && Row(compound with { ShowMissing = false }, Effect(child)).Missing,
+                "Only passive timers may hide a partial triggered alternative: " + child);
         }
         var combined = Row(compound, Effect(101, milliseconds: 25000), Effect(201, milliseconds: 60000));
         check(combined is { State: "Active", RemainingMilliseconds: 25000, Children: null, IconId: 80 }
@@ -117,9 +119,9 @@ internal static class SpellOverlayAlternativeTests
             "a complete ordinary option wins over incomplete compound ownership");
         check(Row(compound, Effect(101, milliseconds: 80000), Effect(201, milliseconds: 15000), Effect(300, milliseconds: 20000))
             .MatchedSpellName == "Independent Slow", "OR selection compares compound completeness duration with ordinary alternatives");
-        check(Row(compound with { ExpandTriggered = false }, Effect(101), Effect(201)).Missing
-            && Row(compound with { ExpandTriggered = false }, Effect(400)).State == "Active",
-            "disabled expansion requires the configured compound spell itself rather than its children");
+        check(Row(compound with { ExpandTriggered = false }, Effect(101), Effect(201)).Applied
+            && Row(compound with { ExpandTriggered = false }, Effect(400)).Missing,
+            "Legacy compound alternatives now need all their guaranteed child effects.");
         var primaryCompound = compound with { SpellId = 400, Name = "Primary compound", Alternatives = [new(300, "Independent Slow")] };
         check(Row(primaryCompound, Effect(101)).Missing && Row(primaryCompound, Effect(101), Effect(201)).State == "Active",
             "a triggered primary follows the same AND requirements as a triggered alternative");

@@ -34,13 +34,41 @@ internal sealed partial class SpellOverlayWindow
             else dockRoot.Children.Add(stack);
         }
     }
-    internal void SetDockButtons(SavedButton[] buttons, DetectedClient[] clients, string? error = null)
-    { dockButtons = buttons; dockClients = clients; dockError = error; }
+    private readonly Dictionary<C.Border, (ButtonCooldown Timer, SpellTile Tile)> reuseTiles = [];
+    private Dictionary<ButtonCooldown,int?>? reuseSeconds;
+    internal void SetDockButtons(SavedButton[] buttons, DetectedClient[] clients, string? error = null,
+        Dictionary<ButtonCooldown,int?>? timers = null)
+    { dockButtons = buttons; dockClients = clients; dockError = error; reuseSeconds = timers; }
+
+    private void TrackReuse(ButtonCooldown timer, SpellTile tile) => reuseTiles.Add(tile.Border, (timer, tile));
+
+    // Use the spell layout for reuse timers while keeping the saved button's
+    // own label, artwork, click target and independent input route.
+    internal static W.FrameworkElement SavedFace(C.Border border, FloatingTheme theme, string name, string? icon,
+        ButtonCooldown? timer, OverlayButtonView view, M.Brush foreground, Action<ButtonCooldown, SpellTile> bind,
+        bool tight = false, bool shared = false)
+    {
+        var artwork = EqIconArtwork.Shared;
+        if (timer is null)
+            return DockButtonFace(view == OverlayButtonView.IconOnly ? "" : name, icon, artwork, foreground, theme);
+        var source = artwork.Get(icon);
+        var glyph = OverlayButtonIcons.Glyph(icon);
+        var tile = BuildActionTile(border, theme, view, name, source, tight, glyph: glyph);
+        tile.Name.Foreground = foreground;
+        tile.Time.ToolTip = $"{timer.Character} · {timer.Name}";
+        if (glyph.Length > 0) tile.Symbol.FontFamily = new("Segoe UI Symbol");
+        if (source != null) M.RenderOptions.SetBitmapScalingMode(tile.Icon, M.BitmapScalingMode.HighQuality);
+        if (string.IsNullOrWhiteSpace(name)) tile.Name.Visibility = W.Visibility.Collapsed;
+        if (shared) border.Margin = new(3);
+        else border.MinHeight = 0;
+        bind(timer, tile);
+        return tile.Face;
+    }
     private void RenderDockGroups(SpellOverlayDefinition definition)
     {
         var groups = (definition.DockGroups ?? []).Where(g => g.ButtonIds.Length > 0 && (!UnifiedMember || g.Side==SpellDockSide.Inline)).ToArray();
         var entries = groups.SelectMany(g => g.ButtonIds).Distinct().ToDictionary(id => id, id => SpellDockRules.Describe(id, dockButtons, dockClients));
-        var facesById = dockButtons.Where(b => entries.ContainsKey(b.Value.Id)).ToDictionary(b => b.Value.Id, b => new { b.Value.Icon, b.Value.ManagementName, b.Value.TrackedEffect, b.Value.View });
+        var facesById = dockButtons.Where(b => entries.ContainsKey(b.Value.Id)).ToDictionary(b => b.Value.Id, b => new { b.Value.Icon, b.Value.ManagementName, b.Value.TrackedEffect, b.Value.Cooldown, b.Value.View });
         var artwork = EqIconArtwork.Shared;
         string key = System.Text.Json.JsonSerializer.Serialize(new { groups, definition.TightSpacing, definition.ActionOrder, definition.Scale, definition.Width, edit = CanEdit, editingButtons, dockError, entries, facesById });
         if (key == dockLayoutKey && ReferenceEquals(dockArtwork, artwork)) return;
@@ -53,7 +81,7 @@ internal sealed partial class SpellOverlayWindow
         }
         dockArtwork = artwork;
         if(definition.ActionOrder is not null) layoutKey="";
-        trackedLabels.Clear();
+        trackedLabels.Clear(); reuseTiles.Clear();
         dockLayoutKey = key; CancelSpellClick(); dockRows.Clear(); dockPanels.Clear(); dockDropGrids.Clear();
         foreach (var stack in dockSides.Values) stack.Children.Clear();
         foreach (var old in dockRoot.Children.OfType<C.Button>().ToArray()) dockRoot.Children.Remove(old);
@@ -71,7 +99,7 @@ internal sealed partial class SpellOverlayWindow
         }
         foreach (var savedGroup in groups)
         {
-            if (savedGroup.Side == SpellDockSide.Inline) { RenderInlineButtons(definition, savedGroup, entries, artwork); continue; }
+            if (savedGroup.Side == SpellDockSide.Inline) { RenderInlineButtons(definition, savedGroup, entries); continue; }
             var group = savedGroup.CompactColumns();
             if (!editingButtons && !group.ButtonIds.Any(id => entries[id].Visible)) continue;
             var stack = new C.StackPanel();
@@ -105,7 +133,8 @@ internal sealed partial class SpellOverlayWindow
                     BorderBrush = entry.HasConflict ? conflictBrush : Brush(theme.ButtonBorder), BorderThickness = new(entry.HasConflict ? 2 : 1),
                     CornerRadius = new(5), Padding = new(8), Margin = new(3), MinHeight = 42, Opacity = editingButtons || entry.HasConflict || entry.Available && dockError is null ? 1 : .5,
                     ToolTip = editingButtons ? $"Click to edit {managementName} · Drag to move" : dockError ?? entry.Hint, Cursor = editingButtons || entry.Available ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow };
-                var face = DockButtonFace(entry.Label, savedFace?.Icon, artwork, entry.HasConflict ? conflictBrush : Brush(theme.Text), theme);
+                var face = SavedFace(button, theme, entry.Label, savedFace?.Icon, savedFace?.Cooldown, OverlayButtonView.Compact,
+                    entry.HasConflict ? conflictBrush : Brush(theme.Text), TrackReuse, shared: true);
                 if (editingButtons)
                 {
                     var editButton = new C.Button { Content = face, Template = EditControlTemplate(), Background = M.Brushes.Transparent,
@@ -123,7 +152,7 @@ internal sealed partial class SpellOverlayWindow
                 C.Grid.SetColumn(button, placement.Column); C.Grid.SetRow(button, row);
                 buttons.Children.Add(button); dockRows.Add((button, group.Id, dockError is null ? entry : entry with { Available = false }));
             }
-            double addColumnWidth = editingButtons && group.Columns < ButtonColumns.MaxColumns ? 32 : 0;
+            double addColumnWidth = editingButtons ? GroupAddColumnWidth(group) : 0;
             if (editingButtons) AddColumnControls(buttons, savedGroup, placements, addColumnWidth);
             stack.Children.Add(buttons);
             var panel = new C.Border { Width = group.Columns * 112 + addColumnWidth, Background = Brush(theme.Bar), BorderBrush = Brush(theme.BarBorder),
@@ -134,30 +163,82 @@ internal sealed partial class SpellOverlayWindow
             panel.Margin = group.Side switch { SpellDockSide.Left => new(0, 0, 8, 8), SpellDockSide.Right => new(8, 0, 0, 8), SpellDockSide.Top => new(0, 0, 0, 8), _ => new(0, 8, 0, 0) };
             dockSides[group.Side].Children.Add(panel); dockPanels[group.Id] = (panel, grip);
         }
-        RefreshEditorSource();
+        // Ordered inline buttons still need to move into the packed action grid.
+        if (definition.ActionOrder is null && editorSource.HasValue) RefreshEditorSource();
         RefreshRepeatAppearance();
         measureNeeded = true;
     }
 
-    private void SetRepeatingAction(string? actionKey, string? assistKey = null)
+    private void SetRepeatingAction(string? actionKey, string? assistKey = null, string? assistLeader = null)
     {
-        if (repeatingActionKey == actionKey && repeatingAssistKey == assistKey) return;
+        if (assistKey == null || string.IsNullOrWhiteSpace(assistLeader)) assistLeader = null;
+        if (repeatingActionKey == actionKey && repeatingAssistKey == assistKey && repeatingAssistLeader == assistLeader) return;
         repeatingAssistKey = assistKey;
+        repeatingAssistLeader = assistLeader;
         repeatingActionKey = actionKey;
         RefreshRepeatAppearance();
     }
 
+    // Keep the original face in layout so long names and icon-only buttons
+    // never move the click target. Restore the same face when the repeat ends.
+    private sealed class AssistLeaderFace : C.Grid
+    {
+        internal readonly C.TextBlock Label = new() { FontWeight = W.FontWeights.SemiBold, FontSize = 12 };
+        private readonly W.Thickness normalPadding;
+        internal AssistLeaderFace(C.Border button, M.Brush foreground)
+        {
+            var original = button.Child;
+            normalPadding = button.Padding;
+            button.Padding = new(normalPadding.Left - 1); // Offset the extra pixel of repeat border.
+            button.Child = this;
+            original.Visibility = W.Visibility.Hidden;
+            Children.Add(original);
+            Label.Foreground = foreground;
+            Children.Add(new C.Viewbox { Child = Label, StretchDirection = C.StretchDirection.DownOnly, IsHitTestVisible = false });
+        }
+
+        protected override W.Size MeasureOverride(W.Size constraint)
+        {
+            base.MeasureOverride(constraint);
+            return Children[0].DesiredSize;
+        }
+
+        internal void Restore(C.Border button)
+        {
+            var original = Children[0];
+            Children.RemoveAt(0);
+            original.Visibility = W.Visibility.Visible;
+            button.Padding = normalPadding;
+            button.Child = original;
+        }
+    }
+
     private void RefreshRepeatAppearance()
     {
+        // Grow the repeat frame inward so an icon row never reflows mid-click.
+        static void IconFrame(C.Border border, bool repeating)
+        {
+            border.BorderThickness = new(repeating ? IconOnlyFrame + 1 : IconOnlyFrame);
+            border.Padding = new(repeating ? IconOnlyPadding - 1 : IconOnlyPadding);
+        }
         foreach (var row in dockRows)
         {
             if (editingButtons || row.Button.HasConflict) continue;
             bool repeating = IsRepeatingDock(row.Button.Id);
+            var face = row.Border.Child as AssistLeaderFace;
+            if (AssistLeaderFor(row.Button.Id) is { } leader)
+            {
+                face ??= new AssistLeaderFace(row.Border, Brush(theme.Text));
+                face.Label.Text = $"Assist {leader}";
+            }
+            else face?.Restore(row.Border);
             var fill = FloatingThemes.Color(theme.Button);
             if (repeating) fill = FloatingPainter.Mix(fill, FloatingThemes.Color(theme.Accent), .16f);
             row.Border.Background = new M.SolidColorBrush(M.Color.FromRgb(fill.R, fill.G, fill.B));
             row.Border.BorderBrush = Brush(repeating ? theme.Accent : theme.ButtonBorder);
-            row.Border.BorderThickness = new(repeating ? 2 : 1);
+            if (reuseTiles.TryGetValue(row.Border, out var reuse) && reuse.Tile.View == OverlayButtonView.IconOnly)
+                IconFrame(row.Border, repeating);
+            else row.Border.BorderThickness = new(repeating ? 2 : 1);
             row.Border.Opacity = repeating || row.Button.Available && dockError is null ? 1 : .5;
         }
         foreach (var row in clickRows)
@@ -166,10 +247,8 @@ internal sealed partial class SpellOverlayWindow
             var normal = normalSpellRepeatBorders[row.Border];
             // Repeat adds a pixel so it stays distinct from icon-only status frames.
             row.Border.BorderBrush = repeating ? Brush(theme.Accent) : normal.Brush;
-            row.Border.BorderThickness = repeating ? new(normal.Thickness.Left + 1) : normal.Thickness;
-            // Grow the repeat frame inward so a full row never reflows mid-click.
-            if (row.Parent.View == OverlayButtonView.IconOnly)
-                row.Border.Padding = new(repeating ? IconOnlyPadding - 1 : IconOnlyPadding);
+            if (row.Parent.View == OverlayButtonView.IconOnly) IconFrame(row.Border, repeating);
+            else row.Border.BorderThickness = repeating ? new(normal.Thickness.Left + 1) : normal.Thickness;
         }
     }
 
@@ -210,7 +289,7 @@ internal sealed partial class SpellOverlayWindow
         return saved;
     }
 
-    internal static W.FrameworkElement DockButtonFace(string name, string? icon, EqIconArtwork artwork, M.Brush foreground, FloatingTheme theme)
+    private static W.FrameworkElement DockButtonFace(string name, string? icon, EqIconArtwork artwork, M.Brush foreground, FloatingTheme theme)
     {
         bool hasName = !string.IsNullOrWhiteSpace(name);
         var label = new C.TextBlock { Foreground = foreground, FontWeight = W.FontWeights.SemiBold, TextWrapping = W.TextWrapping.Wrap,
@@ -237,7 +316,20 @@ internal sealed partial class SpellOverlayWindow
         return label;
     }
 
+    internal static double GroupAddColumnWidth(SpellDockGroup group) => group.Columns < ButtonColumns.MaxColumns ? 32 : 0;
+
     private void AddColumnControls(C.Grid grid, SpellDockGroup group, ButtonPlacement[] placements, double addColumnWidth)
+    {
+        AddGroupControls(grid, group, placements, addColumnWidth, (action, column, newColumn, targetRow) =>
+        {
+            var add = MakeAddButton(action, group.Side, group.Id, column, newColumn, targetRow);
+            add.Tag = new DockDropTarget(group, column, NewColumn: newColumn, Row: targetRow);
+            return add;
+        });
+    }
+
+    internal static void AddGroupControls(C.Grid grid, SpellDockGroup group, ButtonPlacement[] placements,
+        double addColumnWidth, Func<string, int, bool, int?, C.Button> create)
     {
         int height = grid.RowDefinitions.Count;
         int columns = grid.ColumnDefinitions.Count;
@@ -266,8 +358,7 @@ internal sealed partial class SpellOverlayWindow
 
         void AddAt(string action, int column, int gridRow, int? targetRow, W.VerticalAlignment alignment, bool newColumn = false)
         {
-            var add = MakeAddButton(action, group.Side, group.Id, column, newColumn, targetRow);
-            add.Tag = new DockDropTarget(group, column, NewColumn: newColumn, Row: targetRow);
+            var add = create(action, column, newColumn, targetRow);
             add.Margin = gridRow == height ? new(3, 2, 3, 3) : new(3);
             add.VerticalAlignment = alignment;
             C.Grid.SetColumn(add, column); C.Grid.SetRow(add, gridRow);

@@ -37,13 +37,14 @@ internal sealed partial class FloatingWorkspace
         check(Complete(SpellOverlayInputPipe.RequestNamed(new("unregister", window, "old-overlay"), workspace.SpellPipeName)) is { Ok: true }
             && workspace.spellWindows[window] == (self.Id, definition.Id),
             "stale unregister cannot remove another overlay that owns the same window handle");
-        var request = new SpellClickRequest("tap", window, definition.Id, definition.Spells[0].SpellId, Foreground: Native.GetForegroundWindow().ToInt64(),
+        // Use the fixture's game window. A user switching desktop apps must not
+        // cancel a simulated click. The focus-rejection cases below supply their own readings.
+        workspace.ReadInputForeground = () => client.Window;
+        var request = new SpellClickRequest("tap", window, definition.Id, definition.Spells[0].SpellId, Foreground: workspace.ReadInputForeground(),
             ProcessId: client.ProcessId, Started: client.StartedUtcTicks, TargetId: capture.Target!.SpawnId,
             TargetName: capture.Target.Name, Class: client.Character.Class, ZoneId: capture.Zone.Id, Key: "5");
         SpellClickReply? Control(string kind) => Complete(SpellOverlayInputPipe.RequestNamed(new(kind), workspace.SpellPipeName));
-        // Each simulated gesture captures its own foreground, as the live overlay
-        // does. Desktop focus may legitimately change between separate test clicks.
-        SpellClickRequest FreshClick() => request with { Foreground = Native.GetForegroundWindow().ToInt64() };
+        SpellClickRequest FreshClick() => request with { Foreground = workspace.ReadInputForeground() };
         check(Complete(workspace.HandleSpellRequest(request, self.Id)).Ok && workspace.sequence == 1,
             "registered spell click delivers immediately without a resume command");
         check(!Complete(workspace.HandleSpellRequest(request, self.Id)).Ok && workspace.sequence == 1, "busy shared session cannot queue a second spell tap");
@@ -145,14 +146,14 @@ internal sealed partial class FloatingWorkspace
         long beforeRosterRejection = workspace.sequence;
         foreach (var stale in new[] { dockClick with { Recipients = "stale-roster" }, dockClick with { Started = dockClick.Started + 1 } })
         {
-            var refused = Complete(SpellOverlayInputPipe.RequestNamed(stale with { Foreground = Native.GetForegroundWindow().ToInt64() }, workspace.SpellPipeName));
+            var refused = Complete(SpellOverlayInputPipe.RequestNamed(stale with { Foreground = workspace.ReadInputForeground() }, workspace.SpellPipeName));
             check(refused is { Ok: false, RefreshCharactersRequired: true, ReconnectRequired: false }
                 && refused.Session == status!.Session && workspace.sequence == beforeRosterRejection && !workspace.busy,
                 "stale dock roster returns a typed refresh request before sending any input through the private pipe");
         }
         for (int i = 0; i < 5; i++) check(Control("status") is { Ok: true, RefreshCharactersRequired: false }
             && workspace.sequence == beforeRosterRejection, "status after stale-roster rejection never replays the rejected click");
-        check(Complete(workspace.HandleSpellRequest(dockClick with { Foreground = Native.GetForegroundWindow().ToInt64() }, self.Id)).Ok,
+        check(Complete(workspace.HandleSpellRequest(dockClick with { Foreground = workspace.ReadInputForeground() }, self.Id)).Ok,
             "only a fresh explicit dock click can send input after a roster rejection");
         EditionWait(() => !workspace.busy);
         check(workspace.sequence == beforeRosterRejection + 3, "fresh dock gesture runs its ordered sequence exactly once after stale-roster rejection");

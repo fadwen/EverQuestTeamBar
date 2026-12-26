@@ -8,7 +8,7 @@ namespace TeamBar;
 internal sealed class SpellOverlayLockWindow : W.Window
 {
     // All paths share an 18-DIP drawing surface centered on (9, 9).
-    private const string SettingsShape =
+    internal const string SettingsShape =
         "M7.6,2 L10.4,2 10.8,4 11.4,4.3 13.2,3.1 14.9,4.8 13.7,6.6 14,7.2 16,7.6 " +
         "16,10.4 14,10.8 13.7,11.4 14.9,13.2 13.2,14.9 11.4,13.7 10.8,14 10.4,16 " +
         "7.6,16 7.2,14 6.6,13.7 4.8,14.9 3.1,13.2 4.3,11.4 4,10.8 2,10.4 " +

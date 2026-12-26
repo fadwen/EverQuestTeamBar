@@ -37,7 +37,7 @@
        <TextBlock Text="Character" Style="{StaticResource ColumnHeading}"/>
        <TextBlock Grid.Column="1" Text="Hotbutton" Style="{StaticResource ColumnHeading}"/>
        <TextBlock Grid.Column="2" Text="Location" Style="{StaticResource ColumnHeading}"/>
-       <TextBlock Grid.Column="3" Text="Keypress" Style="{StaticResource ColumnHeading}"/>
+       <TextBlock Grid.Column="3" Text="Input" Style="{StaticResource ColumnHeading}"/>
       </Grid>
      </Border>
      <ItemsControl x:Name="Detections">
@@ -86,7 +86,7 @@
        </DataTemplate>
       </ItemsControl.ItemTemplate>
      </ItemsControl>
-     <TextBlock Text="Connect a character in Hot Keys to check EQ bindings." TextWrapping="Wrap" Margin="12">
+     <TextBlock Text="Connect a character in Action Buttons to check EQ bindings." TextWrapping="Wrap" Margin="12">
       <TextBlock.Style>
        <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
         <Setter Property="Visibility" Value="Collapsed"/>
@@ -100,7 +100,14 @@
    </Border>
    <TextBlock x:Name="CommandStatus" Style="{StaticResource Hint}" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
    <Expander x:Name="Instructions" Foreground="{DynamicResource Text}" Margin="0,12,0,8">
-    <TextBlock x:Name="InstructionsText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,6,0,4"/>
+    <StackPanel Margin="0,6,0,4">
+     <TextBlock x:Name="InstructionsText" Style="{StaticResource Hint}"/>
+     <Border HorizontalAlignment="Left" Background="{DynamicResource Field}" BorderBrush="{DynamicResource Line}"
+             BorderThickness="1" CornerRadius="5" Padding="10,6" Margin="0,6">
+      <TextBlock x:Name="Example" FontFamily="Consolas" Foreground="{DynamicResource Text}" TextWrapping="Wrap"/>
+     </Border>
+     <TextBlock x:Name="InstructionsNote" Style="{StaticResource Hint}"/>
+    </StackPanel>
    </Expander>
    <Expander x:Name="Overrides" Header="Manual overrides" Foreground="{DynamicResource Text}">
     <StackPanel>

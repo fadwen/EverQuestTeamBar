@@ -98,10 +98,67 @@ internal static partial class AppInputSessionTests
             check(successor.Ready && active!.RecoverySnapshot().Buttons.Length == 1 && active.RecoverySequenceCount == 0
                 && !AppInputSession.HasPendingReconnect,
                 "A dock-only host automatically enrolls its newly loaded known recipient without replaying a key.");
+            // Recovery's verification and discovery run at different points in
+            // time. A transient miss must not look like a new native enrollment.
+            string repeat = "repeat:" + RepeatActionKeys.Saved(hidden.Id);
+            check(active!.RunButtonShortcut(repeat).StartsWith("Repeating"),
+                "The newly enrolled recipient can start a repeat.");
+            int missed = 0;
+            discovered = [primary, candidate];
+            successor.VerifyRecoveryClient = c =>
+            {
+                if (c.ProcessId != primary.ProcessId) return c;
+                Interlocked.Increment(ref missed);
+                throw new IOException("Fixture zoning");
+            };
+            successor.RequestRosterRefresh();
+            await Until(() => Volatile.Read(ref missed) >= 3);
+            check(ReferenceEquals(AppInputSession.Current, successor) && active!.RunButtonShortcut(repeat) == "Repeat stopped.",
+                "Rediscovering an enrolled session after a temporary verification miss preserves the running repeat.");
             original.CloseIfOwned();
             check(successor.IsClosed && AppInputSession.Current is null && !AppInputSession.HasPendingReconnect,
                 "An overlay manager's original owner closes its automatic roster successor.");
 
+            using (var third = FixtureProcess(live.Controller))
+            {
+                third.Start();
+                try
+                {
+                    var zoning = primary with { ProcessId = third.Id, StartedUtcTicks = third.StartTime.ToUniversalTime().Ticks,
+                        Window = 678, Character = new("Loading", 3, 130) };
+                    DetectedClient[] initial = [primary, candidate, zoning];
+                    var three = TeamEditing.MergeDetected(cold.Team, initial);
+                    var first = await AppInputSession.Start(cold with { Team = three, Identities = initial,
+                        Clients = TeamEditing.Bind(three, initial) }, hiddenButtons, path,
+                        Path.Combine(directory, "known-independent.jsonl"), preferences, Configure);
+                    var returned = candidate with { Window = 987 };
+                    discovered = [primary, returned];
+                    Inject(first);
+                    first.VerifyRecoveryClient = expected => discovered.FirstOrDefault(c => Identity.Same(expected, c))
+                        ?? throw new IOException("Fixture window unavailable");
+                    int started = workspacesCreated;
+                    AppInputSession.RequestShortcutRefresh();
+                    await Until(() => AppInputSession.Current is { Ready: true } partial && partial != first
+                        && !AppInputSession.IsRecovering && partial.ShortcutClients.Contains(returned));
+                    var partialSession = AppInputSession.Current!;
+                    check(partialSession.ShortcutClients.SequenceEqual([primary, returned]) && AppInputSession.HasPendingReconnect
+                        && active!.RecoverySequenceCount == 0 && workspacesCreated == started + 1,
+                        "A stable replacement window rejoins while a different client is zoning. No shortcut is replayed.");
+                    discovered = [primary, returned, zoning];
+                    AppInputSession.RequestShortcutRefresh();
+                    await Until(() => AppInputSession.Current is { Ready: true } full && full != partialSession
+                        && !AppInputSession.IsRecovering && full.ShortcutClients.Contains(zoning));
+                    check(AppInputSession.Current!.ShortcutClients.Length == 3 && !AppInputSession.HasPendingReconnect &&
+                        active!.RecoverySequenceCount == 0 && workspacesCreated == started + 2,
+                        "The previously loading character rejoins independently after verification.");
+                }
+                finally
+                {
+                    AppInputSession.Stop();
+                    third.StandardInput.Close(); if (!third.WaitForExit(3000)) third.Kill();
+                }
+            }
+            discovered = [primary, candidate];
             var replacement = await AppInputSession.Start(cold, hiddenButtons, path, Path.Combine(directory, "known-manual-replacement.jsonl"), preferences, Configure);
             Inject(replacement); original.CloseIfOwned();
             check(ReferenceEquals(AppInputSession.Current, replacement) && replacement.Ready,

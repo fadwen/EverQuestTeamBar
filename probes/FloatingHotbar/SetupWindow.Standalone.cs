@@ -51,7 +51,7 @@ public partial class SetupWindow
     private static ButtonDraft DraftFromSavedButton(SavedButton saved)
     {
         var doc = saved.Value;
-        return new(new(doc.Id, doc.Label, doc.Rules) { TargetRequirement = doc.TargetRequirement, StopOnTargetChange = doc.StopOnTargetChange, RepeatInterval = doc.RepeatInterval })
+        return new(doc.AsTeamButton())
         {
             Document = doc, ShowFor = doc.ShowFor, PersonaSpecific = doc.ShowFor.Length > 0, SavedBytes = saved.Bytes,
             FollowCharacterId = doc.FollowCharacterId, Floating = doc.Floating
@@ -76,8 +76,11 @@ public partial class SetupWindow
     private StandaloneButton DocumentFor(ButtonDraft draft) => new(1, draft.Id, draft.Label, team.Characters, team.Personas, draft.Build().Rules, draft.ShowFor, draft.FollowCharacterId, draft.Floating)
     {
         GroupAction = draft.Document?.GroupAction, RepeatAssistCharacters = draft.Document?.RepeatAssistCharacters,
-        TrackedEffect = draft.Document?.TrackedEffect, Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
-        TargetRequirement = draft.TargetRequirement, StopOnTargetChange = draft.StopOnTargetChange, RepeatInterval = draft.RepeatInterval
+        RepeatAssistLeader = draft.Document?.RepeatAssistLeader,
+        Cooldown = draft.Document?.Cooldown, TrackedEffect = draft.Document?.TrackedEffect,
+        Extra = draft.Document?.Extra, Icon = draft.Document?.Icon, View = draft.View,
+        TargetRequirement = draft.TargetRequirement, StopOnTargetChange = draft.StopOnTargetChange,
+        RestoreHotbarPages = draft.RestoreHotbarPages, AllowRepeat = draft.AllowRepeat, RepeatInterval = draft.RepeatInterval
     };
     private void Library_Changed(object sender, W.RoutedEventArgs e)
     {
@@ -140,7 +143,7 @@ public partial class SetupWindow
     }
     private StandaloneButton ValidateStandaloneDraft(ButtonDraft draft)
     {
-        if (draft.Document?.GroupAction is null && draft.Rules.Length == 0) throw new InvalidDataException("Add a keypress or a group member target for at least one character.");
+        if (draft.Document?.GroupAction is null && draft.Rules.Length == 0) throw new InvalidDataException("Add a key, text, group target or hotbar action for at least one character.");
         if (draft.PersonaSpecific && draft.ShowFor.Length == 0)
             throw new InvalidDataException("This button has incomplete saved visibility rules. Reopen its saved configuration.");
         var doc = DocumentFor(draft);
@@ -176,6 +179,8 @@ public partial class SetupWindow
         StandaloneTests.Check(EmptyButtonState.Visibility == W.Visibility.Visible, "Empty standalone library needs an add state.");
         AddButton_Click(this, new()); NameField.Text = "Persona action"; AddSequenceKey("5");
         StandaloneTests.Check(SaveControl.IsEnabled && selected?.Document is not null, "Standalone creation failed.");
+        StandaloneTests.Check(!selected!.AllowRepeat && SequenceControls.AllowRepeat.IsChecked == false,
+            "New Action Buttons start with long press disabled.");
         KeyPickerSelfTest(StandaloneTests.Check);
         SequenceEditorSelfTest(StandaloneTests.Check);
         StandaloneTests.Check(selected!.ShowFor.Length == 0 && !selected.PersonaSpecific, "New buttons must not require a second persona selection.");
@@ -210,24 +215,40 @@ public partial class SetupWindow
             StandaloneTests.Check(Sequences.Visibility == W.Visibility.Collapsed &&
                 (SequenceControls.Visibility == W.Visibility.Visible) == assist &&
                 ButtonGuard.Visibility == W.Visibility.Collapsed && ButtonEffect.Visibility == W.Visibility.Collapsed &&
+                ButtonReuse.Visibility == W.Visibility.Collapsed &&
                 (ButtonAdvanced.Visibility == W.Visibility.Visible) == assist && ButtonHeading.Text == command.Title &&
                 ButtonShortcutRows.Children.Count == (assist ? 2 : 0) &&
                 GroupButtonHint.Visibility == W.Visibility.Visible && GroupButtonHint.Text.Contains(command.Title) && SaveControl.IsEnabled,
                 "Only Assist among the group commands offers repeat timing, recipients and saved-button shortcuts.");
             NameField.Text = "Group " + command.Name;
+            StandaloneTests.Check(!selected!.AllowRepeat && !DocumentFor(selected).CanRepeatOnHold,
+                "New Assist and Follow buttons both start as single clicks.");
             if (assist)
             {
+                SequenceControls.AllowRepeat.IsChecked = true;
+                StandaloneTests.Check(selected.AllowRepeat && DocumentFor(selected).CanRepeatOnHold,
+                    "Checking Allow repeat on long press enables the gesture for Assist.");
                 RepeatMinimumSeconds.Text = "0";
                 StandaloneTests.Check(!SaveControl.IsEnabled, "An invalid Assist repeat range blocks saving.");
                 RepeatMinimumSeconds.Text = "2";
                 RepeatMaximumSeconds.Text = "4";
                 var healer = SettingsDescendants(SequenceControls).OfType<C.CheckBox>()
                     .Single(box => W.Automation.AutomationProperties.GetName(box) == "Repeat Assist for Runa");
-                StandaloneTests.Check(healer.IsChecked == true && SequenceControls.AssistCharacters == null, "Assist includes everyone by default.");
+                var leaderChoice = SettingsDescendants(SequenceControls).OfType<C.ComboBox>()
+                    .Single(box => W.Automation.AutomationProperties.GetName(box) == "Repeat Assist leader");
+                StandaloneTests.Check(leaderChoice.SelectedIndex == 0 && SequenceControls.AssistLeader == null &&
+                    healer.IsChecked == true && SequenceControls.AssistCharacters == null, "Assist starts from the active character and includes everyone by default.");
+                leaderChoice.SelectedItem = "Runa";
+                StandaloneTests.Check(healer.Visibility == W.Visibility.Collapsed && selected!.Document?.RepeatAssistLeader == "Runa",
+                    "A fixed leader is saved on the draft and omitted from repeat recipients.");
+                leaderChoice.SelectedIndex = 0;
+                StandaloneTests.Check(healer.Visibility == W.Visibility.Visible && healer.IsChecked == true && selected!.Document?.RepeatAssistLeader == null,
+                    "The active-character option restores the original recipient choices.");
                 healer.IsChecked = false;
                 healer.RaiseEvent(new W.RoutedEventArgs(C.Primitives.ButtonBase.ClickEvent, healer));
+                leaderChoice.SelectedItem = "Runa";
                 LoadButton();
-                StandaloneTests.Check(SequenceControls.AssistCharacters is ["Fellwort"] && selected!.Dirty,
+                StandaloneTests.Check(SequenceControls.AssistLeader == "Runa" && SequenceControls.AssistCharacters is ["Fellwort"] && selected!.Dirty,
                     "Refreshing the roster keeps offline choices on the draft.");
             }
             SaveStandalone();
@@ -235,8 +256,16 @@ public partial class SetupWindow
             StandaloneTests.Check(preset.Preset == command && preset.Label == NameField.Text && preset.Icon == command.ButtonIcon,
                 "Preset, icon and edited label survive the standalone library round trip.");
             if (assist)
-                StandaloneTests.Check(preset.RepeatAssistCharacters is ["Fellwort"] && preset.RepeatInterval == new RepeatInterval(2000,4000),
-                    "The standalone editor persists Assist recipients and timing.");
+            {
+                StandaloneTests.Check(preset.CanRepeatOnHold && preset.RepeatAssistLeader == "Runa" && preset.RepeatAssistCharacters is ["Fellwort"] &&
+                    preset.RepeatInterval == new RepeatInterval(2000,4000), "The standalone editor persists Assist leader, recipients and timing.");
+                SequenceControls.AllowRepeat.IsChecked = false;
+                SaveStandalone();
+                var singleClick = StandaloneButtons.Load(profilePath).Single().Value;
+                StandaloneTests.Check(!singleClick.CanRepeatOnHold && singleClick.CanRepeat && singleClick.RepeatAssistLeader == "Runa" &&
+                    singleClick.RepeatAssistCharacters is ["Fellwort"] && singleClick.RepeatInterval == preset.RepeatInterval,
+                    "Disabling long press keeps Assist's keyboard repeat options and its saved range.");
+            }
             RemoveSelectedLibraryItem();
         }
         EmptyApplySelfTest(StandaloneTests.Check); Close();

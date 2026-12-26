@@ -122,7 +122,7 @@ internal static class SpellOverlayButtonEditingTests
         var inlineId = library.Overlays[0].DockGroups!.Single(g => g.Side == SpellDockSide.Inline).Id;
         var update = new OverlayButtonChange(OverlayButtonAction.EditSynced, SpellDockSide.Inline, inlineId,
             added, added.Value with { Label = "Rescue", RepeatInterval = new(2000, 3500),
-                TrackedEffect = new(111, "Rescue effect") }, View: OverlayButtonView.SpellList);
+                TrackedEffect = new(111, "Rescue effect"), Cooldown = new("Cedar", SpellTargetKind.Cooldown, 112, "Fixture spell") }, View: OverlayButtonView.SpellList);
         using (var held = new FileStream(overlayPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             bool denied = false;
@@ -134,7 +134,8 @@ internal static class SpellOverlayButtonEditingTests
         Change(first.Id, update);
         var resized = SpellOverlayStore.Load(overlayPath).Library;
         var saved = Read(created).Value;
-        check(saved.Label == "Rescue" && saved.TrackedEffect?.SpellId == 111 && saved.RepeatInterval == new RepeatInterval(2000, 3500) &&
+        check(saved.Label == "Rescue" && saved.TrackedEffect?.SpellId == 111 && saved.Cooldown == update.Draft!.Cooldown &&
+            saved.RepeatInterval == new RepeatInterval(2000, 3500) &&
             saved.View == added.Value.View && ActionDocks.Items(resized.Overlays[0]).Single().View(saved) == OverlayButtonView.SpellList &&
             ActionDocks.Items(resized.Overlays[1]).Single().View(saved) == added.Value.View,
             "After reopening, linked sequence edits are shared and size changes stay on the edited placement.");
@@ -152,6 +153,57 @@ internal static class SpellOverlayButtonEditingTests
         check(removed.Library.Containers!.Single().DockGroups!.Single().ButtonIds.Length == 0 &&
             Read(created).Value.Label == "Updated", "Removing a shared placement keeps the action available to other docks.");
         TestIndependentButtons(check, profile, Path.Combine(root, "independent.json"), original);
+        TestConfiguredPlacements(check, profile, Path.Combine(root, "configured.json"), original);
+    }
+
+    private static void TestConfiguredPlacements(Action<bool, string> check, string profile, string path, StandaloneButton example)
+    {
+        var saved = example with { Id = "configured", Label = "Shield" };
+        StandaloneButtons.Save(StandaloneButtons.PathFor(profile, saved.Id), saved, null);
+        SavedButton Read(string id) => StandaloneButtons.Load(profile).Single(b => b.Value.Id == id);
+        var source = Read(saved.Id);
+        var column = new SpellOverlayDefinition("healer", "Healer", "Cedar", [], PersonaClass: "Bard");
+        var edge = new SpellDockGroup("left", "Utility", SpellDockSide.Left, [saved.Id]);
+        var dock = new SpellBarContainer("party", "Party", [column.Id]) { DockGroups = [edge] };
+        var library = new SpellOverlayLibrary(3, [column]) { Containers = [dock] };
+        byte[]? bytes = SpellOverlayStore.Save(path, library, null);
+        string Add(OverlayButtonChange change)
+        {
+            var result = SpellOverlayButtonEditing.Save(profile, path, library, bytes, column.Id, change);
+            (library, bytes) = SpellOverlayStore.Load(path);
+            return result.ButtonId;
+        }
+        var draft = saved with { Label = "Ward", Rules = [new(new(CharacterId: "cedar"), "Alt+7")],
+            FollowCharacterId = null, Floating = false, ShowFor = [], Extra = null };
+        var link = new OverlayButtonChange(OverlayButtonAction.Link, SpellDockSide.Inline, Source: source,
+            Draft: draft, View: OverlayButtonView.IconOnly);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            bool denied = false;
+            try { Add(link); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { denied = true; }
+            check(denied && Read(saved.Id).Bytes.SequenceEqual(source.Bytes) && File.ReadAllBytes(path).SequenceEqual(bytes!),
+                "A failed placement rolls back edits to the linked button and keeps the original dock.");
+        }
+        var copyId = Add(link with { Action = OverlayButtonAction.Copy });
+        var copy = Read(copyId).Value;
+        check(copy.Id != saved.Id && copy.Label == draft.Label && copy.Rules.Single().Key == "Alt+7" && !copy.Floating &&
+            Read(saved.Id).Bytes.SequenceEqual(source.Bytes),
+            "The saved button popup applies its current edits to a copy without rewriting the original.");
+        var linkedId = Add(link with { Draft = draft with { Label = "Linked ward" } });
+        var linked = Read(saved.Id);
+        check(linkedId == saved.Id && linked.Value is { Label: "Linked ward", Floating: true, FollowCharacterId: "cedar" } &&
+            linked.Value.Rules.Single().Key == "Alt+7" && linked.Value.ShowFor.Single().PersonaId == "cedar-brd" &&
+            linked.Value.Extra!["futureSetting"].GetString() == "retained" && linked.Value.View == saved.View &&
+            library.Overlays.Single().DockGroups!.Single().Layout.All(p => p.View == OverlayButtonView.IconOnly) &&
+            library.Containers!.Single().DockGroups!.Single().ButtonIds.Single() == linkedId &&
+            Read(copyId).Value.Label == draft.Label,
+            "Linking with edits keeps existing placements and standalone settings, with the chosen size local to the new placement.");
+        bool stale = false;
+        try { Add(link with { Action = OverlayButtonAction.Copy }); }
+        catch (IOException) { stale = true; }
+        check(stale && linked.Bytes.SequenceEqual(Read(saved.Id).Bytes) && File.ReadAllBytes(path).SequenceEqual(bytes!),
+            "An outdated popup cannot copy edits from a stale source.");
     }
 
     private static void TestIndependentButtons(Action<bool, string> check, string profile, string path, StandaloneButton original)
@@ -228,16 +280,17 @@ internal static class SpellOverlayButtonEditingTests
             { Label = "Assist me", GroupAction = GroupCommand.Assist.Trigger, Rules = [] }, SharedDock: true));
         var top = library.Containers!.Single().DockGroups!.Single(g => g.Side == SpellDockSide.Top);
         var assist = Read(assistId);
-        var update = assist.Value with { RepeatAssistCharacters = ["Cedar"], RepeatInterval = new(1000, 3500) };
+        var update = assist.Value with { RepeatAssistLeader = "Cedar", RepeatAssistCharacters = ["Cedar"], RepeatInterval = new(1000, 3500) };
         Apply(new(OverlayButtonAction.EditSynced, top.Side, top.Id, assist, update, SharedDock: true));
         var updatedAssist = Read(assistId);
         var assistCopy = Apply(new(OverlayButtonAction.Copy, top.Side, top.Id, updatedAssist, SharedDock: true));
         var detached = Apply(new(OverlayButtonAction.Detach, top.Side, top.Id, updatedAssist,
-            update with { RepeatAssistCharacters = [] }, SharedDock: true));
-        check(updatedAssist.Value.RepeatAssistCharacters is ["Cedar"] && updatedAssist.Value.RepeatInterval == update.RepeatInterval &&
-            Read(assistCopy).Value.RepeatAssistCharacters is ["Cedar"] && Read(detached).Value.RepeatAssistCharacters is [] &&
-            Read(assistId).Value.RepeatAssistCharacters is ["Cedar"],
-            "A synced Assist edit, independent copy and detach preserve each saved repeat roster.");
+            update with { RepeatAssistLeader = null, RepeatAssistCharacters = [] }, SharedDock: true));
+        check(updatedAssist.Value.RepeatAssistLeader == "Cedar" && updatedAssist.Value.RepeatInterval == update.RepeatInterval &&
+            Read(assistCopy).Value is { RepeatAssistLeader: "Cedar", RepeatAssistCharacters: ["Cedar"] } &&
+            Read(detached).Value is { RepeatAssistLeader: null, RepeatAssistCharacters: [] } &&
+            Read(assistId).Value is { RepeatAssistLeader: "Cedar", RepeatAssistCharacters: ["Cedar"] },
+            "A synced Assist edit, independent copy and detach preserve each saved repeat leader and roster.");
         var newer = source.Value with { Label = "Changed elsewhere" };
         StandaloneButtons.Save(source.Path, newer, source.Bytes);
         count = StandaloneButtons.Load(profile).Length;

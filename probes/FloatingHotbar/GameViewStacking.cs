@@ -89,22 +89,33 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
         bool overlayTopmost = TeamBarApplication.OverlayTopmost;
         // WinForms owns the stacking of temporary menus, including the tray's layout picker.
         var controls = order.Where(w => !games.Contains(w) && GameViewWindows.SameOwner(w, Environment.ProcessId) &&
-            Control.FromHandle(w) is not (GameViewTile or GameViewSwapButton or GameViewCaptionCover or ToolStripDropDown) && !GameViewSwapCover.IsCover(w) &&
+            Control.FromHandle(w) is not (GameViewTile or GameViewSwapButton or GameViewCaptionCover or InputVirtualization.VirtualCursorWindow or ToolStripDropDown) && !GameViewSwapCover.IsCover(w) &&
             (overlayTopmost || !IsFloatingOverlay(w)) &&
             (controlFilter?.Invoke(w) ?? true)).ToArray();
         var foreground = foregroundWindow?.Invoke() ?? Native.GetForegroundWindow();
-        bool playing = games.Contains(GetAncestor(foreground, 3)) || games.Contains(foreground) || controls.Contains(foreground);
+        nint activeGame = games.Contains(foreground) ? foreground : GetAncestor(foreground, 3);
+        bool playing = games.Contains(activeGame) || controls.Contains(foreground);
+        var focused = activeGame != 0 && layout.ScreenPlans.Any(s => s.Kind == GameViewKind.Custom)
+            ? Array.Find(seats, s => s.Source == activeGame) : default;
         var bars = new Dictionary<nint, Rectangle>();
         if (!layout.AvoidTaskbar && playing)
             foreach (var bar in findTaskbars?.Invoke() ?? Taskbars())
                 if (order.Contains(bar) && GameViewPlacements.TryBounds(bar, out var bounds)) bars[bar] = bounds;
         bool parkedTopmost = parkingWindow != 0 && seats.Any(s => s.Source != s.Surface && placements.OriginallyTopmost(s.Source));
+        bool NeedsPin(Seat seat) => layout.AlwaysOnTop || bars.Values.Any(seat.Slot.IntersectsWith) ||
+            (parkingWindow == seat.Source && parkedTopmost) ||
+            (parkingWindow == 0 && seat.Surface != seat.Source && placements.OriginallyTopmost(seat.Source));
+        // A foreground window in the ordinary band cannot cover a pinned neighbor.
+        // Borrow that pin only while this game is active, including when a peer
+        // alone covers the taskbar. SetPinned journals and releases our own pins.
+        bool borrowPin = focused.Source != 0 && !layout.AlwaysOnTop && seats.Any(peer =>
+            peer.Source != focused.Source && peer.Slot.IntersectsWith(focused.Slot) &&
+            (NeedsPin(peer) || (peer.Source == peer.Surface && placements.OriginallyTopmost(peer.Source))));
         bool changed = false;
         foreach (var seat in seats)
         {
             bool preview = seat.Surface != seat.Source;
-            bool pinned = layout.AlwaysOnTop || bars.Values.Any(seat.Slot.IntersectsWith) ||
-                (parkingWindow == seat.Source && parkedTopmost) || (parkingWindow == 0 && preview && placements.OriginallyTopmost(seat.Source));
+            bool pinned = NeedsPin(seat) || (borrowPin && seat.Source == focused.Source);
             bool nativeWasTop = IsTopmost(seat.Source);
             placements.SetPinned(seat.Source, seat.Pid, pinned && !preview);
             changed |= nativeWasTop != IsTopmost(seat.Source);
@@ -129,6 +140,25 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
             if (bars.Any(bar => seat.Slot.IntersectsWith(bar.Value) && Above(order, bar.Key, seat.Surface)))
             {
                 SetBand(seat.Surface, true);
+                order = WindowOrder();
+            }
+        }
+
+        // A scaled game's native window must stay parked behind the reference.
+        // Raise only its displayed surface, just ahead of the highest overlapping
+        // peer. Leave windows above the group and the other monitors alone.
+        if (focused.Source != 0)
+        {
+            int index = order.IndexOf(focused.Surface), highest = index;
+            foreach (var peer in seats)
+            {
+                if (peer.Source == focused.Source || !peer.Slot.IntersectsWith(focused.Slot)) continue;
+                int candidate = order.IndexOf(peer.Surface);
+                if (candidate >= 0 && candidate < highest) highest = candidate;
+            }
+            if (highest != index)
+            {
+                PositionAbove(focused.Surface, order[highest], IsTopmost(focused.Surface));
                 order = WindowOrder();
             }
         }
@@ -158,11 +188,16 @@ internal sealed class GameViewStacking(GameViewPlacements placements, Func<nint,
             if (surfacePinned && !pinned) continue;
             // Put the button immediately above its game, caption cover or preview. Windows
             // above that surface (including Settings and unrelated apps) win.
-            nint previous = GetWindow(anchor, 3); // GW_HWNDPREV
-            if (previous == button) continue;
-            nint after = previous != 0 && IsTopmost(previous) == pinned ? previous : (pinned ? -1 : 0);
-            OrderAfter(button, after);
+            PositionAbove(button, anchor, pinned);
         }
+    }
+
+    private static void PositionAbove(nint window, nint anchor, bool pinned)
+    {
+        nint previous = GetWindow(anchor, 3); // GW_HWNDPREV
+        if (previous == window) return;
+        nint after = previous != 0 && IsTopmost(previous) == pinned ? previous : (pinned ? -1 : 0);
+        OrderAfter(window, after);
     }
 
     private static bool Above(List<nint> order, nint a, nint b)

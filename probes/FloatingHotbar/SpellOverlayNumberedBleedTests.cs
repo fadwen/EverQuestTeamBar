@@ -12,6 +12,22 @@ internal static class SpellOverlayNumberedBleedTests
         var data = SpellOverlayTests.InstalledNames();
         var records = data.Records ?? throw new InvalidDataException("Installed spell metadata is required for the numbered bleed fixture.");
         var catalog = new SpellOverlayCatalog(data);
+        check(catalog.LanguidBiteEffect() is { Name: "Languid Bite Bleed" } bleed
+            && catalog.MatchingSpellIds(bleed.SpellId).SequenceEqual(ids),
+            "The installed timed bleed, excluding the passive AA's self buff, supplies one verified tracker.");
+        foreach (string ability in new[] { "Turgur's Swarm", "Turgur's Virulent Swarm" })
+            check(catalog.SlowEffect(new(747, ability, SpellTargetKind.AlternateAbility, Alias: "Custom label"))
+                is { SpellId: 1588, Name: "Turgur's Insects" },
+                ability + " resolves the same guaranteed slow at every installed rank, excluding Diminishment.");
+        check(catalog.SlowEffect(new(1588, "Different label"))?.SpellId == 1588
+            && catalog.SlowEffect(new(1589, "AE slow"))?.SpellId == 1589
+            && catalog.SlowEffect(new(67208, "Reminiscent Counterbias Rk. II"))?.SpellId == 67210,
+            "Direct, area, and guaranteed spell-triggered slows resolve by installed spell ID.");
+        check(catalog.SlowEffect(new(1576, "Torpor")) is null
+            && catalog.SlowEffect(new(74407, "Turgur's Swarm")) is null
+            && catalog.SlowEffect(new(1588, "Other AA", SpellTargetKind.AlternateAbility, Alias: "Turgur's Swarm")) is null
+            && catalog.SlowEffect(new(1588, "Turgur's Swarm", SpellTargetKind.Item)) is null,
+            "Friendly side effects, display names, item IDs and AA activation numbers never identify a slow.");
         var (sample, capture) = SpellOverlayTests.Fixture();
         TargetCapture Seen(int id, string? caster = null) => capture with
         {
@@ -19,6 +35,26 @@ internal static class SpellOverlayNumberedBleedTests
         };
         SpellOverlayState Evaluate(SpellWatch rule, TargetCapture actual, SpellOverlayCatalog? source = null) =>
             SpellOverlayRules.Evaluate(sample with { Spells = [rule] }, actual, catalog: source ?? catalog);
+        var slowAA = new SpellWatch(747, "Turgur's Swarm", SpellTargetKind.AlternateAbility, IconId: 42)
+            { TrackSlow = SlowTracking.Slow, AutoKey = true };
+        var bleedAA = slowAA with { TrackSlow = SlowTracking.LanguidBite };
+        var both = capture with { Buffs = capture.Buffs! with { Effects = [
+            new(0,1588,"Turgur's Insects",capture.CharacterName,122000,35),
+            new(1,70951,"Languid Bite Bleed XXVII",capture.CharacterName,25000,200)] } };
+        check(Evaluate(slowAA,both).Rows.Single().Time == "2:02" &&
+            Evaluate(bleedAA,both).Rows.Single() is { Time: "0:25", IconId: 42, Rule.SpellId: 747, Rule.AutoKey: true },
+            "The same AA independently tracks the slow or the actual bleed without replacing the button.");
+        check(Evaluate(bleedAA,Seen(1588)).Rows.Single().Missing && Evaluate(bleedAA,Seen(70952,"Other")).Rows.Single().Missing &&
+            Evaluate(bleedAA,Seen(16121)).Rows.Single().Missing && Evaluate(bleedAA,Seen(49587)).Rows.Single().Time == "1:23",
+            "A slow, another caster's bleed and the passive buff do not start my bleed timer. A verified bleed of any rank does.");
+        var gem = new SpellWatch(1588,"Turgur's Insects", ClickKey:"Alt+1") { TrackSlow=SlowTracking.LanguidBite };
+        check(Evaluate(gem,both).Rows.Single() is { Time: "0:25", EffectiveKey: "Alt+1" } &&
+            Evaluate(gem with { ShowMissing = false },Seen(1588)).Rows.Single().Missing &&
+            Evaluate(gem with { ShowMissing = false, ClickKey = null },Seen(1588)).Rows.Length == 0 &&
+            Evaluate(bleedAA,capture with { Target = null, Buffs = null }).Rows.Single().State == "Cooldown",
+            "Only an active-only passive timer hides the missing bleed. The AA reverts to its own cooldown without a target.");
+        check(JsonSerializer.Deserialize<SpellWatch>(JsonSerializer.Serialize(bleedAA,SpellOverlayStore.Json),SpellOverlayStore.Json) == bleedAA,
+            "Slow timer preference round trips independently of the AA shortcut.");
         foreach (int id in ids)
         {
             check(catalog.MatchingSpellIds(id).SequenceEqual(ids),
@@ -61,9 +97,10 @@ internal static class SpellOverlayNumberedBleedTests
         var player = capture.Target! with { RawType = 0, Type = "Player" };
         var playerCapture = Seen(49797) with { Target = player, Buffs = Seen(49797).Buffs! with { Target = player } };
         check(Evaluate(watch, playerCapture).Rows.Length == 0, "numbered bleed matching retains target-type filtering");
-        check(Evaluate(watch with { ShowMissing = false }, Seen(49797)).Rows.Length == 1
-            && Evaluate(watch with { ShowMissing = false }, capture with { Buffs = capture.Buffs! with { Effects = [] } }).Rows.Length == 0,
-            "numbered bleed upgrades respect the show-if-missing setting");
+        var activeOnly = watch with { ShowMissing = false, ClickKey = null };
+        check(Evaluate(activeOnly, Seen(49797)).Rows.Length == 1
+            && Evaluate(activeOnly, capture with { Buffs = capture.Buffs! with { Effects = [] } }).Rows.Length == 0,
+            "An active-only bleed display respects numbered upgrades.");
 
         var fixtureRecords = ids.Select(id => records[id]).ToArray();
         SpellOverlayCatalog With(params LocalSpellRecord[] extra)
@@ -71,7 +108,19 @@ internal static class SpellOverlayNumberedBleedTests
             var byId = fixtureRecords.Concat(extra).ToDictionary(s => s.Id);
             return new(new(byId.ToDictionary(p => p.Key, p => p.Value.Name), "fixture", null, byId));
         }
+        var swarm = records[13144];
+        var chance = swarm with { Id = 990001, Name = "Turgur's Swarm II",
+            Effects = [swarm.Effects[0] with { Base = 50 }] };
+        var ambiguous = With(records[1588], swarm, chance);
+        check(ambiguous.SlowEffect(new(chance.Id, chance.Name)) is null
+            && ambiguous.SlowEffect(new(747, "Turgur's Swarm", SpellTargetKind.AlternateAbility)) is null,
+            "A chance trigger cannot supply a guaranteed slow or be inferred from another AA rank.");
+        var conflicting = records[1588] with { Id = 990002, Name = "Different slow" };
+        check(With(records[1588], conflicting, swarm).SlowEffect(new(swarm.Id, swarm.Name)) is null,
+            "Conflicting triggered slow families are left unresolved.");
         var future = records[70952] with { Id = 990029, Name = "Languid Bite Bleed XXIX", Rank = 29 };
+        check(With(future with { Group = 990030 }).LanguidBiteEffect() is null,
+            "Ambiguous numbered bleed groups cannot provide an automatic tracker.");
         var futureCatalog = With(future);
         check(futureCatalog.MatchingSpellIds(49587).SequenceEqual(ids.Append(future.Id))
             && futureCatalog.SameRankFamily(future.Id, 49587)

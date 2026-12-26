@@ -107,18 +107,21 @@ public partial class SetupWindow
     private sealed record GroupDisplay(string Character, string Class, string Name, string Caption,
         string Bar, string Position, string? Key, string Source, string? Issue, string RestoreKey = "")
     {
-        internal static GroupDisplay For(CharacterIdentity character, GroupHotbutton detected, string? manual)
+        internal static GroupDisplay For(GroupCommand command, CharacterIdentity character, GroupHotbutton detected, string? manual)
         {
             var slot = detected.Slot;
-            string caption = slot is { Lines: > 1 } ? $"Runs all {slot.Lines} lines" : "";
+            bool typed = manual is null && detected is { MissingHotkey: true, Key: null };
+            string? input = manual ?? detected.Key ?? (typed ? command.TypedInput : null);
+            string caption = typed ? "No hotkey" : slot is { Lines: > 1 } ? $"Runs all {slot.Lines} lines" : "";
             if (slot is not null && detected.SocialName is { } social && social != slot.Label)
                 caption = string.IsNullOrEmpty(caption) ? $"Social · {social}" : $"{social} · {caption}";
-            string source = manual is null ? "" : "Manual override";
+            string source = typed ? "Typed in EQ chat" : manual is not null ? "Manual override" : detected.Switch is { } change
+                ? $"Select {change.SelectKey} · Restore {change.RestoreKey}" : "";
             if (manual is not null && detected.Key is not null && detected.Key != manual)
                 source += $"\nEQ · {detected.Key}";
             return new(character.Name, character.Class, slot?.Label ?? detected.SocialName ?? "—", caption,
                 slot is null ? "—" : $"Hotbar {slot.Bar}", slot is null ? "" : $"Page {slot.Page} · Button {slot.Button}",
-                manual ?? detected.Key, source, detected.Key is null && manual is null ? detected.Detail : null);
+                input, source, input is null ? detected.Detail : null);
         }
     }
 
@@ -140,7 +143,7 @@ public partial class SetupWindow
         var expanded = panel.KeyRows.Children.OfType<PersonaKeyAccordion>().Where(row => row.IsExpanded)
             .Select(row => row.Character).ToHashSet(StringComparer.OrdinalIgnoreCase);
         panel.KeyRows.Children.Clear();
-        panel.Detections.ItemsSource = connected.Select(c => GroupDisplay.For(c.Character, c.Bindings.Find(command),
+        panel.Detections.ItemsSource = connected.Select(c => GroupDisplay.For(command, c.Character, c.Bindings.Find(command),
             command.Key(settings.KeyboardBindings, c.Character)) with
             {
                 RestoreKey = command == GroupCommand.Follow && settings.RestoreAfterFollow

@@ -16,7 +16,10 @@ internal sealed class EqUiChatReader : IDisposable
     private const uint ChatManagerRoot = 0xf60e10, WindowManagerRoot = 0xf75910,
         ChatVtable = 0xa132e8, EditVtable = 0xb0a900;
     internal sealed record Snapshot(DetectedClient Client, ulong Focus, bool OtherTextInputFocused,
-        bool HasDraft, EqUiLayoutCommand.ChatInput Input);
+        bool HasDraft, EqUiLayoutCommand.ChatInput Input)
+    {
+        internal bool ChatFocused { get; init; }
+    }
 
     internal EqUiChatReader(DetectedClient client) : this(client, toggleOnly: false) { }
 
@@ -165,7 +168,7 @@ internal sealed class EqUiChatReader : IDisposable
         session.Verify();
         if (!Identity.Same(identity, Identity.Read(memory, session.Layout, "Live", session.Resolved.Hash)))
             throw new InvalidDataException("The selected character changed during chat reading.");
-        return new(identity, focus, otherEdit, hasDraft, input);
+        return new(identity, focus, otherEdit, hasDraft, input) { ChatFocused = knownInputs.Contains(focus) };
     }
 
     private bool Visible(ulong window)

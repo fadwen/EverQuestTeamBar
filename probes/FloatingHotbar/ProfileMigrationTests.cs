@@ -49,7 +49,10 @@ internal static class ProfileMigrationTests
         Check(TeamEditing.Load(imported.ProfilePath).Extra?.ContainsKey("futureSetting") == true, "Import must preserve unrelated future profile settings.");
         Check(WindowLayouts.LoadBar(imported.ProfilePath) == new System.Drawing.Point(120, 180)
             && WindowLayouts.LoadBar(Path.Combine(profiles, "buttons", "assist.json")) == new System.Drawing.Point(150, 210), "Saved placements must accompany the library.");
-        Check(!File.ReadAllText(Path.Combine(profiles, "buttons", "assist.json")).Contains("repeat", StringComparison.OrdinalIgnoreCase), "Legacy repeat settings must not survive one-tap conversion.");
+        var importedButton = JsonNode.Parse(File.ReadAllText(Path.Combine(profiles, "buttons", "assist.json")))!.AsObject();
+        Check(!importedButton.Any(p => p.Key.Equals("repeat", StringComparison.OrdinalIgnoreCase))
+            && importedButton[nameof(StandaloneButton.AllowRepeat)]!.GetValue<bool>(),
+            "Import must remove the legacy repeat field and preserve the long-press setting.");
         Check(!Directory.Exists(Path.Combine(profiles, "sessions")), "Runtime logs must not be imported.");
         Check(InstalledAppData.EnsureDefaultProfile(profiles) == fresh, "Installed startup must open the saved library directly.");
 

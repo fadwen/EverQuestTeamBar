@@ -29,6 +29,7 @@ internal static class OverlayButtonIcons
             _ => Choices.FirstOrDefault(c => c.Id == icon)?.Label
         };
         if (string.IsNullOrWhiteSpace(shortcut)) return description ?? "Unnamed button";
+        shortcut = TypeTextStep.Parse(shortcut)?.Summary ?? shortcut;
         return description is null ? shortcut : description + " · " + shortcut;
     }
 }
@@ -54,6 +55,8 @@ internal partial class OverlayButtonEditor : W.Window
         }
         void Color(string key, string hex) => Resources[key] = new M.SolidColorBrush((M.Color)M.ColorConverter.ConvertFromString(hex));
         Color("Surface", theme.Bar); Color("Edge", theme.BarBorder); Color("Text", theme.Text);
+        Color("SelectedSurface", theme.BarBorder); Color("ButtonSurface", theme.Button);
+        Color("WarningSurface", theme.Button); Color("WarningText", theme.Text);
         var muted = FloatingPainter.Mix(FloatingThemes.Color(theme.Text), FloatingThemes.Color(theme.Bar), .3f);
         Color("Muted", theme.DetailText ?? $"#{muted.R:X2}{muted.G:X2}{muted.B:X2}");
         Color("Field", theme.Button); Color("Line", theme.ButtonBorder);
@@ -84,6 +87,27 @@ internal partial class OverlayButtonEditor : W.Window
         };
         Deactivated += (_, _) => { StopRecording(); consumedKeys.Clear(); };
         Closed += (_, _) => { StopRecording(); CancelIconWork(); };
+    }
+
+    internal void EnableArrowNavigation(Action<I.Key> move)
+    {
+        if (flushButtonEdit == null) return;
+        // Start on a neutral part of the editor so the first arrow moves the
+        // selection without a dotted focus rectangle on an unrelated control.
+        EditorDragHandle.Focusable = true;
+        EditorDragHandle.FocusVisualStyle = null;
+        W.Automation.AutomationProperties.SetName(EditorDragHandle, "Edit adjacent buttons with the arrow keys");
+        PreviewKeyDown += (_, e) =>
+        {
+            if (!ActionNavigation.IsArrow(e) || Recording || consumedKeys.Count != 0 || AbilityRecorder?.IsBusy == true ||
+                IconBrowser.IsVisible || IsMouseCaptureWithin) return;
+            // Text fields, dropdowns and other controls keep native navigation.
+            if (e.OriginalSource != this && e.OriginalSource != EditorDragHandle &&
+                e.OriginalSource is not (C.Button or C.CheckBox)) return;
+            e.Handled = true;
+            move(e.Key);
+        };
+        EditorDragHandle.Focus();
     }
 
     private void EnableHeaderDrag()
@@ -135,7 +159,7 @@ internal partial class OverlayButtonEditor : W.Window
     internal void HostPicker(AddActionPicker picker)
     {
         Body.Children.Add(picker);
-        ContentRendered += (_, _) => picker.Search.Focus();
+        ContentRendered += (_, _) => picker.FocusInitial();
     }
     internal void SubmitPicker(Action commit) => Commit(commit);
 
@@ -143,11 +167,11 @@ internal partial class OverlayButtonEditor : W.Window
         Action<StandaloneButton> save, Action? remove = null, Func<IReadOnlyDictionary<int,string>>? effects = null,
         OverlayButtonView? view = null, Action<OverlayButtonView?>? setView = null,
         Func<Action<C.Button,Action<string>>,W.UIElement>? advanced = null, string[]? places = null,
-        Action<StandaloneButton,OverlayButtonView?>? detach = null)
+        Action? detach = null, bool review = false)
     {
         var window = new OverlayButtonEditor(theme, creating ? "Create button" : "Edit shortcuts", 544, shortcutEditor: !creating);
         window.SourceInitialized += window.AttachRecorder;
-        window.BuildEditor(draft, creating, placements, save, remove, effects, view, setView, advanced, places, detach);
+        window.BuildEditor(draft, creating, placements, save, remove, effects, view, setView, advanced, places, detach, review);
         return window;
     }
 
@@ -158,38 +182,99 @@ internal partial class OverlayButtonEditor : W.Window
         return window;
     }
 
+    internal static W.Window ConfigurePlacement(FloatingTheme theme, StandaloneButton draft, string[] places,
+        bool alreadyHere, Func<IReadOnlyDictionary<int,string>>? effects, OverlayButtonView? view,
+        Action<bool, StandaloneButton?, OverlayButtonView?> place, bool review)
+    {
+        var window = new OverlayButtonEditor(theme, "Add saved button", 544, shortcutEditor: true);
+        window.SourceInitialized += window.AttachRecorder;
+        var hint = new C.TextBlock
+        {
+            Text = alreadyHere
+                ? "This button is already here. Make an independent copy to add it again."
+                : "Link to share edits everywhere this button is used. Make a copy to keep your changes here.",
+            TextWrapping = W.TextWrapping.Wrap, Margin = new(0,0,0,8)
+        };
+        hint.SetResourceReference(C.TextBlock.ForegroundProperty, alreadyHere ? "Accent" : "Muted");
+        window.Body.Children.Add(hint);
+        if (places.Length > 0) window.Body.Children.Add(ActionUsage.Locations(places));
+        var editor = window.AddSequenceEditor(draft, 0, effects, view, null, null, review);
+        void Add(bool copy) => window.Commit(() =>
+            place(copy, editor.DefinitionChanged ? editor.Capture() : null, editor.ViewChange(view)));
+        var footer = new C.DockPanel { LastChildFill = false, Margin = new(0,12,0,0) };
+        var cancel = window.Button("Cancel", window.Close);
+        cancel.Background = M.Brushes.Transparent;
+        footer.Children.Add(cancel);
+        var link = window.Button("Add linked action", () => Add(false));
+        link.IsEnabled = !alreadyHere;
+        var independent = window.Button("Make independent copy", () => Add(true));
+        independent.Margin = new(0,0,8,0);
+        (alreadyHere ? independent : link).SetResourceReference(StyleProperty, "Primary");
+        foreach (var button in new[] { link, independent })
+        {
+            C.DockPanel.SetDock(button, C.Dock.Right);
+            footer.Children.Add(button);
+        }
+        window.Footer.Content = footer;
+        return window;
+    }
+
+    private SequenceActionEditor AddSequenceEditor(StandaloneButton draft, int placements,
+        Func<IReadOnlyDictionary<int,string>>? effects, OverlayButtonView? view,
+        string[]? places, Action? detach, bool review)
+    {
+        var editor = new SequenceActionEditor(draft, placements, BeginRecording, StopRecording, Error,
+            OpenIconBrowser, () => currentArtwork?.Invoke(), effects, view, places: places,
+            detach: detach == null ? null : () => Commit(detach), review: review);
+        Body.Children.Add(editor);
+        return editor;
+    }
+
     private void BuildEditor(StandaloneButton draft, bool creating, int placements, Action<StandaloneButton> save,
         Action? remove, Func<IReadOnlyDictionary<int,string>>? effects, OverlayButtonView? view,
         Action<OverlayButtonView?>? setView, Func<Action<C.Button,Action<string>>,W.UIElement>? advanced,
-        string[]? places, Action<StandaloneButton,OverlayButtonView?>? detach)
+        string[]? places, Action? detach, bool review)
     {
-        SequenceActionEditor? editor = null;
-        editor = new SequenceActionEditor(draft, placements, BeginRecording, StopRecording, Error,
-            OpenIconBrowser, () => currentArtwork?.Invoke(), effects, view, places: places,
-            detach: detach == null ? null : () => Commit(() => detach(editor!.Capture(), editor.ViewChange(view))));
+        var editor = AddSequenceEditor(draft, placements, effects, view, places, detach, review);
         if (advanced != null && draft.CanRepeat) editor.Advanced = advanced(BeginRecording);
-        Body.Children.Add(editor);
-        AddFooter(() =>
+        void SaveDraft()
         {
             var edited = editor.Capture();
-            setView?.Invoke(editor.ViewChange(view));
+            var size = editor.ViewChange(view);
+            setView?.Invoke(size);
             save(edited);
-        });
-
-        void AddFooter(Action submit)
-        {
-            var footer = new C.DockPanel { LastChildFill = false, Margin = new(0, 12, 0, 0) };
-            if (remove is not null)
-            {
-                var drop = Button("Remove from this bar", () => Commit(remove));
-                drop.Background = M.Brushes.Transparent; footer.Children.Add(drop);
-            }
-            var done = Button(creating ? "Add to bar" : "Done", () => Commit(submit));
-            done.MinWidth = 85; done.SetResourceReference(C.Control.BackgroundProperty, "Accent");
-            done.SetResourceReference(C.Control.ForegroundProperty, "Surface"); done.FontWeight = W.FontWeights.SemiBold;
-            C.DockPanel.SetDock(done, C.Dock.Right); footer.Children.Add(done); Footer.Content = footer;
-            if (creating) ContentRendered += (_, _) => editor.LabelField.Focus();
+            view = size ?? view;
+            editor.AcceptSaved(edited);
         }
+        var footer = new C.DockPanel { LastChildFill = false, Margin = new(0, 12, 0, 0) };
+        C.Button? drop = null;
+        if (remove is not null)
+        {
+            drop = Button("Remove from this bar", () => Commit(remove));
+            drop.Background = M.Brushes.Transparent;
+            footer.Children.Add(drop);
+        }
+        var done = AddDoneButton(footer, creating ? SaveDraft : null);
+        if (creating) ContentRendered += (_, _) => editor.LabelField.Focus();
+        else if (!review)
+        {
+            var changed = EnableAutoSave(SaveDraft, footer, done, drop);
+            editor.Changed += changed;
+            Closed += (_, _) => editor.Changed -= changed;
+        }
+    }
+
+    private C.Button AddDoneButton(C.DockPanel footer, Action? create = null)
+    {
+        var done = Button(create != null ? "Add to bar" : "Done", () =>
+        {
+            if (create != null) Commit(create);
+            else if (FlushButtonEdit() && IsLoaded) Close();
+        });
+        done.MinWidth = 85; done.SetResourceReference(C.Control.BackgroundProperty, "Accent");
+        done.SetResourceReference(C.Control.ForegroundProperty, "Surface"); done.FontWeight = W.FontWeights.SemiBold;
+        C.DockPanel.SetDock(done, C.Dock.Right); footer.Children.Add(done); Footer.Content = footer;
+        return done;
     }
 
     private C.Button Button(string label, Action? click = null)
@@ -212,6 +297,7 @@ internal partial class OverlayButtonEditor : W.Window
     }
     private void Commit(Action action)
     {
+        if (!FlushButtonEdit()) return;
         try { action(); if (IsLoaded) Close(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or InvalidDataException or System.Text.Json.JsonException)
         { Error(e.Message); }

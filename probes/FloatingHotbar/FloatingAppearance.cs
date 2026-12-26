@@ -130,9 +130,51 @@ internal static class FloatingPainter
                 for (int row = 0; row < 3; row++) g.FillEllipse(dots, x + col * 5, y + 1 + row * 4, 1.8f, 1.8f);
         }
     }
+    // Match the compact dock face inside the existing floating hit target.
+    private static void DrawReuseFace(Graphics g, RectangleF icon, bool hasIcon, RectangleF text, string label,
+        int? seconds, Color background, Brush accent, Brush foreground, StringFormat format)
+    {
+        bool iconOnly = string.IsNullOrWhiteSpace(label);
+        if (hasIcon && seconds > 0)
+        {
+            using var shade = new SolidBrush(Color.FromArgb(140, background));
+            g.FillRectangle(shade, icon);
+        }
+        if (seconds == 0)
+        {
+            float x = hasIcon || iconOnly ? icon.Right - 14 : text.Left;
+            float y = hasIcon || iconOnly ? icon.Top : icon.Top + 7;
+            using var fill = new SolidBrush(FloatingThemes.Color(ButtonCooldown.ReadyBackground));
+            using var check = new Pen(FloatingThemes.Color(ButtonCooldown.ReadyStroke), 2) { LineJoin = LineJoin.Round };
+            g.FillEllipse(fill, x, y, 14, 14);
+            g.DrawLines(check, new PointF[] { new(x + 3, y + 7), new(x + 6, y + 10), new(x + 11, y + 4) });
+            if (!hasIcon) { text.X += 18; text.Width -= 18; }
+        }
+        else
+        {
+            using var timer = new Font("Consolas", 10, FontStyle.Regular, GraphicsUnit.Pixel);
+            using var countdown = new SolidBrush(FloatingThemes.Color(ButtonCooldown.CountdownColor));
+            var brush = seconds > 0 ? countdown : accent;
+            if (iconOnly)
+            {
+                var strip = new RectangleF(icon.Left - 5, text.Bottom - 16, icon.Width + 10, 14);
+                using var fill = new SolidBrush(background);
+                using var centered = new StringFormat(format) { Alignment = StringAlignment.Center };
+                g.FillRectangle(fill, strip);
+                g.DrawString(ButtonCooldown.IconText(seconds), timer, brush, strip, centered);
+                return;
+            }
+            g.DrawString(AbilityAction.FormatCountdown(seconds), timer, brush, new RectangleF(text.X, icon.Top, text.Width, 13), format);
+            text.Y = icon.Top + 13;
+            text.Height = 15;
+        }
+        if (iconOnly || text.Width <= 0) return;
+        using var name = new Font("Segoe UI Semibold", 11, FontStyle.Regular, GraphicsUnit.Pixel);
+        g.DrawString(label, name, foreground, text, format);
+    }
     internal static void Draw(Graphics g, string heading, ButtonMapping[] actions, FloatingAppearance appearance,
         bool busy = false, int pressed = -1, int hovered = -1, RectangleF[]? cells = null, Size? canvas = null, bool standalone = false,
-        int repeating = -1, int repeatingAssist = -1)
+        int repeating = -1, int repeatingAssist = -1, string? assistLeader = null, IReadOnlyDictionary<string,int?>? reuse = null)
     {
         if (actions.Length == 0 && canvas is null) return;
         var handle = HandleFor(heading, appearance, standalone);
@@ -169,21 +211,28 @@ internal static class FloatingPainter
             using var labelBrush = new SolidBrush(disabled ? conflictColor : fg);
             using var shape = Shape(r, 5);
             g.FillPath(buttonFill, shape); g.DrawPath(buttonBorder, shape);
-            bool hasLabel = !string.IsNullOrWhiteSpace(action.Label);
+            string label = i == repeatingAssist && assistLeader != null ? "Assist " + assistLeader : action.Label;
+            bool hasLabel = !string.IsNullOrWhiteSpace(label);
             float inset = 9;
             float centerX = r.X + r.Width / 2;
             string glyph = OverlayButtonIcons.Glyph(action.Icon);
-            if (action.Icon?.StartsWith("eq:", StringComparison.Ordinal) == true && EqIconArtwork.Shared.Draw(g, action.Icon,
-                new RectangleF(hasLabel ? r.X + inset : centerX - 12, r.Y + (r.Height - 24) / 2, 24, 24)))
-                inset += 29;
+            int? seconds = null;
+            bool timed = reuse?.TryGetValue(action.Id, out seconds) == true;
+            float side = timed ? 28 : 24;
+            var icon = new RectangleF(hasLabel ? r.X + inset : centerX - side / 2, r.Y + (r.Height - side) / 2, side, side);
+            bool hasArt = action.Icon?.StartsWith("eq:", StringComparison.Ordinal) == true && EqIconArtwork.Shared.Draw(g, action.Icon, icon);
+            if (hasArt) inset += side + 5;
             else if (glyph.Length > 0)
             {
                 using var iconFont = new Font("Segoe UI Symbol", 18, FontStyle.Regular, GraphicsUnit.Pixel);
-                using var glyphFormat = new StringFormat(labelFormat) { Alignment = hasLabel ? StringAlignment.Near : StringAlignment.Center };
-                g.DrawString(glyph, iconFont, labelBrush, new RectangleF(hasLabel ? r.X + inset : centerX - 13, r.Y, 26, r.Height), glyphFormat);
-                inset += 26;
+                using var glyphFormat = new StringFormat(labelFormat) { Alignment = hasLabel && !timed ? StringAlignment.Near : StringAlignment.Center };
+                g.DrawString(glyph, iconFont, labelBrush, timed ? icon : new RectangleF(hasLabel ? r.X + inset : centerX - 13, r.Y, 26, r.Height), glyphFormat);
+                inset += timed ? side + 5 : 26;
             }
-            if (hasLabel) g.DrawString(action.Label, labelFont, labelBrush, new RectangleF(r.X + inset, r.Y, r.Width - inset - (running ? 23 : 9), r.Height), labelFormat);
+            float right = running ? 23 : 9;
+            var labelBounds = new RectangleF(r.X + inset, r.Y, r.Width - inset - right, r.Height);
+            if (timed) DrawReuseFace(g, icon, hasArt || glyph.Length > 0, labelBounds, label, seconds, color, accentBrush, labelBrush, labelFormat);
+            else if (hasLabel && labelBounds.Width > 0) g.DrawString(label, labelFont, labelBrush, labelBounds, labelFormat);
             if (running) g.FillRectangle(accentBrush, r.Right - 17, r.Y + (r.Height - 7) / 2, 7, 7);
             else if (busy) g.FillEllipse(muted, r.Right - 8, r.Y + 5, 3, 3);
         }

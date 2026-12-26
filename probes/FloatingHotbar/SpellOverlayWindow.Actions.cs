@@ -47,13 +47,12 @@ internal sealed partial class SpellOverlayWindow
             if(item.Ability is { } a)
             {
                 foreach(var (r,child) in spells[item.Index+1])
-                    packed.Place(rows[(r.Priority,r.Rule.SpellId,child)].Border,child ? OverlayButtonView.SpellList : a.View);
+                    packed.Place(rows[(r.Priority,r.Rule.SpellId,child)].Border,child ? OverlayButtonView.SpellList : a.View, editingButtons);
             }
             else if(buttons.TryGetValue((item.Group!.Id,item.Placement!.ButtonId),out var button))
             {
                 var saved=dockButtons.FirstOrDefault(b=>b.Value.Id==button.Button.Id)?.Value;
-                var view = item.DisplayView(saved);
-                packed.Place(button.Border,view);
+                packed.Place(button.Border, item.DisplayView(saved), editingButtons);
             }
         }
         foreach(var old in dockSides[SpellDockSide.Inline].Children.OfType<C.Grid>().ToArray())
@@ -77,7 +76,7 @@ internal sealed class DockActionGrid
     }
     private int row, column;
     private C.WrapPanel? icons;
-    internal void Place(W.FrameworkElement border, OverlayButtonView view)
+    internal void Place(W.FrameworkElement border, OverlayButtonView view, bool editing = false)
     {
         if (border.Parent is C.Panel parent) parent.Children.Remove(border);
         if(view!=OverlayButtonView.Compact && column!=0) { row++; column=0; }
@@ -90,7 +89,15 @@ internal sealed class DockActionGrid
                 C.Grid.SetRow(icons,row++); C.Grid.SetColumnSpan(icons,3);
                 Grid.Children.Add(icons);
             }
-            icons.Children.Add(border);
+            // Keep the pencil outline in the same cell as the icon. Adding
+            // the outline to the WrapPanel would consume a separate slot.
+            if (editing)
+            {
+                var cell = new C.Grid();
+                cell.Children.Add(border);
+                icons.Children.Add(cell);
+            }
+            else icons.Children.Add(border);
             return;
         }
         icons=null;

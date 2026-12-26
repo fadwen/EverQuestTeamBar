@@ -9,8 +9,8 @@ internal sealed record TargetSelector(string? CharacterId = null, string? Class 
     public TeamAudience? Audience { get; init; }
 }
 internal enum TargetRequirement { Any, Beneficial, Detrimental }
-// Saved timing only. A long-click gesture explicitly opts a runtime request in;
-// neither this record nor deserializing it represents an active repeat session.
+// Timing for both long press and keyboard shortcuts. Loading a saved interval
+// never starts a repeat session.
 internal sealed record RepeatInterval(int MinimumMilliseconds, int MaximumMilliseconds);
 internal sealed record ButtonRule(TargetSelector Target, string Key)
 {
@@ -23,6 +23,9 @@ internal sealed record TeamButton(string Id, string Label, ButtonRule[] Rules)
     public TargetRequirement TargetRequirement { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool StopOnTargetChange { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RestoreHotbarPages { get; init; }
+    public bool AllowRepeat { get; init; } = true;
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public RepeatInterval? RepeatInterval { get; init; }
     [System.Text.Json.Serialization.JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
@@ -39,6 +42,14 @@ internal sealed record RoutedTap(int ProcessId, string PersonaId, string Label, 
     internal bool SkipActiveCharacter { get; init; }
     internal string? GroupAction { get; init; }
     internal string? TargetMember { get; init; }
+    internal TeamBar.HotbarPageStep? PageStep { get; init; }
+    internal TeamBar.HotbarButtonStep? ButtonStep { get; init; }
+    internal TeamBar.TypeTextStep? TextStep { get; init; }
+    // One-based position within a typed step, or zero for an ordinary key.
+    internal int TextIndex { get; init; }
+    internal bool RestoreHotbarPages { get; init; }
+    internal string? ReturnPageKey { get; init; }
+    internal bool RequiresConfirmation => TargetMember is not null || PageStep is not null;
     public int PauseAfterMilliseconds { get; init; }
     public TargetRequirement TargetRequirement { get; init; }
     public bool StopOnTargetChange { get; init; }
@@ -94,7 +105,9 @@ internal static class Routing
                 Check(rule is not null, "A mapping needs a shortcut and recipient.");
                 Check(rule.PauseAfterMilliseconds is >= 0 and <= ActionSequenceSettings.MaxPauseAfterMilliseconds,
                     "Enter a pause from 0 to 600 seconds, with up to three decimal places.");
-                if (TeamBar.MemberTarget.Name(rule.Key) is null) TeamBar.SpellOverlayKey.Parse(rule.Key);
+                if (TeamBar.MemberTarget.Name(rule.Key) is null && TeamBar.HotbarPageStep.Parse(rule.Key) is null
+                    && TeamBar.HotbarButtonStep.Parse(rule.Key) is null && TeamBar.TypeTextStep.Parse(rule.Key) is null)
+                    TeamBar.SpellOverlayKey.Parse(rule.Key);
                 var selector = rule.Target;
                 Check(selector is not null, "A mapping needs a target.");
                 if (selector.Audience is { } scope)
@@ -133,16 +146,22 @@ internal static class Routing
         string label = persona.Class is null ? name : $"{name} · {persona.Class}";
         // Skipping the foreground applies to overrides as well as the shared sequence.
         bool skipActive = button.Rules.Any(r => r.Target.Audience == TeamAudience.AllOtherCharacters);
+        // An override with no page switches does not need page readings or return keys.
+        bool restorePages = button.RestoreHotbarPages && matching.Any(entry => TeamBar.HotbarPageStep.Parse(entry.Rule.Key) != null);
         // Equivalent selector rows are an intentional ordered key sequence.
         return matching.Select(entry =>
         {
             string? member = TeamBar.MemberTarget.Name(entry.Rule.Key);
-            var chord = member is null ? TeamBar.SpellOverlayKey.Parse(entry.Rule.Key) : null;
+            var page = TeamBar.HotbarPageStep.Parse(entry.Rule.Key);
+            var slot = TeamBar.HotbarButtonStep.Parse(entry.Rule.Key);
+            var text = TeamBar.TypeTextStep.Parse(entry.Rule.Key);
+            var chord = member is null && page is null && slot is null && text is null ? TeamBar.SpellOverlayKey.Parse(entry.Rule.Key) : null;
             return new RoutedTap(client.ProcessId, persona.Id, label,
-                chord is null ? entry.Rule.Key : TeamBar.SpellOverlayKey.Format(chord.Key, chord.Modifiers), chord?.Scan ?? 0, chord?.Modifiers ?? 0)
+                chord is null ? text?.Description ?? entry.Rule.Key : TeamBar.SpellOverlayKey.Format(chord.Key, chord.Modifiers), chord?.Scan ?? 0, chord?.Modifiers ?? 0)
             {
                 SkipActiveCharacter = skipActive,
-                TargetMember = member,
+                RestoreHotbarPages = restorePages,
+                TargetMember = member, PageStep = page, ButtonStep = slot, TextStep = text,
                 PauseAfterMilliseconds = entry.Rule.PauseAfterMilliseconds,
                 TargetRequirement = button.TargetRequirement,
                 StopOnTargetChange = button.StopOnTargetChange,
@@ -214,7 +233,8 @@ internal static class Routing
         return new(button.Id, button.Label,
             Resolve(team, button.Id, clients).Select(tap => new TargetMapping(tap.Label, tap.Key))
                 .DefaultIfEmpty(new("No matching clients", "—")).ToArray(),
-            conflicts.Length == 0 ? null : string.Join("\n", conflicts.Select(conflict => conflict.Message)));
+            conflicts.Length == 0 ? null : string.Join("\n", conflicts.Select(conflict => conflict.Message)))
+            { SingleClick = !button.AllowRepeat };
     }
     internal static BarProfile Display(LiveSetup live) => new(1, live.Team.Buttons.Select(button => DisplayButton(live.Team, button.Id, live.Clients)).ToArray());
 #if !TEAMBAR_PUBLIC_RELEASE

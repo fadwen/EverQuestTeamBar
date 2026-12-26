@@ -23,6 +23,51 @@ internal sealed partial class TeamBarApplication
         finally { Current = null; }
     }
 
+    private async Task TestSwitchRecovery(DetectedClient client, Action<bool, string> check)
+    {
+        var name = KeyboardShortcuts.SwitchTo(client.Character.Name);
+        var replacement = client with { Window = 834, ProcessId = 778, StartedUtcTicks = 1234 };
+        var nextPersona = replacement with { Character = replacement.Character with { ClassId = 8 } };
+        check(ReadSwitchSource(778, 834, _ => replacement) == replacement &&
+            ReadSwitchSource(778, 834, _ => client) == null &&
+            ReadSwitchSource(778, 834, _ => replacement with { UserAssigned = true }) == null,
+            "A switch uses the verified foreground EQ process and window even without an input sender.");
+        var activations = new List<(nint Window, int Pid)>();
+        Task Switch(DetectedClient[] roster, Func<DetectedClient, DetectedClient> verify, bool accept = true)
+            => SwitchCharacter(name, () => roster, verify, () => 111, (window, pid) =>
+            {
+                activations.Add((window, pid));
+                return accept;
+            });
+        check(AppInputSession.Current == null, "The switch test starts with no sender.");
+        await Switch([replacement], _ => nextPersona);
+        check(activations.SequenceEqual([((nint)834, 778)]) && IgnoredShortcuts.Count == 0,
+            "A fresh shortcut can switch to a replacement window across a persona change without a sender.");
+        await Switch([client, replacement], c => c);
+        await Switch([replacement], _ => client);
+        check(activations.Count == 1 && IgnoredShortcuts.Count == 2 &&
+            IgnoredShortcuts[0].Contains("verify the destination") && IgnoredShortcuts[1].Contains("Multiple windows"),
+            "Ambiguous and stale destinations cannot receive focus and give distinct diagnostics.");
+        await Switch([replacement], c => c, false);
+        check(activations.Count == 2 && IgnoredShortcuts[0].Contains("Windows could not activate"),
+            "A denied foreground request explains why switching failed.");
+        int reads = 0;
+        await SwitchCharacter(name, () => [replacement], c => c, () => ++reads == 1 ? 111 : 222,
+            (_, _) => throw new InvalidOperationException("No switch after focus changed."));
+        check(IgnoredShortcuts[0].Contains("Focus changed"), "Changing focus during verification cancels the switch.");
+        RecordIgnoredShortcut(name, ShortcutIgnoreReason.Chat);
+        RecordIgnoredShortcut(name, ShortcutIgnoreReason.Chat);
+        check(IgnoredShortcuts.Count == 5 && IgnoredShortcuts[0].Contains("EQ chat") &&
+            IgnoredShortcuts.All(row => !row.Contains(client.Character.Name) && !row.Contains(name)),
+            "Ignored shortcut diagnostics suppress immediate duplicates and contain only safe labels.");
+        for (int i = 0; i < 24; i++) RecordIgnoredShortcut("button:secret", i % 2 == 0 ?
+            ShortcutIgnoreReason.ButtonUnavailable : ShortcutIgnoreReason.ActionBusy);
+        check(IgnoredShortcuts.Count == ShortcutHistoryLimit && IgnoredShortcuts.All(row => !row.Contains("secret")),
+            "The in-memory shortcut history is bounded and omits button identifiers.");
+        ClearIgnoredShortcuts();
+        check(IgnoredShortcuts.Count == 0, "Clear removes the shortcut history.");
+    }
+
     internal static async Task TestConnectionNotifications(W.Application app, string profile, LiveSetup live,
         SavedButton[] buttons, IUserSettingsStore preferences, Action<FloatingWorkspace> configure,
         Func<Task> disconnectAndReconnect, Action<bool, string> check)
@@ -39,6 +84,7 @@ internal sealed partial class TeamBarApplication
             host.profile = profile;
             host.controller = live.Controller;
             var setup = host.EnsureSetup(profile, live.Controller);
+            await host.TestSwitchRecovery(client, check);
             const string follow = "Follow Oak · 1 of 1 hotkeys sent.";
             const string assist = "Assist stopped. Check the connected characters.";
             host.ReportGroup(GroupCommand.Follow, follow);
@@ -74,7 +120,8 @@ internal sealed partial class TeamBarApplication
 
             var failed = await StartManual("controller-failure.jsonl");
             const string failure = "The controller did not acknowledge the tap. Reconnect input controls.";
-            workspace!.DisconnectRecoveryFixture(failure);
+            using (workspace!.BeginRecoveryActionFixture())
+                workspace.InterruptRecoveryFixture(FloatingWorkspace.SenderFailure.TapTimeout);
             check(failed.IsClosed, "A controller failure closes the failed input session.");
             check(notifications.SequenceEqual([(failure, F.ToolTipIcon.Warning)]),
                 $"A controller failure emits one Windows warning (observed {notifications.Count}: {string.Join(", ", notifications)}).");

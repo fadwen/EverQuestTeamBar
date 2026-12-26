@@ -21,13 +21,9 @@ public sealed class GroupActionDetails : C.Border
     public GroupActionDetails()
     {
         Visibility = W.Visibility.Collapsed;
-        Margin = new(0, 8, 0, 10);
-        CornerRadius = new(6);
-        Padding = new(12);
-        SetResourceReference(BackgroundProperty, "Field");
         var body = new C.StackPanel();
         Child = body;
-        body.Children.Add(ActionEditor.Heading("When clicked"));
+        body.Children.Add(ActionEditor.CardHeading("When clicked"));
         body.Children.Add(description);
         body.Children.Add(restore);
         keys.SetResourceReference(C.Control.ForegroundProperty, "Text");
@@ -60,7 +56,7 @@ public sealed class GroupActionDetails : C.Border
         rows.Children.Clear();
         Visibility = preset is null ? W.Visibility.Collapsed : W.Visibility.Visible;
         if (preset is null) { description.Text = ""; return; }
-        description.Text = $"Connected group members in the same zone target the active EQ character if needed, then use their {preset.Slash} hotbutton.";
+        description.Text = "Connected group members in your zone target the character you’re playing if needed. " + preset.DeliveryHint;
         ShowRestore();
         // A pencil popover would close on navigation, losing an in-progress edit.
         path.Visibility = owner is null ? W.Visibility.Visible : W.Visibility.Collapsed;
@@ -101,7 +97,11 @@ public sealed class GroupActionDetails : C.Border
             string? manual = action.Key(bindings, character);
             GroupHotbutton.SavedBindings? saved = null;
             GroupHotbutton.SavedBindings Read() => saved ??= GroupHotbutton.ReadForGroup(client);
-            string key = manual is null ? "Automatic · " + Read().Find(action).Detail : "Manual override · " + manual;
+            string key = manual is not null ? "Manual override · " + manual : Read().Find(action) switch
+            {
+                { MissingHotkey: true, Key: null } => "Typed in EQ chat · " + action.TypedInput,
+                var detected => "Automatic · " + detected.Detail
+            };
             if (includeRestore) key += "\nLast target · " + (Read().LastTargetKey() ?? "No usable key");
             rows.Children.Add(Label("Text", $"{character.Name} · {character.Class}"));
             rows.Children.Add(Label("Muted", key));

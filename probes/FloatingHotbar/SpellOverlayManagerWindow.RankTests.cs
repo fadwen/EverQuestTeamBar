@@ -42,7 +42,7 @@ public partial class SpellOverlayManagerWindow
                     && CurrentRuleIndex == 0 && StatusLabel.Text.Contains("already listed"),
                     "adding a watched rank selects its existing rule without changing saved settings: " + id);
             }
-            check(TriggeredHint.Text.Contains("Any rank counts"), "ordinary spell help explains automatic rank matching");
+            check(AbilityPanel.TrackedParts.Children.Count == 0, "ordinary spells do not show extra effect choices");
             Add(910004);
             check(selected!.Spells.Select(r => r.SpellId).SequenceEqual(new[] { 910002, 910004 }),
                 "same-name spells in different installed groups remain separate picker choices");

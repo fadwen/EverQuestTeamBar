@@ -72,7 +72,9 @@ internal static class EditionTests
         Check(copied.Buttons.Length == 1 && copied.Buttons[0].Label == "Current button" && singles.Length == 1, "Migration failed to prefer the current library or retained loop controls.");
         Check(copied.Extra!["FutureProfile"].GetProperty("keep").GetBoolean() && copied.Buttons[0].Extra!["FutureButton"].GetInt32() == 42
             && singles[0].Value.Extra!["FutureButton"].GetString() == "preserved", "Migration lost unknown profile data.");
-        Check(!File.ReadAllText(prepared).Contains("repeat", StringComparison.OrdinalIgnoreCase), "Migration retained duplicate-case repeat fields.");
+        var savedButton = JsonNode.Parse(File.ReadAllText(prepared))!["Buttons"]![0]!.AsObject();
+        var savedSolo = JsonNode.Parse(File.ReadAllText(StandaloneButtons.PathFor(prepared, "solo")))!.AsObject();
+        Check(!HasLegacyRepeat(savedButton) && !HasLegacyRepeat(savedSolo), "Migration retained duplicate-case repeat fields.");
         Check(WindowLayouts.LoadBar(StandaloneButtons.PathFor(prepared, "solo")) == new Point(71, 83)
             && WindowLayouts.LoadBar(prepared) == new Point(100, 120) && WindowLayouts.LoadBar(prepared + ".controls") == new Point(200, 240)
             && File.ReadAllText(prepared + ".screen-positions.json") == "{\"keep\":true}", "Migration lost saved placements.");
@@ -90,13 +92,17 @@ internal static class EditionTests
         bool rejected = false; try { EditionProfiles.Prepare(invalid); } catch (InvalidDataException) { rejected = true; }
         Check(rejected && !Directory.Exists(Path.Combine(Path.GetDirectoryName(invalid)!, BuildEdition.Id)), "An invalid source published a partial canonical library.");
     }
+    private static bool HasLegacyRepeat(JsonObject button) =>
+        button.Any(p => p.Key.Equals("repeat", StringComparison.OrdinalIgnoreCase));
+
     private static void TestImport(TeamDefinition team)
     {
         foreach (string repeat in new[] { "{}", "false", "null", "{\"intervalMs\":1}" })
         {
             var node = JsonSerializer.SerializeToNode(team.Buttons[0])!.AsObject(); node["RePeAt"] = JsonNode.Parse(repeat);
             var button = node.Deserialize<TeamButton>(Program.Json)!;
-            Check(button.Rules.Length == 1 && !JsonSerializer.Serialize(button, Program.Json).Contains("repeat", StringComparison.OrdinalIgnoreCase), "Imported repeats were not removed.");
+            Check(button.Rules.Length == 1 && button.RepeatInterval is null &&
+                !HasLegacyRepeat(JsonSerializer.SerializeToNode(button, Program.Json)!.AsObject()), "Imported repeats were not removed.");
         }
         foreach (string control in new[] { "stopAllLoops", "pauseAllLoops", "resumeAllLoops" })
         {

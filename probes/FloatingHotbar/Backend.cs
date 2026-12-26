@@ -129,15 +129,20 @@ internal sealed partial class Backend : IDisposable
                 throw new InvalidOperationException("The controller is unavailable or its command queue is full.");
         }
     }
-    internal void Tap(long id, RoutedTap[] targets)
+    internal void Tap(long id, RoutedTap[] targets) => Send(FormatTaps(id, targets));
+    internal void SpellTap(long id, RoutedTap target) => Send(FormatTaps(id, [target], spell: true));
+    internal static string FormatTaps(long id, RoutedTap[] targets, bool spell = false)
     {
         if (targets.Select(t => t.ProcessId).Distinct().Count() != targets.Length)
             throw new InvalidOperationException("Send repeated character mappings in separate acknowledged steps.");
-        bool chord = targets.Any(t => t.Modifiers != 0);
-        Send((chord ? "chord " : "tap ") + id.ToString(CultureInfo.InvariantCulture) + " "
-            + string.Join(" ", targets.Select(t => $"{t.ProcessId} {t.Scan}" + (chord ? $" {t.Modifiers}" : ""))));
+        // Different recipients can be typing and pressing ordinary shortcuts in the same batch.
+        bool text = targets.Any(t => t.TextIndex > 0);
+        bool chord = text || spell || targets.Any(t => t.Modifiers != 0);
+        string verb = text ? "text-chord" : spell ? "spell-chord" : chord ? "chord" : "tap";
+        return verb + " " + id.ToString(CultureInfo.InvariantCulture) + " "
+            + string.Join(" ", targets.Select(t => $"{t.ProcessId} {t.Scan}" + (chord ? $" {t.Modifiers}" : "")
+                + (text ? (t.TextIndex > 0 ? " 1" : " 0") : "")));
     }
-    internal void SpellTap(long id, RoutedTap target) => Send($"spell-chord {id} {target.ProcessId} {target.Scan} {target.Modifiers}");
     // Apply may replace an input session in the same process. Await this after
     // closing the old workspace so its bridges have drained before Start again.
     internal static Task WaitForNativeShutdown() => NativeHost.WaitForShutdown();

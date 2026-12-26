@@ -48,6 +48,7 @@ internal sealed partial class FloatingWorkspace
     private bool CheckControlTimeout()
     {
         if (!cancelInFlight || ControlClock() - controlPendingSince < 3000) return false;
-        FailSession("The controller did not acknowledge cancellation. Reconnect input controls."); return true;
+        FailSession("The controller did not acknowledge cancellation. Reconnect input controls.", SenderFailure.CancellationTimeout);
+        return true;
     }
 }

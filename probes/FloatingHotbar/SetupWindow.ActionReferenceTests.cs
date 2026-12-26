@@ -23,7 +23,7 @@ public partial class SetupWindow
         groupDrafts.Add(group);
         Save(includeClients: false);
         var locations = ActionReferences.Button(library, CurrentTeam(), button.Document! with { Floating = true });
-        check(locations.Length == 6 && locations.Distinct().Count() == 6 && locations.Count(s => s.Contains("Emergency")) == 1,
+        check(locations.Length == 6 && locations.Distinct().Count() == 6 && locations.Contains("Party › Top Dock › Emergency"),
             "Count the shared edge once, plus inline placements, groups and floating controls.");
 
         string path = profilePath + ".reference-fixture.json";

@@ -18,7 +18,7 @@ public partial class GameViewLayoutWindow : W.Window
     private readonly TeamBarApplication host;
     private bool updating;
     private EqUiLayoutBinding[]? uiLayouts;
-    private int SlotCount => Capacity.SelectedItem is int count ? count : 0;
+    private int SlotCount => editing?.Count ?? 0;
     private bool UsesSwapTarget => SwapOnClick.IsChecked == true || AddSwapButton.IsChecked == true;
     private GameViewKind Kind => (Arrangement.SelectedItem as ArrangementChoice)?.Kind ?? GameViewKind.EqualSplit;
     private GameViewEdge StripEdge => Edge.SelectedItem is GameViewEdge edge ? edge : GameViewEdge.Bottom;
@@ -46,7 +46,7 @@ public partial class GameViewLayoutWindow : W.Window
         };
 
         CreateSlotRows();
-        Capacity.ItemsSource = Enumerable.Range(0, SlotRows.Length + 1);
+        Capacity.ItemsSource = GameViewCustomDraft.Capacities;
         Edge.ItemsSource = Enum.GetValues<GameViewEdge>();
         var saved = GameViewLayouts.Load(profile);
         SavedLayouts.ItemsSource = saved;
@@ -93,10 +93,10 @@ public partial class GameViewLayoutWindow : W.Window
 
     private void SetArrangements(GameViewKind preferred)
     {
-        var kinds = new[]
-        {
+        GameViewKind[] kinds = preferred == GameViewKind.Custom ? [GameViewKind.Custom] :
+        [
             GameViewKind.EqualSplit, GameViewKind.Rows, GameViewKind.Grid, GameViewKind.MainStrip, GameViewKind.Corner
-        };
+        ];
         var choices = kinds.Where(kind => GameViewGeometry.SupportsCount(kind, SlotCount) &&
             (SlotCount != 1 || kind == GameViewKind.EqualSplit || kind == preferred))
             .Select(kind => new ArrangementChoice(kind, GameViewGeometry.Label(kind, SlotCount))).ToArray();
@@ -108,6 +108,11 @@ public partial class GameViewLayoutWindow : W.Window
     {
         bool hasSlots = editing is not null && SlotCount > 0;
         Capacity.IsEnabled = editing is not null;
+        bool custom = editing?.Custom is not null;
+        MasterResolutionClickNotice.Tag = screens.Any(s => s.Custom?.HasOverlap == true) ? "Overlap" : null;
+        EditCustom.Visibility = CustomCount.Visibility = custom ? W.Visibility.Visible : W.Visibility.Collapsed;
+        CustomCount.Text = SlotCount == 1 ? "1 slot" : $"{SlotCount} slots";
+        PresetOptions.Visibility = custom ? W.Visibility.Collapsed : W.Visibility.Visible;
         EmptyScreenHint.Visibility = editing is not null && !hasSlots ? W.Visibility.Visible : W.Visibility.Collapsed;
         SeatDesign.Visibility = hasSlots ? W.Visibility.Visible : W.Visibility.Collapsed;
         AssignStep.IsEnabled = AssignSlots.IsEnabled = hasSlots;
@@ -192,16 +197,79 @@ public partial class GameViewLayoutWindow : W.Window
 
     private void Capacity_Changed(object sender, C.SelectionChangedEventArgs e)
     {
-        if (updating || editing is null || Capacity.SelectedItem is not int count) return;
+        if (updating || editing is null) return;
+        if (Capacity.SelectedItem is GameViewCustomDraft.Option)
+        {
+            // Let the picker release mouse capture before showing a modal window.
+            var selected = editing;
+            Capacity.IsDropDownOpen = false;
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (IsVisible && editing == selected && Capacity.SelectedItem is GameViewCustomDraft.Option)
+                    Run(EditCustomLayout);
+            });
+            return;
+        }
+        if (Capacity.SelectedItem is not int count) return;
         CaptureScreen();
         updating = true;
         try
         {
             editing.Count = count;
+            if (editing.Kind == GameViewKind.Custom) editing.Kind = GameViewKind.EqualSplit;
+            editing.Custom = null;
             SetArrangements(editing.Kind);
             SetMasterChoices((ScreenDraft?)MasterScreen.SelectedItem, MasterSeat.SelectedIndex);
         }
         finally { updating = false; }
+        UpdateSlots();
+    }
+
+    private void EditCustom_Click(object sender, W.RoutedEventArgs e) => Run(EditCustomLayout);
+
+    private void EditCustomLayout()
+    {
+        if (editing is not { } screen) return;
+        CaptureScreen();
+        bool resume = windowTimer.IsEnabled;
+        windowTimer.Stop();
+        try
+        {
+            var draft = new GameViewCustomDraft(screen.Plan, screen.Display is null ? null : SlotArea(screen),
+                screen.Characters, screen.Windows, -1);
+            var others = screens.Where(s => s != screen);
+            var dialog = new GameViewCustomWindow(this, draft, screen.Label, HideTitleBars.IsChecked == true,
+                AlwaysOnTop.IsChecked == true, SwapOnClick.IsChecked == true, characterNames(), knownClients(),
+                liveChoices.Where(c => c.Key is not null).Select(c => (c.Key!, c.Label, c.Character)),
+                others.SelectMany(s => s.Characters.Take(s.Count)), others.SelectMany(s => s.Windows.Take(s.Count)));
+            if (dialog.ShowDialog() != true) return;
+
+            var master = (ScreenDraft?)MasterScreen.SelectedItem;
+            int local = MasterSeat.SelectedIndex;
+            if (UsesSwapTarget && master is not null) explicitSwapTarget = true;
+            if (master == screen && local >= 0)
+                local = Array.IndexOf(draft.OriginalSeats, local);
+            screen.Kind = GameViewKind.Custom;
+            screen.Custom = draft.GeometryToSave;
+            screen.Count = screen.Custom.Slots.Length;
+            Array.Clear(screen.Characters);
+            Array.Clear(screen.Windows);
+            draft.Characters.CopyTo(screen.Characters, 0);
+            draft.Windows.CopyTo(screen.Windows, 0);
+            updating = true;
+            SetMasterChoices(master, local);
+            ShowScreen(screen);
+        }
+        finally
+        {
+            updating = true;
+            try { Capacity.SelectedItem = screen.CapacityChoice; }
+            finally
+            {
+                updating = false;
+                if (resume && IsVisible) windowTimer.Start();
+            }
+        }
         UpdateSlots();
     }
 
